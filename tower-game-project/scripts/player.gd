@@ -1,0 +1,239 @@
+extends CharacterBody3D
+## The hero. Movement comes from the virtual joystick (or WASD on desktop).
+## Attacks auto-aim at the nearest monster, which is essential on a touch screen.
+
+const FX := preload("res://scripts/fx.gd")
+const GameData := preload("res://scripts/game_data.gd")
+
+signal health_changed(hp: float, max_hp: float)
+signal xp_changed(xp: int, xp_to_next: int, level: int)
+signal leveled_up(level: int)
+signal died
+
+const SPEED := 6.0
+const ATTACK_RANGE := 2.6
+const ATTACK_COOLDOWN := 0.45
+const AUTO_AIM_RANGE := 7.0
+const SKILL_COOLDOWN := 5.0
+const SKILL_RADIUS := 3.8
+
+var max_hp := 100.0
+var hp := 100.0
+var level := 1
+var xp := 0
+var xp_to_next := 50
+var weapon: Dictionary = GameData.starter_weapon()
+
+## Set every frame by the game (joystick / keyboard), in screen space (-1..1).
+var move_input := Vector2.ZERO
+var dead := false
+
+var _attack_timer := 0.0
+var skill_timer := 0.0
+var _visual: Node3D
+var _sword_pivot: Node3D
+var _body_mat: StandardMaterial3D
+var _torch: OmniLight3D
+var _flicker_t := 0.0
+
+const TORCH_RANGE := 11.0
+const TORCH_ENERGY := 5.0
+
+
+func _ready() -> void:
+	add_to_group("player")
+	motion_mode = CharacterBody3D.MOTION_MODE_FLOATING
+	collision_layer = FX.LAYER_PLAYER
+	collision_mask = FX.LAYER_WORLD | FX.LAYER_ENEMY
+
+	var shape := CollisionShape3D.new()
+	var cap := CapsuleShape3D.new()
+	cap.radius = 0.45
+	cap.height = 1.8
+	shape.shape = cap
+	shape.position.y = 0.9
+	add_child(shape)
+
+	# Placeholder model: blue knight with a cape-colored head and a sword.
+	_visual = Node3D.new()
+	add_child(_visual)
+	_body_mat = FX.mat(Color(0.42, 0.45, 0.52))  # worn steel armor
+	_visual.add_child(FX.mesh_instance(FX.capsule(0.45, 1.6), _body_mat, Vector3(0, 0.8, 0)))
+	_visual.add_child(FX.mesh_instance(FX.sphere(0.3), FX.mat(Color(0.95, 0.8, 0.65)), Vector3(0, 1.8, 0)))
+	# dark red hood/cape
+	_visual.add_child(FX.mesh_instance(FX.box(Vector3(0.75, 1.2, 0.12)), FX.mat(Color(0.35, 0.05, 0.05)), Vector3(0, 1.0, -0.42)))
+	_visual.add_child(FX.mesh_instance(FX.sphere(0.34), FX.mat(Color(0.35, 0.05, 0.05)), Vector3(0, 1.86, -0.06)))
+	_sword_pivot = Node3D.new()
+	_sword_pivot.position = Vector3(0.45, 1.0, 0.1)
+	_visual.add_child(_sword_pivot)
+	_sword_pivot.add_child(FX.mesh_instance(FX.box(Vector3(0.1, 0.1, 1.3)), FX.mat(Color(0.8, 0.82, 0.9)), Vector3(0, 0, 0.65)))
+	_sword_pivot.rotation.y = deg_to_rad(-40)
+
+	# Diablo-style light radius: a flickering torch is the only real light in the forest.
+	_torch = OmniLight3D.new()
+	_torch.light_color = Color(1.0, 0.68, 0.38)
+	_torch.omni_range = TORCH_RANGE
+	_torch.omni_attenuation = 0.9
+	_torch.light_energy = TORCH_ENERGY
+	_torch.shadow_enabled = true
+	_torch.position = Vector3(0, 2.6, 0)
+	# the hero lives on render layer 2 and is excluded from casting torch shadows
+	# (otherwise the overhead torch draws a black blob under the hero)
+	_torch.shadow_caster_mask = 1
+	add_child(_torch)
+	_set_render_layer(_visual, 2)
+
+	health_changed.emit(hp, max_hp)
+
+
+func _set_render_layer(node: Node, layer_bits: int) -> void:
+	if node is VisualInstance3D:
+		node.layers = layer_bits
+	for c in node.get_children():
+		_set_render_layer(c, layer_bits)
+
+
+func _process(delta: float) -> void:
+	# torch flicker: layered sines + a little noise
+	_flicker_t += delta
+	var f := sin(_flicker_t * 9.0) * 0.06 + sin(_flicker_t * 23.0 + 1.7) * 0.04 + randf_range(-0.03, 0.03)
+	_torch.light_energy = TORCH_ENERGY * (1.0 + f) * (0.35 if dead else 1.0)
+	_torch.omni_range = TORCH_RANGE * (1.0 + f * 0.3)
+	xp_changed.emit(xp, xp_to_next, level)
+
+
+func _physics_process(delta: float) -> void:
+	_attack_timer = max(0.0, _attack_timer - delta)
+	skill_timer = max(0.0, skill_timer - delta)
+	if dead:
+		return
+	var dir := Vector3(move_input.x, 0, move_input.y).rotated(Vector3.UP, FX.CAM_YAW)
+	if dir.length() > 1.0:
+		dir = dir.normalized()
+	velocity = dir * SPEED
+	move_and_slide()
+	position.y = 0.0
+	if dir.length() > 0.1:
+		_face(dir)
+
+
+func _face(dir: Vector3) -> void:
+	_visual.rotation.y = atan2(dir.x, dir.z)
+
+
+func facing() -> Vector3:
+	return Vector3(sin(_visual.rotation.y), 0, cos(_visual.rotation.y))
+
+
+func damage() -> float:
+	return GameData.weapon_damage(weapon) * (1.0 + 0.08 * (level - 1))
+
+
+func _nearest_enemy(max_dist: float) -> Node3D:
+	var best: Node3D = null
+	var best_d := max_dist
+	for e in get_tree().get_nodes_in_group("enemies"):
+		if e.dead:
+			continue
+		var d := global_position.distance_to(e.global_position)
+		if d < best_d:
+			best_d = d
+			best = e
+	return best
+
+
+## Basic attack: auto-aims, then hits every monster in a frontal cone.
+func attack() -> void:
+	if dead or _attack_timer > 0.0:
+		return
+	_attack_timer = ATTACK_COOLDOWN
+	var target := _nearest_enemy(AUTO_AIM_RANGE)
+	if target:
+		_face((target.global_position - global_position).normalized())
+	_swing_anim()
+	var fwd := facing()
+	for e in get_tree().get_nodes_in_group("enemies"):
+		if e.dead:
+			continue
+		var to_e: Vector3 = e.global_position - global_position
+		to_e.y = 0
+		var reach: float = ATTACK_RANGE + e.radius
+		if to_e.length() <= reach and (to_e.length() < 0.8 or fwd.dot(to_e.normalized()) > 0.3):
+			_hit(e, damage())
+
+
+## Skill: spinning strike that damages everything around the hero.
+func skill_spin() -> bool:
+	if dead or skill_timer > 0.0:
+		return false
+	skill_timer = SKILL_COOLDOWN
+	var tw := _visual.create_tween()
+	tw.tween_property(_visual, "rotation:y", _visual.rotation.y + TAU * 2.0, 0.4)
+	var ring := FX.ground_circle(SKILL_RADIUS, Color(0.5, 0.8, 1.0, 0.4))
+	ring.position.y = 0.05
+	add_child(ring)
+	var rt := ring.create_tween()
+	rt.tween_property(ring, "scale", Vector3(1.15, 1, 1.15), 0.3)
+	rt.tween_callback(ring.queue_free)
+	for e in get_tree().get_nodes_in_group("enemies"):
+		if e.dead:
+			continue
+		if global_position.distance_to(e.global_position) <= SKILL_RADIUS + e.radius:
+			_hit(e, damage() * 1.8)
+	return true
+
+
+func _hit(enemy: Node, amount: float) -> void:
+	var crit := randf() < 0.1
+	if crit:
+		amount *= 2.0
+	enemy.take_damage(amount, global_position, crit)
+
+
+func _swing_anim() -> void:
+	var tw := _sword_pivot.create_tween()
+	tw.tween_property(_sword_pivot, "rotation:y", deg_to_rad(80), 0.1)
+	tw.tween_property(_sword_pivot, "rotation:y", deg_to_rad(-40), 0.18)
+
+
+func take_damage(amount: float) -> void:
+	if dead:
+		return
+	hp = max(0.0, hp - amount)
+	FX.floating_text(get_parent(), global_position + Vector3(0, 2.2, 0), str(int(amount)), Color(1, 0.3, 0.3))
+	_body_mat.emission_enabled = true
+	_body_mat.emission = Color(1, 0.2, 0.2)
+	var tw := create_tween()
+	tw.tween_interval(0.12)
+	tw.tween_callback(func(): _body_mat.emission_enabled = false)
+	health_changed.emit(hp, max_hp)
+	if hp <= 0.0:
+		dead = true
+		_visual.rotation.x = deg_to_rad(-80)
+		died.emit()
+
+
+func heal(amount: float) -> void:
+	hp = min(max_hp, hp + amount)
+	FX.floating_text(get_parent(), global_position + Vector3(0, 2.2, 0), "+%d" % int(amount), Color(0.3, 1, 0.4))
+	health_changed.emit(hp, max_hp)
+
+
+func add_xp(amount: int) -> void:
+	xp += amount
+	while xp >= xp_to_next:
+		xp -= xp_to_next
+		level += 1
+		xp_to_next = int(xp_to_next * 1.5)
+		max_hp += 15.0
+		hp = max_hp
+		health_changed.emit(hp, max_hp)
+		leveled_up.emit(level)
+	xp_changed.emit(xp, xp_to_next, level)
+
+
+func revive() -> void:
+	dead = false
+	hp = max_hp
+	_visual.rotation.x = 0
+	health_changed.emit(hp, max_hp)
