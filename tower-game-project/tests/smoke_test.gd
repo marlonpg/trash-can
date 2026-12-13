@@ -92,6 +92,9 @@ func _process(_delta: float) -> bool:
 		4:
 			check(not main.in_camp and main.floor_num == 1, "Tower Gate leads to floor 1")
 			check(enemies().size() == 8, "floor 1 has 8 monsters (got %d)" % enemies().size())
+			test_floor_features()
+			main.state.weapon = GameData.starter_weapon()
+			main.state.notify()
 			var e = enemies()[0]
 			tp(e.global_position + Vector3(1.2, 0, 0))
 			step = 5
@@ -231,6 +234,106 @@ func _process(_delta: float) -> bool:
 	return false
 
 
+## Champions, altars, burning ground and affix stats on a live floor.
+func test_floor_features() -> void:
+	print("Affixes / champions / altars")
+	var p = main.player
+	var base_pos: Vector3 = p.global_position
+	p.max_hp = 99999.0
+	p.hp = 50000.0
+
+	# --- affix stats on the player
+	var w := GameData.make_weapon("Test", 10.0, "rare", [
+		{"id": "dmg_pct", "value": 50}, {"id": "life", "value": 40}, {"id": "speed", "value": 25},
+		{"id": "light", "value": 3}, {"id": "thorns", "value": 7}, {"id": "leech", "value": 10}])
+	main.state.weapon = GameData.make_weapon("Plain", 10.0, "rare")
+	main.state.notify()
+	var dmg_plain: float = p.damage()
+	var cd_plain: float = p.attack_cooldown()
+	var hp_plain: float = p.full_max_hp()
+	var light_plain: float = p.light_radius()
+	main.state.weapon = w
+	main.state.notify()
+	check(absf(p.damage() - dmg_plain * 1.5) < 0.01, "+50% damage affix")
+	check(p.full_max_hp() == hp_plain + 40.0 and p.max_hp == p.full_max_hp(), "+40 life affix raises max HP")
+	check(p.attack_cooldown() < cd_plain, "attack speed affix shortens the cooldown")
+	check(p.light_radius() == light_plain + 3.0, "light radius affix makes the torch bigger")
+
+	# --- champions
+	var spot := base_pos + Vector3(2, 0, 0)
+	main._spawn_enemy("boa", spot, "pedra")
+	var stone = enemies().back()
+	check(stone.champion == "pedra" and stone.display_name.ends_with("Pele de Pedra"), "champion spawned with a name")
+	var normal_hp: float = GameData.scaled_enemy(GameData.ENEMIES["boa"], 1)["hp"]
+	check(absf(stone.max_hp - normal_hp * 2.5) < 0.01, "champions have 2.5x life")
+	var before: float = stone.hp
+	stone.take_damage(20.0, spot)
+	check(absf((before - stone.hp) - 10.0) < 0.01, "Pele de Pedra takes half damage")
+	var hp_pre_thorns: float = stone.hp
+	stone._deal_damage(p, 1.0)
+	check(absf((hp_pre_thorns - stone.hp) - 3.5) < 0.01, "thorns affix hurts the attacker (7, halved by stone skin)")
+	var hp_before: float = p.hp
+	p._hit(stone, 100.0)
+	check(p.hp > hp_before, "life steal affix heals on hit")
+	stone.take_damage(999999.0, spot)
+
+	main._spawn_enemy("jaguar", spot, "vampirico")
+	var vamp = enemies().back()
+	vamp.take_damage(50.0, spot)
+	var vhp: float = vamp.hp
+	vamp._deal_damage(p, 20.0)
+	check(vamp.hp > vhp, "Vampírico champion heals by hitting")
+	vamp.take_damage(999999.0, spot)
+
+	var drops_before: int = main._level.get_child_count()
+	main._spawn_enemy("monkey", spot, "ardente")
+	var fiery = enemies().back()
+	fiery.take_damage(999999.0, spot)
+	check(main._fires.size() == 1, "Ardente champion leaves burning ground")
+	check(main._level.get_child_count() > drops_before, "champion drops extra loot")
+	tp(spot)
+	p.hp = 1000.0
+	main._fire_tick = 0.0
+	main._update_fires(0.1)
+	check(p.hp < 1000.0, "burning ground hurts the player")
+	main._update_fires(10.0)
+	check(main._fires.is_empty(), "burning ground fades away")
+
+	# --- altars: every one has a fixed, known effect
+	check(main._altar != null, "every maze floor has an altar")
+	main.state.weapon = GameData.starter_weapon()
+	main.state.notify()
+	var results := {}
+	for id in GameData.ALTARS:
+		main._altar_id = id
+		main._altar_used = false
+		p.reset_floor_buffs()
+		main._floor_gold_bonus = 0.0
+		p.hp = p.max_hp * 0.5
+		main.state.potions = 0
+		main.state.weapon["durability"] = 1.0
+		var count_before: int = enemies().size()
+		var pickups_before: int = pickups("jewel").size()
+		main.activate_altar()
+		match id:
+			"sussurrante": results[id] = p.buff_damage == 1.5
+			"lua": results[id] = p.buff_light > 0.0
+			"ossos": results[id] = p.hp == p.max_hp and main.state.potions == 2
+			"encharcado": results[id] = main.state.weapon["durability"] == main.state.weapon["max_durability"]
+			"sangue": results[id] = main._floor_gold_bonus == 100.0 and p.hp < p.max_hp * 0.5 and p.hp >= 1.0
+			"esquecido": results[id] = enemies().size() == count_before + 3 or pickups("jewel").size() == pickups_before + 1
+		check(results[id], "%s works" % GameData.ALTARS[id]["name"])
+		check(main._altar_used, "%s can only be used once" % GameData.ALTARS[id]["name"])
+	# clean up ambushers, keep the original 8 monsters
+	var all := enemies()
+	for i in range(8, all.size()):
+		all[i].take_damage(999999.0, all[i].global_position)
+	p.reset_floor_buffs()
+	p.max_hp = p.full_max_hp()
+	p.hp = p.max_hp
+	tp(base_pos)
+
+
 ## Pure rules tests on a separate GameState.
 func test_state_rules() -> void:
 	print("Rules")
@@ -301,6 +404,25 @@ func test_state_rules() -> void:
 	s.gold = 0
 	check(s.buy_potion() != "", "can't buy without gold")
 
+	# affixes
+	var rare := GameData.random_weapon(3, s.rng, 100000.0)
+	check(rare["rarity"] == "rare" and rare["affixes"].size() >= 3 and rare["affixes"].size() <= 4, "rare items get 3-4 affixes (%d)" % rare["affixes"].size())
+	var ids := {}
+	for a in rare["affixes"]:
+		ids[a["id"]] = true
+	check(ids.size() == rare["affixes"].size(), "no duplicate affixes on an item")
+	var line0: String = GameData.affix_lines(rare)[0]
+	check(GameData.affix_lines(rare).size() == rare["affixes"].size() and not "%d" in line0 and line0.length() > 4, "affix text renders (%s)" % line0)
+	var found_magic := false
+	for i in 50:
+		var m := GameData.random_weapon(1, s.rng, 300.0)
+		if m["rarity"] == "magic":
+			found_magic = true
+			check(m["affixes"].size() >= 1 and m["affixes"].size() <= 2, "magic items get 1-2 affixes")
+			break
+	check(found_magic, "magic find produces magic items")
+	s.bag[0] = rare
+
 	# save / load round trip
 	s.gold = 777
 	s.weapon["plus"] = 4
@@ -308,6 +430,7 @@ func test_state_rules() -> void:
 	var t := GameState.new()
 	t.save_path = s.save_path
 	check(t.load_save() and t.gold == 777 and t.weapon["plus"] == 4 and typeof(t.weapon["plus"]) == TYPE_INT and t.bag.size() == GameState.BAG_SIZE, "save/load round trip")
+	check(t.bag[0]["affixes"].size() == rare["affixes"].size() and typeof(t.bag[0]["affixes"][0]["value"]) == TYPE_INT, "affixes survive save/load")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(s.save_path))
 
 

@@ -51,6 +51,15 @@ var _camp: Dictionary = {}
 var _interact_id := ""
 var _attack_was_down := false
 var _intro_shown := false
+var _altar: Node3D
+var _altar_id := ""
+var _altar_used := false
+var _altar_rune_mat: StandardMaterial3D
+## Extra gold-find % for this floor (Altar de Sangue).
+var _floor_gold_bonus := 0.0
+## Burning ground left by "Ardente" champions: [{node, pos, time}].
+var _fires: Array = []
+var _fire_tick := 0.0
 const INTERACT_DIST := 3.0
 
 var _level: Node3D
@@ -111,6 +120,7 @@ func _ready() -> void:
 	player.xp_changed.connect(hud.set_xp)
 	player.leveled_up.connect(func(lv): hud.toast("LEVEL UP!  Level %d" % lv, Color(0.8, 0.6, 1.0)))
 	player.died.connect(_on_player_died)
+	state.changed.connect(player.refresh_stats)
 	hud.set_hp(player.hp, player.max_hp)
 	hud.set_xp(state.xp, state.xp_to_next, state.level)
 
@@ -234,6 +244,11 @@ func start_floor(n: int) -> void:
 	hud.set_camp_mode(false)
 	state.best_floor = max(state.best_floor, n)
 	state.save()
+	player.reset_floor_buffs()
+	_floor_gold_bonus = 0.0
+	_altar = null
+	_altar_used = false
+	_fires.clear()
 	has_key = false
 	_door_open = false
 	_secret_found = false
@@ -280,7 +295,19 @@ func _build_maze_floor(info: Dictionary) -> void:
 	for i in info["enemies"]:
 		var cell: Vector2i = spawn_cells[rng.randi() % spawn_cells.size()]
 		var jitter := Vector3(rng.randf_range(-1.8, 1.8), 0, rng.randf_range(-1.8, 1.8))
-		_spawn_enemy(pool[rng.randi() % pool.size()], FloorGenerator.cell_center(cell) + jitter)
+		var champ := ""
+		if rng.randf() < GameData.CHAMPION_CHANCE:
+			var ids := GameData.CHAMPIONS.keys()
+			champ = ids[rng.randi() % ids.size()]
+		_spawn_enemy(pool[rng.randi() % pool.size()], FloorGenerator.cell_center(cell) + jitter, champ)
+
+	# one mysterious altar per floor, away from the start, key and door
+	var altar_cells: Array = []
+	for c in _cells:
+		if c != maze["start"] and c != maze["key"] and c != maze["door"]:
+			altar_cells.append(c)
+	var ids := GameData.ALTARS.keys()
+	_build_altar(FloorGenerator.cell_center(altar_cells[rng.randi() % altar_cells.size()]) + Vector3(1.5, 0, 1.5), ids[rng.randi() % ids.size()])
 
 	hud.set_key_text("Find the KEY, then the DOOR.   Secret: ???")
 	hud.toast(info["intro"], Color(0.75, 0.68, 0.6), 4.0)
@@ -469,9 +496,9 @@ func _set_door_unlocked() -> void:
 
 # ---------------------------------------------------------------- spawning
 
-func _spawn_enemy(type: String, pos: Vector3) -> void:
+func _spawn_enemy(type: String, pos: Vector3, champion := "") -> void:
 	var e := Enemy.new()
-	e.setup(GameData.scaled_enemy(GameData.ENEMIES[type], floor_num))
+	e.setup(GameData.scaled_enemy(GameData.ENEMIES[type], floor_num), champion)
 	_level.add_child(e)
 	e.global_position = Vector3(pos.x, 0, pos.z)
 	e.died.connect(_on_enemy_died)
@@ -542,6 +569,8 @@ func _process(delta: float) -> void:
 	else:
 		_update_lightning(delta)
 		_check_door()
+		_check_altar()
+		_update_fires(delta)
 
 
 func _update_camp(delta: float) -> void:
@@ -667,7 +696,17 @@ func _on_enemy_died(e) -> void:
 	player.add_xp(e.xp_reward)
 	_blood(e.global_position, e.def["size"])
 	var is_boss: bool = e.behavior == "boss"
-	_spawn_loot(GameData.roll_loot(floor_num, rng, is_boss), e.global_position)
+	var mf := float(player.stat("mf"))
+	_spawn_loot(GameData.roll_loot(floor_num, rng, is_boss, mf), e.global_position)
+	if e.champion != "":
+		# champions: extra loot and a good chance of a jewel
+		var extra := GameData.roll_loot(floor_num + 1, rng, false, mf + 50.0)
+		extra.append_array(GameData.roll_loot(floor_num + 1, rng, false, mf + 50.0))
+		if rng.randf() < 0.4:
+			extra.append({"type": "jewel", "jewel": GameData.roll_jewel(floor_num + 1, rng)})
+		_spawn_loot(extra, e.global_position)
+		if e.champion == "ardente":
+			_spawn_fire(e.global_position)
 	_refresh_inventory()  # durability changes with every hit
 	if is_boss:
 		hud.hide_boss()
@@ -701,7 +740,7 @@ func _on_pickup_collected(p) -> void:
 	var pos: Vector3 = p.global_position + Vector3(0, 1.5, 0)
 	match p.kind:
 		"gold":
-			var amount: int = p.data["amount"]
+			var amount := int(p.data["amount"] * (1.0 + (player.stat("gold") + _floor_gold_bonus) / 100.0))
 			state.gold += amount
 			FX.floating_text(_level, pos, "+%d gold" % amount, Color(1, 0.85, 0.2), 40)
 		"potion":
@@ -736,13 +775,14 @@ func _on_pickup_collected(p) -> void:
 ## When the bag is full the weapon is sold on the spot.
 func _on_weapon_found(w: Dictionary) -> void:
 	var color: Color = GameData.RARITY_COLORS[w["rarity"]]
-	if GameData.weapon_damage(w) > GameData.weapon_damage(state.weapon):
+	if GameData.weapon_power(w) > GameData.weapon_power(state.weapon):
 		var old: Dictionary = state.weapon
 		state.weapon = w
 		if old["name"] != "Facão Enferrujado" or old["plus"] > 0:
 			if not state.add_to_bag(old):
 				state.gold += GameData.item_value(old)
-		hud.toast("Equipped: %s" % GameData.weapon_label(w), color)
+		var lines := GameData.affix_lines(w)
+		hud.toast("Equipped: %s%s" % [GameData.weapon_label(w), ("\n" + ", ".join(lines)) if not lines.is_empty() else ""], color, 3.0)
 	elif state.add_to_bag(w):
 		hud.toast("%s → bag (%d/%d)" % [w["name"], state.bag.size(), GameState.BAG_SIZE], color.darkened(0.2), 1.6)
 	else:
@@ -761,3 +801,115 @@ func _on_overlay_button() -> void:
 	hud.hide_overlay()
 	player.revive()
 	enter_camp()
+
+
+# ---------------------------------------------------------------- altars (D1 shrines)
+
+func _build_altar(pos: Vector3, id: String) -> void:
+	_altar_id = id
+	var def: Dictionary = GameData.ALTARS[id]
+	_altar = Node3D.new()
+	_altar.position = pos
+	_level.add_child(_altar)
+	var stone := FX.mat(Color(0.28, 0.26, 0.24))
+	_altar.add_child(FX.mesh_instance(FX.box(Vector3(1.4, 0.7, 0.9)), stone, Vector3(0, 0.35, 0)))
+	_altar.add_child(FX.mesh_instance(FX.box(Vector3(1.6, 0.12, 1.1)), stone, Vector3(0, 0.76, 0)))
+	_altar_rune_mat = FX.glow_mat(def["color"], 3.0)
+	for x in [-0.4, 0.0, 0.4]:
+		_altar.add_child(FX.mesh_instance(FX.box(Vector3(0.18, 0.25, 0.05)), _altar_rune_mat, Vector3(x, 0.4, 0.46)))
+	var light := OmniLight3D.new()
+	light.light_color = def["color"]
+	light.omni_range = 3.5
+	light.light_energy = 1.2
+	light.position = Vector3(0, 1.2, 0.6)
+	_altar.add_child(light)
+	var lbl := Label3D.new()
+	lbl.name = "Label"
+	lbl.text = def["name"]
+	lbl.font_size = 36
+	lbl.outline_size = 8
+	lbl.modulate = def["color"].lightened(0.4)
+	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	lbl.pixel_size = 0.008
+	lbl.position = Vector3(0, 1.8, 0)
+	_altar.add_child(lbl)
+
+
+## Walking onto the altar activates it (once).
+func _check_altar() -> void:
+	if _altar == null or not is_instance_valid(_altar) or _altar_used or player.dead:
+		return
+	if _flat_dist(player.global_position, _altar.global_position) > 1.6:
+		return
+	activate_altar()
+
+
+func activate_altar() -> void:
+	_altar_used = true
+	var def: Dictionary = GameData.ALTARS[_altar_id]
+	match _altar_id:
+		"sussurrante":
+			player.buff_damage = 1.5
+		"lua":
+			player.buff_light = 6.0
+		"ossos":
+			player.heal(player.max_hp - player.hp)
+			state.potions = mini(GameState.MAX_POTIONS, state.potions + 2)
+		"encharcado":
+			state.weapon["durability"] = state.weapon["max_durability"]
+		"sangue":
+			player.take_damage(maxf(0.0, minf(player.hp - 1.0, player.max_hp * 0.3)))
+			_floor_gold_bonus = 100.0
+		"esquecido":
+			if rng.randf() < 0.5:
+				_spawn_pickup("jewel", {"jewel": GameData.roll_jewel(floor_num + 1, rng)}, _altar.global_position + Vector3(0, 0, 1.2))
+				def = def.duplicate()
+				def["msg"] = "Under the altar, a forgotten jewel glimmers."
+			else:
+				var pool: Array = FLOOR_SPAWNS[floor_num]
+				for i in 3:
+					var a := TAU * i / 3.0
+					_spawn_enemy(pool[rng.randi() % pool.size()], player.global_position + Vector3(cos(a), 0, sin(a)) * 3.5)
+				def = def.duplicate()
+				def["msg"] = "Something was sleeping under the altar... AMBUSH!"
+	hud.toast("%s: %s" % [def["name"], def["msg"]], def["color"].lightened(0.3), 4.0)
+	_altar_rune_mat.emission_energy_multiplier = 0.0
+	_altar_rune_mat.albedo_color = Color(0.1, 0.1, 0.1)
+	var lbl: Label3D = _altar.get_node("Label")
+	lbl.text = def["name"] + " (silent)"
+	lbl.modulate = Color(0.5, 0.5, 0.5)
+	state.notify()
+
+
+# ---------------------------------------------------------------- burning ground
+
+func _spawn_fire(pos: Vector3) -> void:
+	var node := Node3D.new()
+	_level.add_child(node)
+	node.global_position = Vector3(pos.x, 0.04, pos.z)
+	var ring := FX.ground_circle(2.0, Color(1.0, 0.4, 0.05, 0.5))
+	ring.material_override = FX.glow_mat(Color(1.0, 0.35, 0.05), 2.0)
+	node.add_child(ring)
+	var light := OmniLight3D.new()
+	light.light_color = Color(1.0, 0.5, 0.15)
+	light.omni_range = 4.0
+	light.position.y = 0.8
+	node.add_child(light)
+	_fires.append({"node": node, "pos": node.global_position, "time": 4.0})
+
+
+func _update_fires(delta: float) -> void:
+	if _fires.is_empty():
+		return
+	_fire_tick -= delta
+	var tick := _fire_tick <= 0.0
+	if tick:
+		_fire_tick = 0.5
+	for f in _fires.duplicate():
+		f["time"] -= delta
+		if f["time"] <= 0.0:
+			if is_instance_valid(f["node"]):
+				f["node"].queue_free()
+			_fires.erase(f)
+		elif tick and not player.dead and _flat_dist(player.global_position, f["pos"]) < 2.0:
+			player.take_damage(5.0 + 2.0 * floor_num)

@@ -135,6 +135,7 @@ func _build_blacksmith() -> void:
 	var w: Dictionary = state.weapon
 	_section("YOUR WEAPON")
 	_content.add_child(_label(GameData.weapon_label(w), 24, GameData.RARITY_COLORS[w["rarity"]]))
+	_affixes(w)
 	var dur_color := BAD if w["durability"] <= w["max_durability"] * 0.2 else PARCHMENT
 	var cost: int = state.repair_cost()
 	_row("Durability %d / %d" % [ceil(w["durability"]), w["max_durability"]], dur_color,
@@ -199,16 +200,16 @@ func _build_merchant() -> void:
 		for i in stock.size():
 			var w: Dictionary = stock[i]
 			var price: int = state.buy_price(w)
-			_row(GameData.weapon_label(w), GameData.RARITY_COLORS[w["rarity"]],
+			_row(_item_text(w), GameData.RARITY_COLORS[w["rarity"]],
 				[["BUY (%d)" % price, _do_buy.bind(i), state.gold < price or state.bag_full()]])
 	else:
-		_content.add_child(_label("Equipped: " + GameData.weapon_label(state.weapon), 20, GameData.RARITY_COLORS[state.weapon["rarity"]]))
+		_content.add_child(_label("Equipped: " + _item_text(state.weapon), 20, GameData.RARITY_COLORS[state.weapon["rarity"]]))
 		if state.bag.is_empty():
 			_content.add_child(_label("Your bag is empty. Weapons you find in the tower go here.", 18, PARCHMENT))
 		for i in state.bag.size():
 			var w: Dictionary = state.bag[i]
-			var better: bool = GameData.weapon_damage(w) > GameData.weapon_damage(state.weapon)
-			_row(GameData.weapon_label(w) + ("  ▲" if better else ""), GameData.RARITY_COLORS[w["rarity"]],
+			var better: bool = GameData.weapon_power(w) > GameData.weapon_power(state.weapon)
+			_row(_item_text(w) + ("  ▲ better" if better else ""), GameData.RARITY_COLORS[w["rarity"]],
 				[["EQUIP", _do_equip.bind(i), false], ["SELL (%d)" % GameData.item_value(w), _do_sell.bind(i), false]])
 
 
@@ -276,6 +277,19 @@ func _build_gate() -> void:
 
 func _save() -> void:
 	state.save()
+
+
+## Item name plus its affixes on one line: "Facão Cruel (14)  · +18% damage".
+func _item_text(w: Dictionary) -> String:
+	var lines := GameData.affix_lines(w)
+	if lines.is_empty():
+		return GameData.weapon_label(w)
+	return "%s   · %s" % [GameData.weapon_label(w), "  · ".join(lines)]
+
+
+func _affixes(w: Dictionary) -> void:
+	for line in GameData.affix_lines(w):
+		_content.add_child(_label("   " + line, 18, Color(0.55, 0.7, 1.0)))
 
 
 func _section(text: String) -> void:

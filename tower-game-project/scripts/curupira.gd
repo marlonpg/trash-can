@@ -153,7 +153,7 @@ func _erupt_vines(circle: Node3D, p) -> void:
 		var flat: Vector3 = p.global_position - pos
 		flat.y = 0
 		if flat.length() <= VINE_RADIUS:
-			p.take_damage(dmg * 1.4)
+			_deal_damage(p, dmg * 1.4)
 
 
 func take_damage(amount: float, from_pos: Vector3, crit := false) -> void:

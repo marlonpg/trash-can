@@ -57,6 +57,25 @@ Each level adds +10% damage. Each upgrade also costs a gold fee. Jewels only dro
 tower (Carnelian from floor 2, Obsidian mainly from Curupira), so they hold their value
 for the future global market.
 
+### Diablo-style loot and danger
+- **Random affixes:** magic weapons get 1–2 and rare weapons 3–4, from: +% damage, critical
+  chance, +life, **+light radius**, life steal, attack speed, gold find, magic find, thorns and
+  life regeneration. They are named after their affixes ("Facão Cruel da Sanguessuga").
+- **Champion monsters** (15% of spawns) have a glowing aura and a name, 2.5× life, 3× XP and
+  extra loot. Modifiers: *Veloz* (fast), *Forte* (strong), *Pele de Pedra* (half damage),
+  *Vampírico* (heals by hitting you), *Ardente* (leaves burning ground when it dies).
+- **Altars** (Diablo 1 shrines): one per floor. Each name always gives the same effect, so
+  players learn them:
+
+| Altar | Effect |
+|---|---|
+| Altar Sussurrante | +50% damage on this floor |
+| Altar da Lua | Bigger light radius on this floor |
+| Altar de Ossos | Full heal + 2 potions |
+| Altar Encharcado | Repairs your weapon |
+| Altar de Sangue | Costs 30% of your life, but doubles gold found on this floor |
+| Altar Esquecido | A hidden jewel... or an ambush |
+
 ### Systems
 - Floating joystick (left half of the screen) plus ATTACK (hold), SPIN skill and POTION buttons. Multi-touch works.
 - Attacks auto-aim at the nearest monster
@@ -66,7 +85,7 @@ for the future global market.
 - **Druaga-style secret:** kill every monster on a floor to reveal a hidden treasure chest
 - **RETURN TO CAMP** button to flee the tower at any time
 - **Death:** you lose 10% of your gold and wake up in the camp
-- **Auto-save** (gold, items, jewels, level, checkpoint) to `user://save.json
+- **Auto-save** (gold, items, jewels, level, checkpoint) to `user://save.json`
 
 ## How to run
 
@@ -80,8 +99,9 @@ The mouse also works as a finger: drag on the left side to move, and click the b
 ## Automated tests
 
 ```bash
-# 48 checks: camp and NPCs, upgrade/repair/shop/save rules, floors 1-3, boss phases,
-# victory, checkpoint, retreat, death. Uses its own save file.
+# 84 checks: camp and NPCs; upgrade, repair, shop and save rules; affixes and their stats;
+# champions; every altar; floors 1-3; boss phases; victory, checkpoint, retreat, death.
+# Uses its own save file.
 godot --headless --path . -s res://tests/smoke_test.gd
 
 # Saves screenshots of the camp, the blacksmith, floor 1 and the boss (opens a window)

@@ -29,6 +29,10 @@ var weapon: Dictionary:
 	set(value): state.weapon = value
 ## Durability lost per swing that hits something.
 const WEAR_PER_HIT := 0.35
+## Temporary buffs for the current floor (from altars). Reset on every floor.
+var buff_damage := 1.0
+var buff_light := 0.0
+var _regen_acc := 0.0
 
 ## Set every frame by the game (joystick / keyboard), in screen space (-1..1).
 var move_input := Vector2.ZERO
@@ -89,10 +93,39 @@ func _ready() -> void:
 	add_child(_torch)
 	_set_render_layer(_visual, 2)
 
-	max_hp = state.max_hp()
+	max_hp = full_max_hp()
 	hp = max_hp
 	health_changed.emit(hp, max_hp)
 	xp_changed.emit(state.xp, state.xp_to_next, state.level)
+
+
+## Total of one affix stat on the equipped gear (see GameData.AFFIXES).
+func stat(id: String) -> int:
+	return GameData.affix_value(state.weapon, id)
+
+
+func full_max_hp() -> float:
+	return state.max_hp() + stat("life")
+
+
+## Call when gear changes: keeps the same HP percentage with the new max.
+func refresh_stats() -> void:
+	var new_max := full_max_hp()
+	if absf(new_max - max_hp) > 0.01:
+		var ratio := hp / max_hp if max_hp > 0.0 else 1.0
+		max_hp = new_max
+		if not dead:
+			hp = clampf(max_hp * ratio, 1.0, max_hp)
+		health_changed.emit(hp, max_hp)
+
+
+func reset_floor_buffs() -> void:
+	buff_damage = 1.0
+	buff_light = 0.0
+
+
+func light_radius() -> float:
+	return TORCH_RANGE + stat("light") + buff_light
 
 
 func _set_render_layer(node: Node, layer_bits: int) -> void:
@@ -107,7 +140,7 @@ func _process(delta: float) -> void:
 	_flicker_t += delta
 	var f := sin(_flicker_t * 9.0) * 0.06 + sin(_flicker_t * 23.0 + 1.7) * 0.04 + randf_range(-0.03, 0.03)
 	_torch.light_energy = TORCH_ENERGY * (1.0 + f) * (0.35 if dead else 1.0)
-	_torch.omni_range = TORCH_RANGE * (1.0 + f * 0.3)
+	_torch.omni_range = light_radius() * (1.0 + f * 0.3)
 
 
 func _physics_process(delta: float) -> void:
@@ -115,6 +148,13 @@ func _physics_process(delta: float) -> void:
 	skill_timer = max(0.0, skill_timer - delta)
 	if dead:
 		return
+	var regen := stat("regen")
+	if regen > 0 and hp < max_hp:
+		_regen_acc += regen * delta
+		if _regen_acc >= 1.0:
+			hp = minf(max_hp, hp + floorf(_regen_acc))
+			_regen_acc -= floorf(_regen_acc)
+			health_changed.emit(hp, max_hp)
 	var dir := Vector3(move_input.x, 0, move_input.y).rotated(Vector3.UP, FX.CAM_YAW)
 	if dir.length() > 1.0:
 		dir = dir.normalized()
@@ -134,7 +174,11 @@ func facing() -> Vector3:
 
 
 func damage() -> float:
-	return GameData.weapon_damage(weapon) * (1.0 + 0.08 * (level - 1))
+	return GameData.weapon_damage(weapon) * (1.0 + 0.08 * (level - 1)) * (1.0 + stat("dmg_pct") / 100.0) * buff_damage
+
+
+func attack_cooldown() -> float:
+	return ATTACK_COOLDOWN / (1.0 + stat("speed") / 100.0)
 
 
 func _nearest_enemy(max_dist: float) -> Node3D:
@@ -154,7 +198,7 @@ func _nearest_enemy(max_dist: float) -> Node3D:
 func attack() -> void:
 	if dead or _attack_timer > 0.0:
 		return
-	_attack_timer = ATTACK_COOLDOWN
+	_attack_timer = attack_cooldown()
 	var target := _nearest_enemy(AUTO_AIM_RANGE)
 	if target:
 		_face((target.global_position - global_position).normalized())
@@ -196,10 +240,14 @@ func skill_spin() -> bool:
 
 
 func _hit(enemy: Node, amount: float) -> void:
-	var crit := randf() < 0.1
+	var crit := randf() < 0.1 + stat("crit") / 100.0
 	if crit:
 		amount *= 2.0
 	enemy.take_damage(amount, global_position, crit)
+	var leech := stat("leech")
+	if leech > 0 and hp < max_hp:
+		hp = minf(max_hp, hp + amount * leech / 100.0)
+		health_changed.emit(hp, max_hp)
 
 
 func _swing_anim() -> void:
@@ -208,9 +256,13 @@ func _swing_anim() -> void:
 	tw.tween_property(_sword_pivot, "rotation:y", deg_to_rad(-40), 0.18)
 
 
-func take_damage(amount: float) -> void:
+## `source` is the monster that hit us (for thorns), if any.
+func take_damage(amount: float, source: Node = null) -> void:
 	if dead:
 		return
+	var thorns := stat("thorns")
+	if thorns > 0 and source != null and is_instance_valid(source) and not source.dead:
+		source.take_damage(float(thorns), global_position)
 	hp = max(0.0, hp - amount)
 	FX.floating_text(get_parent(), global_position + Vector3(0, 2.2, 0), str(int(amount)), Color(1, 0.3, 0.3))
 	_body_mat.emission_enabled = true
@@ -234,7 +286,7 @@ func heal(amount: float) -> void:
 func add_xp(amount: int) -> void:
 	var levels: int = state.add_xp(amount)
 	if levels > 0:
-		max_hp = state.max_hp()
+		max_hp = full_max_hp()
 		hp = max_hp
 		health_changed.emit(hp, max_hp)
 		leveled_up.emit(state.level)
@@ -243,7 +295,7 @@ func add_xp(amount: int) -> void:
 
 func revive() -> void:
 	dead = false
-	max_hp = state.max_hp()
+	max_hp = full_max_hp()
 	hp = max_hp
 	_visual.rotation.x = 0
 	health_changed.emit(hp, max_hp)

@@ -248,9 +248,14 @@ func from_dict(d: Dictionary) -> void:
 func _fix_weapon(w: Dictionary) -> Dictionary:
 	var rarity: String = w.get("rarity", "common")
 	var max_dur: float = float(w.get("max_durability", GameData.MAX_DURABILITY[rarity]))
+	var affixes: Array = []
+	for a in w.get("affixes", []):
+		if GameData.AFFIXES.has(a.get("id", "")):
+			affixes.append({"id": a["id"], "value": int(a.get("value", 0))})
 	return {
 		"name": str(w.get("name", "?")), "damage": float(w.get("damage", 8.0)), "rarity": rarity,
 		"plus": int(w.get("plus", 0)), "durability": float(w.get("durability", max_dur)), "max_durability": max_dur,
+		"affixes": affixes,
 	}
 
 

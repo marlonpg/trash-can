@@ -4,6 +4,7 @@ extends CharacterBody3D
 
 const FX := preload("res://scripts/fx.gd")
 const Projectile := preload("res://scripts/projectile.gd")
+const GameData := preload("res://scripts/game_data.gd")
 
 signal died(enemy: Node)
 
@@ -20,6 +21,10 @@ var xp_reward := 5
 var radius := 0.5
 var behavior := "melee"
 var dead := false
+## Champion modifier id ("" = normal monster). See GameData.CHAMPIONS.
+var champion := ""
+## Damage taken multiplier (stone skin champions take half).
+var armor := 1.0
 
 var _aggro := false
 var _attack_timer := 0.5
@@ -36,8 +41,22 @@ var _hp_bar_root: Node3D
 
 
 ## Must be called before adding the monster to the scene tree.
-func setup(p_def: Dictionary) -> void:
-	def = p_def
+func setup(p_def: Dictionary, champion_mod := "") -> void:
+	def = p_def.duplicate()
+	champion = champion_mod
+	if champion != "":
+		def["hp"] = def["hp"] * 2.5
+		def["xp"] = int(def["xp"] * 3)
+		def["size"] = def["size"] * 1.15
+		def["name"] = "%s %s" % [def["name"], GameData.CHAMPIONS[champion]["name"]]
+		match champion:
+			"veloz":
+				def["speed"] = def["speed"] * 1.6
+				def["attack_cooldown"] = def["attack_cooldown"] * 0.7
+			"forte":
+				def["damage"] = def["damage"] * 1.6
+			"pedra":
+				armor = 0.5
 	display_name = def["name"]
 	max_hp = def["hp"]
 	hp = max_hp
@@ -72,6 +91,40 @@ func _ready() -> void:
 	_body_mat = FX.mat(_base_color)
 	_build_visual(size)
 	_build_hp_bar(size)
+	if champion != "":
+		_build_champion_aura(size)
+
+
+## Glowing ring on the ground + name label, so champions stand out in the dark.
+func _build_champion_aura(size: float) -> void:
+	var c: Color = GameData.CHAMPIONS[champion]["color"]
+	var ring := FX.ground_circle(radius + 0.45, Color(c.r, c.g, c.b, 0.5))
+	ring.material_override = FX.glow_mat(Color(c.r, c.g, c.b), 2.5)
+	ring.material_override.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	ring.material_override.albedo_color.a = 0.45
+	ring.position.y = 0.03
+	add_child(ring)
+	var l := Label3D.new()
+	l.text = display_name
+	l.font_size = 36
+	l.outline_size = 8
+	l.modulate = c.lightened(0.3)
+	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	l.no_depth_test = true
+	l.pixel_size = 0.008
+	l.position.y = 2.1 * size + 0.65
+	add_child(l)
+	_body_mat.emission_enabled = true
+	_body_mat.emission = c
+	_body_mat.emission_energy_multiplier = 0.25
+
+
+## Every hit on the player goes through here (thorns need to know who hit them).
+func _deal_damage(p, amount: float) -> void:
+	p.take_damage(amount, self)
+	if champion == "vampirico" and not dead:
+		hp = minf(max_hp, hp + amount * 0.5)
+		_update_hp_bar()
 
 
 ## Placeholder shapes per monster type, until AI-generated models replace them.
@@ -202,13 +255,13 @@ func _finish_windup(p) -> void:
 	if dead or not is_instance_valid(p) or p.dead:
 		return
 	if global_position.distance_to(p.global_position) <= attack_range + 0.6:
-		p.take_damage(dmg)
+		_deal_damage(p, dmg)
 
 
 func _strike(p, _dist: float) -> void:
 	_attack_timer = attack_cooldown
 	_dash_timer = 0.0
-	p.take_damage(dmg)
+	_deal_damage(p, dmg)
 
 
 func _shoot(p) -> void:
@@ -226,13 +279,11 @@ func take_damage(amount: float, from_pos: Vector3, crit := false) -> void:
 	if dead:
 		return
 	_aggro = true
+	amount *= armor
 	hp -= amount
 	var txt := str(int(amount)) + ("!" if crit else "")
 	FX.floating_text(get_parent(), global_position + Vector3(0, 2.0, 0), txt, Color(1, 0.9, 0.3) if crit else Color.WHITE, 64 if crit else 48)
-	_hp_bar_root.visible = true
-	var ratio: float = clamp(hp / max_hp, 0.0, 1.0)
-	_hp_bar.scale.x = max(ratio, 0.001)
-	_hp_bar.position.x = -(1.0 - ratio) * 0.6 * maxf(float(def["size"]), 0.8)
+	_update_hp_bar()
 	_flash()
 	# small knockback
 	var kb := global_position - from_pos
@@ -242,6 +293,13 @@ func take_damage(amount: float, from_pos: Vector3, crit := false) -> void:
 		_stun = 0.12
 	if hp <= 0.0:
 		_die()
+
+
+func _update_hp_bar() -> void:
+	_hp_bar_root.visible = true
+	var ratio: float = clamp(hp / max_hp, 0.0, 1.0)
+	_hp_bar.scale.x = max(ratio, 0.001)
+	_hp_bar.position.x = -(1.0 - ratio) * 0.6 * maxf(float(def["size"]), 0.8)
 
 
 func _flash() -> void:
