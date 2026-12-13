@@ -9,6 +9,7 @@ signal health_changed(hp: float, max_hp: float)
 signal xp_changed(xp: int, xp_to_next: int, level: int)
 signal leveled_up(level: int)
 signal died
+signal weapon_broke
 
 const SPEED := 6.0
 const ATTACK_RANGE := 2.6
@@ -17,12 +18,17 @@ const AUTO_AIM_RANGE := 7.0
 const SKILL_COOLDOWN := 5.0
 const SKILL_RADIUS := 3.8
 
+## Shared GameState (inventory, level, equipped weapon). Must be set before _ready.
+var state
 var max_hp := 100.0
 var hp := 100.0
-var level := 1
-var xp := 0
-var xp_to_next := 50
-var weapon: Dictionary = GameData.starter_weapon()
+var level: int:
+	get: return state.level
+var weapon: Dictionary:
+	get: return state.weapon
+	set(value): state.weapon = value
+## Durability lost per swing that hits something.
+const WEAR_PER_HIT := 0.35
 
 ## Set every frame by the game (joystick / keyboard), in screen space (-1..1).
 var move_input := Vector2.ZERO
@@ -83,7 +89,10 @@ func _ready() -> void:
 	add_child(_torch)
 	_set_render_layer(_visual, 2)
 
+	max_hp = state.max_hp()
+	hp = max_hp
 	health_changed.emit(hp, max_hp)
+	xp_changed.emit(state.xp, state.xp_to_next, state.level)
 
 
 func _set_render_layer(node: Node, layer_bits: int) -> void:
@@ -99,7 +108,6 @@ func _process(delta: float) -> void:
 	var f := sin(_flicker_t * 9.0) * 0.06 + sin(_flicker_t * 23.0 + 1.7) * 0.04 + randf_range(-0.03, 0.03)
 	_torch.light_energy = TORCH_ENERGY * (1.0 + f) * (0.35 if dead else 1.0)
 	_torch.omni_range = TORCH_RANGE * (1.0 + f * 0.3)
-	xp_changed.emit(xp, xp_to_next, level)
 
 
 func _physics_process(delta: float) -> void:
@@ -152,6 +160,7 @@ func attack() -> void:
 		_face((target.global_position - global_position).normalized())
 	_swing_anim()
 	var fwd := facing()
+	var hit_any := false
 	for e in get_tree().get_nodes_in_group("enemies"):
 		if e.dead:
 			continue
@@ -160,6 +169,9 @@ func attack() -> void:
 		var reach: float = ATTACK_RANGE + e.radius
 		if to_e.length() <= reach and (to_e.length() < 0.8 or fwd.dot(to_e.normalized()) > 0.3):
 			_hit(e, damage())
+			hit_any = true
+	if hit_any and state.wear_weapon(WEAR_PER_HIT):
+		weapon_broke.emit()
 
 
 ## Skill: spinning strike that damages everything around the hero.
@@ -220,20 +232,18 @@ func heal(amount: float) -> void:
 
 
 func add_xp(amount: int) -> void:
-	xp += amount
-	while xp >= xp_to_next:
-		xp -= xp_to_next
-		level += 1
-		xp_to_next = int(xp_to_next * 1.5)
-		max_hp += 15.0
+	var levels: int = state.add_xp(amount)
+	if levels > 0:
+		max_hp = state.max_hp()
 		hp = max_hp
 		health_changed.emit(hp, max_hp)
-		leveled_up.emit(level)
-	xp_changed.emit(xp, xp_to_next, level)
+		leveled_up.emit(state.level)
+	xp_changed.emit(state.xp, state.xp_to_next, state.level)
 
 
 func revive() -> void:
 	dead = false
+	max_hp = state.max_hp()
 	hp = max_hp
 	_visual.rotation.x = 0
 	health_changed.emit(hp, max_hp)

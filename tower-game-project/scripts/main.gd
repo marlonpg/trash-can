@@ -1,5 +1,6 @@
 extends Node3D
-## Game manager for the prototype.
+## Game manager: the survivors' cave camp (hub) and the tower floors.
+## Flow: camp -> Tower Gate -> floors -> (death / retreat / victory) -> camp.
 ## Floors 1-2: procedural jungle mazes — find the KEY, reach the DOOR (Druaga-style),
 ## kill every monster to reveal the floor's hidden treasure chest.
 ## Floor 3: boss arena — Curupira, guardian of the jungle floors.
@@ -14,6 +15,9 @@ const Pickup := preload("res://scripts/pickup.gd")
 const Hud := preload("res://scripts/hud.gd")
 const Atmosphere := preload("res://scripts/atmosphere.gd")
 const Ambience := preload("res://scripts/ambience.gd")
+const GameState := preload("res://scripts/game_state.gd")
+const Camp := preload("res://scripts/camp.gd")
+const CampUI := preload("res://scripts/camp_ui.gd")
 
 const BOSS_FLOOR := 3
 const FLOORS := {
@@ -37,11 +41,17 @@ var player: Player
 var hud: Hud
 var camera: Camera3D
 
-var floor_num := 1
-var gold := 0
-var jewels := 0
-var potions := 3
+## 0 = in the camp.
+var floor_num := 0
 var has_key := false
+var state: GameState
+var camp_ui: CampUI
+var in_camp := false
+var _camp: Dictionary = {}
+var _interact_id := ""
+var _attack_was_down := false
+var _intro_shown := false
+const INTERACT_DIST := 3.0
 
 var _level: Node3D
 var _door: Node3D
@@ -69,21 +79,40 @@ func _ready() -> void:
 	ambience = Ambience.new()
 	add_child(ambience)
 
+	state = GameState.new()
+	if OS.has_environment("TOWER_SAVE_PATH"):  # tests use their own save file
+		state.save_path = OS.get_environment("TOWER_SAVE_PATH")
+	state.load_save()
+	state.changed.connect(_refresh_inventory)
+
 	hud = Hud.new()
 	add_child(hud)
 	hud.touch.skill_pressed.connect(_use_skill)
 	hud.touch.potion_pressed.connect(_use_potion)
 	hud.overlay_button_pressed.connect(_on_overlay_button)
+	hud.camp_button_pressed.connect(_retreat_to_camp)
+
+	camp_ui = CampUI.new()
+	camp_ui.state = state
+	for f in FLOORS:
+		camp_ui.floor_names[f] = FLOORS[f]["name"]
+	add_child(camp_ui)
+	camp_ui.enter_tower.connect(_on_gate_chosen)
+	camp_ui.heal_requested.connect(func(): player.heal(player.max_hp - player.hp))
+	camp_ui.toast.connect(func(t, c): hud.toast(t, c))
+	camp_ui.closed.connect(func(): hud.touch.visible = true)
 
 	player = Player.new()
+	player.state = state
 	add_child(player)
+	player.weapon_broke.connect(func(): hud.toast("Your weapon BROKE! Half damage until Raimundo repairs it.", Color(1, 0.4, 0.3), 3.5))
 	player.health_changed.connect(hud.set_hp)
 	player.health_changed.connect(_on_hp_changed)
 	player.xp_changed.connect(hud.set_xp)
 	player.leveled_up.connect(func(lv): hud.toast("LEVEL UP!  Level %d" % lv, Color(0.8, 0.6, 1.0)))
 	player.died.connect(_on_player_died)
 	hud.set_hp(player.hp, player.max_hp)
-	hud.set_xp(player.xp, player.xp_to_next, player.level)
+	hud.set_xp(state.xp, state.xp_to_next, state.level)
 
 	camera = Camera3D.new()
 	camera.fov = 45.0
@@ -92,7 +121,7 @@ func _ready() -> void:
 	camera.current = true
 
 	_refresh_inventory()
-	start_floor(1)
+	enter_camp()
 
 
 # ---------------------------------------------------------------- setup
@@ -105,6 +134,7 @@ func _setup_input() -> void:
 	_add_action("attack", [KEY_J, KEY_SPACE])
 	_add_action("skill", [KEY_K])
 	_add_action("potion", [KEY_Q, KEY_H])
+	_add_action("interact", [KEY_E, KEY_ENTER])
 
 
 func _add_action(action: String, keys: Array) -> void:
@@ -155,8 +185,55 @@ func _setup_environment() -> void:
 
 # ---------------------------------------------------------------- floors
 
+## The survivors' cave: shops, healer and the Tower Gate. No monsters here.
+func enter_camp() -> void:
+	floor_num = 0
+	in_camp = true
+	has_key = false
+	_door = null
+	_boss = null
+	_transitioning = false
+	if _level:
+		_level.queue_free()
+	_level = Node3D.new()
+	add_child(_level)
+	hud.set_camp_mode(true)
+	hud.set_floor("The Survivors' Cave")
+	_camp = Camp.build(_level, rng)
+	# the river trader restocks after every climb
+	camp_ui.stock = []
+	for i in 4:
+		camp_ui.stock.append(GameData.random_weapon(state.best_floor + 1, rng))
+	player.global_position = Camp.SPAWN
+	player.velocity = Vector3.ZERO
+	_snap_camera()
+	atmosphere.fade_in()
+	if not _intro_shown:
+		_intro_shown = true
+		hud.toast("Lost in the Amazon, you found this cave... and the others who are trapped here.", Color(0.8, 0.72, 0.6), 4.5)
+	else:
+		hud.toast("Back in the cave. The fire is warm.", Color(0.8, 0.72, 0.6))
+	state.save()
+
+
+func _on_gate_chosen(n: int) -> void:
+	camp_ui.close_panel()
+	start_floor(n)
+
+
+func _retreat_to_camp() -> void:
+	if in_camp or player.dead or _transitioning:
+		return
+	hud.toast("You flee down the stairs...", Color(0.7, 0.7, 0.8))
+	enter_camp()
+
+
 func start_floor(n: int) -> void:
 	floor_num = n
+	in_camp = false
+	hud.set_camp_mode(false)
+	state.best_floor = max(state.best_floor, n)
+	state.save()
 	has_key = false
 	_door_open = false
 	_secret_found = false
@@ -433,13 +510,23 @@ func _on_boss_summon(count: int, center: Vector3) -> void:
 func _physics_process(_delta: float) -> void:
 	if player == null:
 		return
+	if camp_ui.is_open():
+		player.move_input = Vector2.ZERO
+		return
 	var kb := Input.get_vector("move_left", "move_right", "move_up", "move_down")
 	var touch_vec: Vector2 = hud.touch.move_vector
 	player.move_input = touch_vec if touch_vec.length() > 0.05 else kb
-	if hud.touch.attack_held or Input.is_action_pressed("attack"):
-		player.attack()
-	if Input.is_action_just_pressed("skill"):
-		_use_skill()
+	var attack_down: bool = hud.touch.attack_held or Input.is_action_pressed("attack")
+	if in_camp:
+		# in the camp the attack button is the TALK / CLIMB button
+		if (attack_down and not _attack_was_down) or Input.is_action_just_pressed("interact"):
+			_interact()
+	else:
+		if attack_down:
+			player.attack()
+		if Input.is_action_just_pressed("skill"):
+			_use_skill()
+	_attack_was_down = attack_down
 	if Input.is_action_just_pressed("potion"):
 		_use_potion()
 	hud.touch.skill_cooldown_ratio = player.skill_timer / Player.SKILL_COOLDOWN
@@ -447,11 +534,58 @@ func _physics_process(_delta: float) -> void:
 
 func _process(delta: float) -> void:
 	_locked_msg_cooldown = max(0.0, _locked_msg_cooldown - delta)
-	_update_lightning(delta)
 	# smooth camera follow
 	var target := player.global_position + camera.global_transform.basis.z * CAM_DIST + Vector3(0, 1.0, 0)
 	camera.global_position = camera.global_position.lerp(target, clamp(delta * 6.0, 0.0, 1.0))
-	_check_door()
+	if in_camp:
+		_update_camp(delta)
+	else:
+		_update_lightning(delta)
+		_check_door()
+
+
+func _update_camp(delta: float) -> void:
+	# campfire flicker
+	var fire: OmniLight3D = _camp.get("fire_light")
+	if fire:
+		fire.light_energy = 3.5 + sin(Time.get_ticks_msec() * 0.011) * 0.3 + randf_range(-0.2, 0.2)
+	# nearest NPC / gate to talk to
+	_interact_id = ""
+	var best := INTERACT_DIST
+	for id in Camp.NPCS:
+		var d := _flat_dist(player.global_position, Camp.NPCS[id]["pos"])
+		if id == "gate":
+			d -= 1.0  # the gate is wide
+		if d < best:
+			best = d
+			_interact_id = id
+	hud.touch.action_label = "" if _interact_id == "" else Camp.NPCS[_interact_id]["prompt"]
+	# survivors mutter when you walk by
+	for s in _camp.get("survivors", []):
+		var cd: float = s.get_meta("cooldown") - delta
+		s.set_meta("cooldown", cd)
+		if cd <= 0.0 and _flat_dist(player.global_position, s.global_position) < 3.2:
+			s.set_meta("cooldown", 9.0)
+			var lines: Array = s.get_meta("lines")
+			var lbl: Label3D = s.get_meta("label")
+			lbl.text = lines[rng.randi() % lines.size()]
+			var tw := lbl.create_tween()
+			tw.tween_property(lbl, "modulate:a", 1.0, 0.4)
+			tw.tween_interval(3.5)
+			tw.tween_property(lbl, "modulate:a", 0.0, 0.8)
+
+
+func _flat_dist(a: Vector3, b: Vector3) -> float:
+	return Vector2(a.x - b.x, a.z - b.z).length()
+
+
+func _interact() -> void:
+	if _interact_id == "":
+		return
+	hud.touch.visible = false
+	hud.touch.attack_held = false
+	camp_ui.player_hp_full = player.hp >= player.max_hp
+	camp_ui.open(_interact_id)
 
 
 ## Distant lightning: the whole forest is revealed for a split second, then thunder.
@@ -491,7 +625,9 @@ func _check_door() -> void:
 	if has_key or _door_open:
 		_transitioning = true
 		if floor_num >= BOSS_FLOOR:
-			hud.show_overlay("THE JUNGLE IS FREE", "Curupira has fallen. Floors 1-%d conquered!\n(End of the prototype — more floors coming)\nGold: %d    Lapis of Dawn: %d    Level: %d" % [BOSS_FLOOR, gold, jewels, player.level], "Climb again", Color(0.95, 0.75, 0.3))
+			state.curupira_defeated = true
+			state.save()
+			hud.show_overlay("THE JUNGLE IS FREE", "Curupira has fallen. The jungle floors are conquered.\nThe stairs above are still sealed... for now.\n(End of the current content — more floors coming)", "Return to the camp", Color(0.95, 0.75, 0.3))
 		else:
 			hud.toast("You climb the stairs...", Color(0.7, 0.85, 1))
 			start_floor(floor_num + 1)
@@ -505,20 +641,24 @@ func _use_skill() -> void:
 
 
 func _use_potion() -> void:
-	if potions <= 0:
-		hud.toast("No potions!", Color(1, 0.5, 0.4), 1.2)
+	if state.potions <= 0:
+		hud.toast("No potions! Vó Benedita sells them in the camp.", Color(1, 0.5, 0.4), 1.5)
 		return
 	if player.dead or player.hp >= player.max_hp:
 		return
-	potions -= 1
+	state.potions -= 1
 	player.heal(player.max_hp * 0.45)
-	_refresh_inventory()
+	state.notify()
 
 
 func _refresh_inventory() -> void:
-	hud.set_inventory(gold, jewels, potions)
-	var w: Dictionary = player.weapon
-	hud.set_weapon(GameData.weapon_label(w), GameData.RARITY_COLORS[w["rarity"]])
+	hud.set_inventory(state.gold, state.jewels, state.potions, state.bag.size(), GameState.BAG_SIZE)
+	var w: Dictionary = state.weapon
+	var dur := "   dur %d/%d" % [ceil(w["durability"]), w["max_durability"]]
+	var color: Color = GameData.RARITY_COLORS[w["rarity"]]
+	if w["durability"] <= w["max_durability"] * 0.2:
+		color = Color(1, 0.35, 0.3)
+	hud.set_weapon(GameData.weapon_label(w) + dur, color)
 
 
 # ---------------------------------------------------------------- events
@@ -528,6 +668,7 @@ func _on_enemy_died(e) -> void:
 	_blood(e.global_position, e.def["size"])
 	var is_boss: bool = e.behavior == "boss"
 	_spawn_loot(GameData.roll_loot(floor_num, rng, is_boss), e.global_position)
+	_refresh_inventory()  # durability changes with every hit
 	if is_boss:
 		hud.hide_boss()
 		hud.set_key_text("The way up is open!")
@@ -538,6 +679,8 @@ func _on_enemy_died(e) -> void:
 		_door_open = true
 		_build_door(FloorGenerator.cell_center(Vector2i(2, 0)))
 		_set_door_unlocked()
+		state.curupira_defeated = true
+		state.save()
 		return
 	# Druaga-style hidden treasure: clear the whole floor to reveal it.
 	if floor_num != BOSS_FLOOR and not _secret_found and get_tree().get_nodes_in_group("enemies").is_empty():
@@ -559,14 +702,20 @@ func _on_pickup_collected(p) -> void:
 	match p.kind:
 		"gold":
 			var amount: int = p.data["amount"]
-			gold += amount
+			state.gold += amount
 			FX.floating_text(_level, pos, "+%d gold" % amount, Color(1, 0.85, 0.2), 40)
 		"potion":
-			potions += 1
-			FX.floating_text(_level, pos, "+1 potion", Color(1, 0.4, 0.4), 40)
+			if state.potions < GameState.MAX_POTIONS:
+				state.potions += 1
+				FX.floating_text(_level, pos, "+1 potion", Color(1, 0.4, 0.4), 40)
+			else:
+				state.gold += 10
+				FX.floating_text(_level, pos, "potion belt full: +10 gold", Color(1, 0.85, 0.2), 36)
 		"jewel":
-			jewels += 1
-			hud.toast("Lapis of Dawn! (upgrade jewel — blacksmith coming soon)", Color(0.4, 0.6, 1.0))
+			var kind: String = p.data.get("jewel", "lapis")
+			state.add_jewel(kind)
+			var j: Dictionary = GameData.JEWELS[kind]
+			hud.toast("%s!  Take it to Raimundo, the blacksmith." % j["name"], j["color"])
 		"weapon":
 			_on_weapon_found(p.data["weapon"])
 		"key":
@@ -578,33 +727,37 @@ func _on_pickup_collected(p) -> void:
 			var drops: Array = []
 			for i in 3:
 				drops.append_array(GameData.roll_loot(floor_num + 1, rng))
-			drops.append({"type": "jewel"})
+			drops.append({"type": "jewel", "jewel": GameData.roll_jewel(floor_num + 1, rng)})
 			_spawn_loot(drops, p.global_position)
-	_refresh_inventory()
+	state.notify()
 
 
+## Better weapons are equipped right away (the old one goes to the bag); others go to the bag.
+## When the bag is full the weapon is sold on the spot.
 func _on_weapon_found(w: Dictionary) -> void:
 	var color: Color = GameData.RARITY_COLORS[w["rarity"]]
-	if GameData.weapon_damage(w) > GameData.weapon_damage(player.weapon):
-		player.weapon = w
+	if GameData.weapon_damage(w) > GameData.weapon_damage(state.weapon):
+		var old: Dictionary = state.weapon
+		state.weapon = w
+		if old["name"] != "Facão Enferrujado" or old["plus"] > 0:
+			if not state.add_to_bag(old):
+				state.gold += GameData.item_value(old)
 		hud.toast("Equipped: %s" % GameData.weapon_label(w), color)
+	elif state.add_to_bag(w):
+		hud.toast("%s → bag (%d/%d)" % [w["name"], state.bag.size(), GameState.BAG_SIZE], color.darkened(0.2), 1.6)
 	else:
-		var value := int(w["damage"] * 2.0)
-		gold += value
-		hud.toast("%s auto-sold for %d gold" % [w["name"], value], color.darkened(0.2), 1.6)
+		var value := GameData.item_value(w)
+		state.gold += value
+		hud.toast("Bag full! %s sold for %d gold" % [w["name"], value], color.darkened(0.2), 1.6)
 
 
 func _on_player_died() -> void:
-	var lost := int(gold * 0.1)
-	gold -= lost
-	_refresh_inventory()
-	hud.show_overlay("YOU DIED", "The tower claims another climber...\nLost %d gold." % lost, "Try again — Floor %d" % floor_num, Color(0.75, 0.05, 0.05))
+	var lost: int = state.death_penalty()
+	state.save()
+	hud.show_overlay("YOU DIED", "The tower claims another climber...\nYou dropped %d gold in the dark." % lost, "Wake up in the camp", Color(0.75, 0.05, 0.05))
 
 
 func _on_overlay_button() -> void:
 	hud.hide_overlay()
 	player.revive()
-	if floor_num >= BOSS_FLOOR and _door_open:
-		start_floor(1)  # victory -> climb again
-	else:
-		start_floor(floor_num)
+	enter_camp()

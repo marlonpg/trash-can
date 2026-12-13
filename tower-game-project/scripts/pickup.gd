@@ -29,7 +29,8 @@ func _ready() -> void:
 		"potion":
 			_visual.add_child(FX.mesh_instance(FX.capsule(0.15, 0.45), FX.mat(Color(0.9, 0.1, 0.15))))
 		"jewel":
-			var j := FX.mesh_instance(FX.box(Vector3(0.28, 0.28, 0.28)), FX.mat(Color(0.2, 0.45, 1.0)))
+			var jc: Color = GameData.JEWELS[data.get("jewel", "lapis")]["color"]
+			var j := FX.mesh_instance(FX.box(Vector3(0.28, 0.28, 0.28)), FX.glow_mat(jc, 3.0))
 			j.rotation = Vector3(PI / 4, 0, PI / 4)
 			_visual.add_child(j)
 		"weapon":

@@ -15,6 +15,9 @@ var attack_held := false
 ## 0..1, how much of the skill cooldown is left (drawn as a dark overlay).
 var skill_cooldown_ratio := 0.0
 var potion_count := 0
+## In the camp: no skill button, and the attack button becomes "TALK"/"CLIMB" (or hides).
+var camp_mode := false
+var action_label := ""
 
 var _joy_index := -1
 var _joy_center := Vector2.ZERO
@@ -40,10 +43,22 @@ func _buttons() -> Dictionary:
 func _hit_button(pos: Vector2) -> String:
 	var btns := _buttons()
 	for key in btns:
+		if not _button_visible(key):
+			continue
 		var b: Dictionary = btns[key]
 		if pos.distance_to(b["pos"]) <= b["r"] * 1.15:
 			return key
 	return ""
+
+
+func _button_visible(key: String) -> bool:
+	if not camp_mode:
+		return true
+	if key == "skill":
+		return false
+	if key == "attack":
+		return action_label != ""
+	return true
 
 
 func _input(event: InputEvent) -> void:
@@ -104,8 +119,13 @@ func _draw() -> void:
 	# buttons
 	var btns := _buttons()
 	for key in btns:
+		if not _button_visible(key):
+			continue
 		var b: Dictionary = btns[key]
 		var c: Color = b["color"]
+		if key == "attack" and camp_mode:
+			b["label"] = action_label
+			c = Color(0.75, 0.55, 0.2)
 		var pressed: bool = key == "attack" and attack_held
 		draw_circle(b["pos"], b["r"], Color(c.r, c.g, c.b, 0.75 if pressed else 0.45))
 		draw_arc(b["pos"], b["r"], 0, TAU, 48, Color(1, 1, 1, 0.6), 3.0)

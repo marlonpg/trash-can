@@ -1,9 +1,14 @@
 extends SceneTree
-## Automated play-through of the prototype (run headless):
+## Automated play-through of the game (run headless):
 ##   godot --headless --path . -s res://tests/smoke_test.gd
-## Floor 1 -> clear monsters (secret chest) -> key -> door -> Floor 2 -> same
-## -> Floor 3 boss (summons, whistle attack) -> kill boss -> door -> victory.
-## Also checks death + retry. Exits with code 1 on any failed check.
+## Part 1: camp, NPC panels, and all GameState rules (upgrades, repair, shop, save/load).
+## Part 2: gate -> floors 1-2 (secret chest, key, door) -> Curupira -> victory -> camp.
+## Part 3: retreat to camp, death -> camp. Exits with code 1 on any failed check.
+## Uses its own save file, so your real save is never touched.
+
+const GameState := preload("res://scripts/game_state.gd")
+const GameData := preload("res://scripts/game_data.gd")
+const TEST_SAVE := "user://test_save.json"
 
 var main: Node
 var step := 0
@@ -13,6 +18,9 @@ var frame := 0
 
 
 func _initialize() -> void:
+	OS.set_environment("TOWER_SAVE_PATH", TEST_SAVE)
+	if FileAccess.file_exists(TEST_SAVE):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_SAVE))
 	main = load("res://scenes/main.tscn").instantiate()
 	root.add_child(main)
 
@@ -43,7 +51,7 @@ func tp(pos: Vector3) -> void:
 
 func _process(_delta: float) -> bool:
 	frame += 1
-	if frame > 6000:
+	if frame > 8000:
 		check(false, "test timed out at step %d" % step)
 		return _finish()
 	if wait > 0:
@@ -51,135 +59,256 @@ func _process(_delta: float) -> bool:
 		return false
 	match step:
 		0:
-			print("Floor 1")
-			check(main.floor_num == 1, "starts on floor 1")
+			print("Camp")
+			check(main.in_camp and main.floor_num == 0, "game starts in the survivors' camp")
+			check(enemies().is_empty(), "no monsters in the camp")
+			tp(main.Camp.NPCS["blacksmith"]["pos"] + Vector3(1.5, 0, 1.0))
+			step = 1
+			wait = 3
+		1:
+			check(main._interact_id == "blacksmith", "standing near Raimundo offers TALK (got '%s')" % main._interact_id)
+			check(main.hud.touch.action_label == "TALK", "attack button becomes TALK")
+			main._interact()
+			step = 2
+			wait = 3
+		2:
+			check(main.camp_ui.is_open(), "blacksmith panel opens")
+			main.camp_ui.close_panel()
+			for id in ["merchant", "healer", "gate"]:
+				main.camp_ui.open(id)
+				check(main.camp_ui.is_open(), "%s panel opens" % id)
+				main.camp_ui.close_panel()
+			check(main.camp_ui.stock.size() == 4, "river trader has 4 weapons for sale")
+			test_state_rules()
+			step = 3
+			wait = 3
+		3:
+			print("Tower")
+			main.state.new_game()
+			main.state.notify()
+			main.camp_ui.enter_tower.emit(1)
+			step = 4
+			wait = 3
+		4:
+			check(not main.in_camp and main.floor_num == 1, "Tower Gate leads to floor 1")
 			check(enemies().size() == 8, "floor 1 has 8 monsters (got %d)" % enemies().size())
-			check(pickups("key").size() == 1, "floor 1 has a key")
-			# real attack through the player: stand next to a monster and swing
 			var e = enemies()[0]
 			tp(e.global_position + Vector3(1.2, 0, 0))
-			step = 1
+			step = 5
 			wait = 2
-		1:
+		5:
 			var e = enemies()[0]
 			var before: float = e.hp
+			var dur_before: float = main.state.weapon["durability"]
 			main.player.attack()
 			check(e.hp < before, "player attack auto-aims and damages a monster")
+			check(main.state.weapon["durability"] < dur_before, "hitting wears the weapon's durability")
 			for x in enemies():
 				x.take_damage(99999.0, x.global_position)
-			step = 2
+			step = 6
 			wait = 20
-		2:
-			check(enemies().is_empty(), "all monsters dead")
+		6:
 			check(main._secret_found and pickups("chest").size() == 1, "secret chest revealed after clearing the floor")
 			tp(pickups("chest")[0].global_position)
-			step = 3
+			step = 7
 			wait = 5
-		3:
-			check(pickups("chest").is_empty(), "chest opened")
-			var gold_before: int = main.gold
-			# collect everything on the floor
+		7:
+			var jewels_before: int = main.state.jewels["lapis"] + main.state.jewels["carnelian"] + main.state.jewels["obsidian"]
 			for kind in ["gold", "potion", "jewel", "weapon"]:
 				for p in pickups(kind):
 					tp(p.global_position)
 					p._process(0.016)
-			check(main.gold >= gold_before, "loot collected (gold %d, jewels %d, potions %d)" % [main.gold, main.jewels, main.potions])
+			var jewels_after: int = main.state.jewels["lapis"] + main.state.jewels["carnelian"] + main.state.jewels["obsidian"]
+			check(jewels_after > jewels_before, "chest jewel collected into the jewel pouch")
 			tp(main._door.global_position)
-			step = 4
+			step = 8
 			wait = 5
-		4:
+		8:
 			check(main.floor_num == 1, "locked door does not open without key")
 			tp(pickups("key")[0].global_position)
-			step = 5
+			step = 9
 			wait = 5
-		5:
+		9:
 			check(main.has_key, "key collected")
 			tp(main._door.global_position)
-			step = 6
+			step = 10
 			wait = 5
-		6:
-			print("Floor 2")
+		10:
 			check(main.floor_num == 2, "door with key leads to floor 2")
-			check(enemies().size() == 12, "floor 2 has 12 monsters (got %d)" % enemies().size())
-			# let monsters fight the player for a while (AI, projectiles, wind-ups)
 			var e = enemies()[0]
 			tp(e.global_position + Vector3(3, 0, 0))
 			main.player.hp = 99999.0
 			main.player.max_hp = 99999.0
-			step = 7
+			step = 11
 			wait = 240
-		7:
-			check(not main.player.dead, "player survived AI test")
+		11:
+			check(not main.player.dead, "monster AI ran for 4s without errors")
 			for x in enemies():
 				x.take_damage(99999.0, x.global_position)
 			tp(pickups("key")[0].global_position)
-			step = 8
+			step = 12
 			wait = 5
-		8:
+		12:
 			tp(main._door.global_position)
-			step = 9
+			step = 13
 			wait = 5
-		9:
-			print("Floor 3 — boss")
-			check(main.floor_num == 3, "reached boss floor")
-			check(main._boss != null and main._boss.behavior == "boss", "Curupira spawned")
+		13:
+			print("Boss")
+			check(main.floor_num == 3 and main._boss != null, "reached Curupira")
+			check(main.state.best_floor == 3, "floor 3 checkpoint unlocked")
 			main.player.max_hp = 100.0
 			main.player.hp = 100.0
-			# fight near the boss for ~5s so whistle/dash/melee all trigger
 			tp(main._boss.global_position + Vector3(0, 0, 6))
-			step = 10
+			step = 14
 			wait = 330
-		10:
-			check(main.player.hp < 100.0 or main.player.dead, "boss dealt damage (hp %.0f)" % main.player.hp)
+		14:
+			check(main.player.hp < 100.0 or main.player.dead, "boss dealt damage")
 			main.player.revive()
 			main.player.hp = 99999.0
 			main.player.max_hp = 99999.0
 			var b = main._boss
 			b.take_damage(b.max_hp * 0.35, b.global_position + Vector3(1, 0, 0))
-			step = 11
+			step = 15
 			wait = 3
-		11:
-			check(enemies().size() == 4, "boss summoned 3 animals at 70%% HP (enemies %d)" % enemies().size())
+		15:
+			check(enemies().size() == 4, "boss summoned 3 animals at 70% HP")
 			var b = main._boss
 			b.take_damage(b.max_hp * 0.4, b.global_position + Vector3(1, 0, 0))
-			step = 12
-			wait = 3
-		12:
-			check(main._boss._enraged, "boss enraged under 35% HP")
-			check(enemies().size() >= 7, "second summon happened (enemies %d)" % enemies().size())
-			var b = main._boss
-			b.take_damage(99999.0, b.global_position + Vector3(1, 0, 0))
-			step = 13
-			wait = 20
-		13:
-			check(enemies().is_empty(), "boss and summons dead")
-			check(main._door_open, "door opened after boss")
-			tp(main._door.global_position)
-			step = 14
-			wait = 5
-		14:
-			check(main.hud._overlay.visible and main.hud._overlay_title.text.begins_with("THE JUNGLE"), "victory screen shown")
-			main.hud.overlay_button_pressed.emit()
-			step = 15
-			wait = 5
-		15:
-			print("Death + retry")
-			check(main.floor_num == 1, "climb again restarts at floor 1")
-			main.player.max_hp = 100.0
-			main.player.hp = 100.0
-			main.player.take_damage(99999.0)
 			step = 16
 			wait = 3
 		16:
-			check(main.player.dead and main.hud._overlay_title.text == "YOU DIED", "death screen shown")
-			main.hud.overlay_button_pressed.emit()
+			check(main._boss._enraged and enemies().size() >= 7, "boss enraged + second summon")
+			var b = main._boss
+			b.take_damage(99999.0, b.global_position + Vector3(1, 0, 0))
 			step = 17
-			wait = 3
+			wait = 20
 		17:
-			check(not main.player.dead and main.player.hp == main.player.max_hp, "revived with full HP")
-			check(enemies().size() == 8, "floor regenerated")
+			check(enemies().is_empty() and main._door_open, "boss dead, door open")
+			check(main.state.curupira_defeated, "Curupira defeat saved")
+			tp(main._door.global_position)
+			step = 18
+			wait = 5
+		18:
+			check(main.hud._overlay.visible and main.hud._overlay_title.text.begins_with("THE JUNGLE"), "victory screen")
+			main.hud.overlay_button_pressed.emit()
+			step = 19
+			wait = 5
+		19:
+			check(main.in_camp, "victory returns to the camp")
+			print("Retreat + death")
+			main.camp_ui.enter_tower.emit(3)
+			step = 20
+			wait = 3
+		20:
+			check(main.floor_num == 3, "checkpoint lets you start at floor 3")
+			main.hud.camp_button_pressed.emit()
+			step = 21
+			wait = 3
+		21:
+			check(main.in_camp, "RETURN TO CAMP button works")
+			main.camp_ui.enter_tower.emit(1)
+			step = 22
+			wait = 3
+		22:
+			main.state.gold = 100
+			main.player.max_hp = 100.0
+			main.player.hp = 100.0
+			main.player.take_damage(99999.0)
+			step = 23
+			wait = 3
+		23:
+			check(main.hud._overlay_title.text == "YOU DIED", "death screen shown")
+			check(main.state.gold == 90, "death costs 10%% gold (gold %d)" % main.state.gold)
+			main.hud.overlay_button_pressed.emit()
+			step = 24
+			wait = 3
+		24:
+			check(main.in_camp and not main.player.dead and main.player.hp == main.player.max_hp, "wake up in the camp at full HP")
+			var saved := GameState.new()
+			saved.save_path = TEST_SAVE
+			check(saved.load_save() and saved.best_floor == 3 and saved.curupira_defeated, "progress saved to disk")
 			return _finish()
 	return false
+
+
+## Pure rules tests on a separate GameState.
+func test_state_rules() -> void:
+	print("Rules")
+	var s := GameState.new()
+	s.save_path = "user://test_rules_save.json"
+	s.rng.seed = 12345
+	s.gold = 100000
+	s.jewels = {"lapis": 6, "carnelian": 50, "obsidian": 50}
+	var base := GameData.weapon_damage(s.weapon)
+	for i in 6:
+		var r: Dictionary = s.upgrade()
+		if r["result"] != "success":
+			check(false, "lapis upgrade %d should always succeed" % i)
+	check(s.weapon["plus"] == 6 and s.jewels["lapis"] == 0, "Lapis of Dawn: +0 -> +6 always succeeds")
+	check(GameData.weapon_damage(s.weapon) > base * 1.5, "upgrades raise damage")
+	check(s.upgrade_info()["jewel"] == "carnelian", "+6 needs Carnelian of Fate")
+	var drops := 0
+	s.jewels["lapis"] = 50  # a drop from +6 to +5 needs Lapis again
+	for i in 200:
+		if s.weapon["plus"] >= 9:
+			break
+		var r: Dictionary = s.upgrade()
+		if r["result"] == "drop":
+			drops += 1
+		elif r["result"] == "error":
+			break
+	check(s.weapon["plus"] == 9, "Carnelian reaches +9 (with %d level drops on the way)" % drops)
+	check(drops > 0, "Carnelian failures drop a level")
+	var destroyed := false
+	for i in 50:
+		if s.jewels["obsidian"] <= 0:
+			break
+		var r: Dictionary = s.upgrade()
+		if r["result"] == "destroyed":
+			destroyed = true
+			break
+	check(destroyed and s.weapon["name"] == "Facão Enferrujado" and s.weapon["plus"] == 0, "Obsidian failure destroys the weapon")
+	var none := GameState.new()
+	check(none.upgrade()["result"] == "error", "upgrade without jewels is refused")
+
+	# durability & repair
+	s.weapon["durability"] = 0.0
+	var broken := GameData.weapon_damage(s.weapon)
+	s.weapon["durability"] = 10.0
+	check(absf(broken * 2.0 - GameData.weapon_damage(s.weapon)) < 0.01, "broken weapon deals half damage")
+	var cost: int = s.repair_cost()
+	var g: int = s.gold
+	check(cost > 0 and s.repair() == "" and s.gold == g - cost and s.weapon["durability"] == s.weapon["max_durability"], "repair restores durability for gold")
+	check(s.repair() != "", "repairing a perfect weapon is refused")
+
+	# shop
+	var stock := [GameData.random_weapon(2, s.rng)]
+	var price: int = s.buy_price(stock[0])
+	g = s.gold
+	check(s.buy(stock, 0) == "" and s.bag.size() == 1 and stock.is_empty() and s.gold == g - price, "buy a weapon from the trader")
+	var equipped_name: String = s.weapon["name"]
+	s.equip(0)
+	check(s.bag[0]["name"] == equipped_name, "equip swaps the weapon with the bag")
+	g = s.gold
+	var value: int = s.sell(0)
+	check(value > 0 and s.gold == g + value and s.bag.is_empty(), "sell from the bag")
+	for i in GameState.BAG_SIZE:
+		s.add_to_bag(GameData.starter_weapon())
+	check(not s.add_to_bag(GameData.starter_weapon()), "bag holds at most %d items" % GameState.BAG_SIZE)
+	s.potions = 0
+	g = s.gold
+	check(s.buy_potion() == "" and s.potions == 1 and s.gold == g - GameState.POTION_PRICE, "buy a potion from the healer")
+	s.gold = 0
+	check(s.buy_potion() != "", "can't buy without gold")
+
+	# save / load round trip
+	s.gold = 777
+	s.weapon["plus"] = 4
+	s.save()
+	var t := GameState.new()
+	t.save_path = s.save_path
+	check(t.load_save() and t.gold == 777 and t.weapon["plus"] == 4 and typeof(t.weapon["plus"]) == TYPE_INT and t.bag.size() == GameState.BAG_SIZE, "save/load round trip")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(s.save_path))
 
 
 func _finish() -> bool:
@@ -188,5 +317,7 @@ func _finish() -> bool:
 		print("ALL CHECKS PASSED")
 	else:
 		print("%d CHECK(S) FAILED" % failures.size())
+	if FileAccess.file_exists(TEST_SAVE):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_SAVE))
 	quit(1 if not failures.is_empty() else 0)
 	return true

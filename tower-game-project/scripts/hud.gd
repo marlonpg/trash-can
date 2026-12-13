@@ -5,6 +5,7 @@ extends CanvasLayer
 const TouchControls := preload("res://scripts/touch_controls.gd")
 
 signal overlay_button_pressed
+signal camp_button_pressed
 
 var touch: TouchControls
 var _hp_bar: ProgressBar
@@ -24,6 +25,7 @@ var _overlay: ColorRect
 var _overlay_title: Label
 var _overlay_sub: Label
 var _overlay_btn: Button
+var _camp_btn: Button
 
 
 func _ready() -> void:
@@ -86,6 +88,13 @@ func _ready() -> void:
 	_weapon_label = _label("", 18)
 	_weapon_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	tr.add_child(_weapon_label)
+	_camp_btn = Button.new()
+	_camp_btn.text = "RETURN TO CAMP"
+	_camp_btn.custom_minimum_size = Vector2(200, 48)
+	_camp_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
+	_camp_btn.add_theme_font_size_override("font_size", 16)
+	_camp_btn.pressed.connect(func(): camp_button_pressed.emit())
+	tr.add_child(_camp_btn)
 
 	# --- toast ---
 	_toast = _label("", 26)
@@ -163,9 +172,17 @@ func set_xp(xp: int, xp_to_next: int, level: int) -> void:
 	_level_label.text = "Lv %d" % level
 
 
-func set_inventory(gold: int, jewels: int, potions: int) -> void:
-	_inv_label.text = "Gold %d   Lapis of Dawn %d" % [gold, jewels]
+func set_inventory(gold: int, jewels: Dictionary, potions: int, bag: int, bag_size: int) -> void:
+	_inv_label.text = "Gold %d    Jewels %d/%d/%d    Bag %d/%d" % [gold, jewels["lapis"], jewels["carnelian"], jewels["obsidian"], bag, bag_size]
 	touch.potion_count = potions
+
+
+func set_camp_mode(on: bool) -> void:
+	touch.camp_mode = on
+	_camp_btn.visible = not on
+	_key_label.visible = not on
+	if on:
+		hide_boss()
 
 
 func set_weapon(text: String, color: Color) -> void:

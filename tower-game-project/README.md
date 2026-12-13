@@ -3,7 +3,21 @@
 A mobile action RPG prototype: **Diablo-style combat**, a **tower you climb floor by floor**
 (each floor has a key, a door and a hidden secret), and a **boss from Brazilian folklore**.
 
-**Stage 1 (this prototype):** 3 floors of the jungle zone.
+**Story:** lost in the Amazon, you stumble into a cave and find other hunters and lost
+people trapped there. The only way out is to climb the tower.
+
+**Current content:** the survivors' cave camp, plus 3 floors of the jungle zone.
+
+### The cave camp (hub)
+| Who | What |
+|---|---|
+| **Raimundo**, old prospector and blacksmith | Repairs your weapon; upgrades it with jewels |
+| **Zé do Barco**, river trader | Sells 4 weapons (restocks after each climb); buys from your bag; equip from the bag |
+| **Vó Benedita**, benzedeira (folk healer) | Heals for free; sells potions (25 gold) |
+| **The Tower Gate** | Start at Floor 1, or at the Floor 3 checkpoint once you've reached it |
+| Survivors by the fire | Mutter rumors when you walk by |
+
+Walk up to someone and the ATTACK button becomes **TALK** (or **CLIMB** at the gate).
 
 | Floor | Content |
 |---|---|
@@ -32,13 +46,27 @@ A mobile action RPG prototype: **Diablo-style combat**, a **tower you climb floo
 - Procedurally generated sound (wind, low drone, thunder, heartbeat) in `scripts/ambience.gd`. It's a placeholder until real audio.
 - Tuning: torch size and brightness are `TORCH_RANGE`/`TORCH_ENERGY` in `player.gd`. Darkness and fog are in `_setup_environment()` in `main.gd`.
 
-### Systems in the prototype
+### Jewel upgrades (Mu Online style)
+| Level | Jewel | Chance | If it fails |
+|---|---|---|---|
+| +0 → +6 | Lapis of Dawn (blue) | 100% | nothing |
+| +6 → +9 | Carnelian of Fate (orange) | 50% | the weapon **drops one level** |
+| +9 → +15 | Obsidian of the Abyss (purple) | 40% down to 15% | the weapon is **DESTROYED** |
+
+Each level adds +10% damage. Each upgrade also costs a gold fee. Jewels only drop in the
+tower (Carnelian from floor 2, Obsidian mainly from Curupira), so they hold their value
+for the future global market.
+
+### Systems
 - Floating joystick (left half of the screen) plus ATTACK (hold), SPIN skill and POTION buttons. Multi-touch works.
 - Attacks auto-aim at the nearest monster
-- Loot: gold, potions, **Lapis of Dawn** jewels (for future upgrades), and weapons in common, magic and rare. A better weapon is equipped automatically; a worse one is auto-sold.
+- Loot: gold, potions, 3 kinds of jewels, and weapons in common, magic and rare. A better weapon is equipped right away and the old one goes to your **bag** (16 slots); other weapons go to the bag.
+- **Durability:** every hit wears your weapon. A broken weapon does half damage until it's repaired.
 - XP and levels
 - **Druaga-style secret:** kill every monster on a floor to reveal a hidden treasure chest
-- Dying costs 10% of your gold, and you retry the floor
+- **RETURN TO CAMP** button to flee the tower at any time
+- **Death:** you lose 10% of your gold and wake up in the camp
+- **Auto-save** (gold, items, jewels, level, checkpoint) to `user://save.json
 
 ## How to run
 
@@ -46,16 +74,17 @@ A mobile action RPG prototype: **Diablo-style combat**, a **tower you climb floo
 2. Choose **Import** and select `tower-game-project/project.godot`.
 3. Press **F5** to play.
 
-Desktop controls: **WASD** to move, **J/Space** to attack, **K** for the skill, **Q** for a potion.
+Desktop controls: **WASD** to move, **J/Space** to attack, **K** for the skill, **Q** for a potion, **E** to talk.
 The mouse also works as a finger: drag on the left side to move, and click the buttons.
 
 ## Automated tests
 
 ```bash
-# Full play-through: floors 1-3, boss phases, victory, death and retry
+# 48 checks: camp and NPCs, upgrade/repair/shop/save rules, floors 1-3, boss phases,
+# victory, checkpoint, retreat, death. Uses its own save file.
 godot --headless --path . -s res://tests/smoke_test.gd
 
-# Saves screenshots of floor 1 and the boss (opens a window)
+# Saves screenshots of the camp, the blacksmith, floor 1 and the boss (opens a window)
 godot --path . -s res://tests/screenshot.gd -- <output_folder>
 ```
 
@@ -63,12 +92,15 @@ godot --path . -s res://tests/screenshot.gd -- <output_folder>
 
 | File | What it does |
 |---|---|
-| `scripts/main.gd` | Game manager: floors, spawning, loot, key and door, events |
+| `scripts/main.gd` | Game manager: camp and tower flow, floors, spawning, loot, events |
+| `scripts/game_state.gd` | **Everything the player owns** plus all shop, blacksmith and upgrade rules, and saving |
+| `scripts/camp.gd` | Builds the cave camp (campfire, NPCs, Tower Gate) |
+| `scripts/camp_ui.gd` | Touch-friendly panels for the blacksmith, trader, healer and gate |
 | `scripts/floor_generator.gd` | Procedural maze generator |
 | `scripts/player.gd` | Hero: movement, auto-aim attack, spin skill, XP |
 | `scripts/enemy.gd` | Data-driven monster AI (melee, pouncer, ranged) |
 | `scripts/curupira.gd` | Boss AI |
-| `scripts/game_data.gd` | **Balance data**: monster stats, loot tables, weapons |
+| `scripts/game_data.gd` | **Balance data**: monster stats, loot tables, weapons, jewels and the upgrade table |
 | `scripts/hud.gd`, `scripts/touch_controls.gd` | Interface and touch controls |
 | `scripts/pickup.gd`, `scripts/projectile.gd` | Loot on the ground, thrown projectiles |
 | `scripts/atmosphere.gd` | Screen shader: vignette, grain, low-HP pulse, fades |
@@ -79,6 +111,7 @@ All visuals are placeholder shapes built in code. They will be replaced by AI-ge
 
 ## Roadmap
 1. ✅ **Prototype:** combat, 3 floors, boss, loot
-2. ⬜ **Vertical slice:** the cave camp hub where trapped survivors trade (blacksmith repair, buy/sell, **jewel upgrades +1…+15**), item durability, inventory screen, 10 floors
-3. ⬜ **Online:** accounts, server-authoritative loot and inventory (Supabase), global market
-4. ⬜ **Content:** classes, more zones and bosses, real 3D models and animations, Android build
+2. ✅ **Cave camp:** blacksmith (repair, jewel upgrades +1…+15), trader (buy, sell, equip), healer, Tower Gate with checkpoint, durability, bag, save
+3. ⬜ **More depth:** see [`DESIGN_IDEAS.md`](DESIGN_IDEAS.md), with ideas taken from Diablo 1 and 2
+4. ⬜ **Online:** accounts, server-authoritative loot and inventory (Supabase), global market
+5. ⬜ **Content:** classes, more zones and bosses, real 3D models and animations, Android build
