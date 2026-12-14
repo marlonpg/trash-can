@@ -466,10 +466,11 @@ def build_piranha():
 def build_abelha():
     """Apis mellifera (africanized), a tower-giant: fuzzy amber thorax, striped abdomen, sting.
     Body centred at Z ~ 0.1 (the game lifts flying monsters ~0.9 m)."""
-    fuzz = mat("BeeFuzz", (0.3, 0.17, 0.04), 0.0, 0.95)
+    # a faint amber glow: a swarm must read as glinting specks in the dark from the high camera
+    fuzz = mat("BeeFuzz", (0.3, 0.17, 0.04), 0.0, 0.95, emit=(0.45, 0.26, 0.04), strength=0.8)
     black = mat("BeeBlack", (0.015, 0.012, 0.01), 0.2, 0.4)
-    amber = mat("BeeAmber", (0.45, 0.27, 0.04), 0.15, 0.45)
-    wing = glassy("BeeWing", (0.22, 0.2, 0.18), 0.45)
+    amber = mat("BeeAmber", (0.45, 0.27, 0.04), 0.15, 0.45, emit=(0.7, 0.42, 0.06), strength=1.2)
+    wing = glassy("BeeWing", (0.4, 0.38, 0.34), 0.5)
     eye = eyes("BeeEye", (0.15, 0.03, 0.02), (0.75, 0.1, 0.03), 2.5)
     Z = 0.12
     parts = []
@@ -658,34 +659,43 @@ def build_onca():
     hips_c, hips_r = (0, 0.32, Z), (0.23, 0.38, 0.25)
     parts.append((ellipsoid("Chest", chest_c, chest_r, coat, 12, 9), "chest"))
     parts.append((ellipsoid("Hips", hips_c, hips_r, coat, 12, 9), "hips"))
+    parts.append((ellipsoid("Waist", (0, 0.03, Z + 0.01), (0.215, 0.34, 0.245), coat, 12, 8), "hips"))  # one body, not two balls
     parts.append((ellipsoid("BellyF", (0, -0.25, Z - 0.12), (0.18, 0.32, 0.15), belly, 10, 6), "chest"))
     parts.append((ellipsoid("BellyB", (0, 0.28, Z - 0.1), (0.16, 0.3, 0.13), belly, 10, 6), "hips"))
     # rosettes: a ring of dark spots around a darker-gold centre, all over the back and flanks
     k = 0
-    for (cc, rr, bn) in ((chest_c, chest_r, "chest"), (hips_c, hips_r, "hips")):
-        for t in (-0.6, -0.25, 0.1, 0.45):
+    for (cc, rr, bn, ts) in ((chest_c, chest_r, "chest", (-0.6, -0.25, 0.1, 0.45)), (hips_c, hips_r, "hips", (-0.6, -0.25, 0.1, 0.45)),
+                             ((0, 0.03, Z + 0.01), (0.215, 0.34, 0.245), "hips", (-0.15, 0.2))):
+        for t in ts:
             for a in (-1.6, -1.0, -0.35, 0.35, 1.0, 1.6):
                 a2 = a + (0.25 if (t * 4) % 2 else 0.0)
-                cpos = on_body(cc, rr, t, a2, -0.03)
+                cpos = on_body(cc, rr, t, a2, -0.034)
                 parts.append((ellipsoid(f"RosIn{k}", tuple(cpos), (0.04, 0.04, 0.04), inner, 6, 4), bn))
                 for j in range(5):
                     ang = j * 2 * math.pi / 5 + 0.4
-                    q = on_body(cc, rr, t + 0.075 * math.sin(ang), a2 + 0.2 * math.cos(ang), -0.028)
-                    parts.append((ellipsoid(f"Ros{k}_{j}", tuple(q), (0.036, 0.036, 0.036), spot, 6, 4), bn))
+                    q = on_body(cc, rr, t + 0.075 * math.sin(ang), a2 + 0.2 * math.cos(ang), -0.032)
+                    parts.append((ellipsoid(f"Ros{k}_{j}", tuple(q), (0.034, 0.034, 0.034), spot, 6, 4), bn))
                 k += 1
     # neck and head: broad skull, short muzzle, round ears
     parts.append((ellipsoid("Neck", (0, -0.64, Z + 0.1), (0.19, 0.2, 0.2), coat, 10, 7), "neck"))
-    parts.append((ellipsoid("Skull", (0, -0.84, Z + 0.16), (0.18, 0.17, 0.15), coat, 12, 8), "head"))
-    parts.append((ellipsoid("Muzzle", (0, -0.98, Z + 0.1), (0.1, 0.09, 0.075), coat, 10, 6), "head"))
-    parts.append((ellipsoid("Chin", (0, -0.97, Z + 0.06), (0.08, 0.07, 0.04), belly, 8, 5), "head"))
-    parts.append((ellipsoid("Nose", (0, -1.02, Z + 0.13), (0.035, 0.025, 0.022), nose, 6, 4), "head"))
-    parts.append((ellipsoid("Jaw", (0, -0.92, Z + 0.03), (0.08, 0.09, 0.035), belly, 8, 5), "jaw"))
-    parts.append((ellipsoid("Mouth", (0, -0.92, Z + 0.065), (0.07, 0.08, 0.015), mouth, 8, 4), "jaw"))
+    # big-cat head: wide flat skull, heavy cheeks, short square muzzle, broad nose (the jaguar's
+    # head is the biggest of the cats; from the high camera the skull and ears carry the read)
+    parts.append((ellipsoid("Skull", (0, -0.86, Z + 0.17), (0.2, 0.185, 0.13), coat, 14, 9), "head"))
+    parts.append((ellipsoid("Forehead", (0, -0.94, Z + 0.21), (0.12, 0.1, 0.07), coat, 10, 6), "head"))
+    parts.append((ellipsoid("NoseBridge", (0, -1.0, Z + 0.17), (0.065, 0.1, 0.045), coat, 8, 5), "head"))
+    parts.append((ellipsoid("Muzzle", (0, -1.03, Z + 0.105), (0.115, 0.075, 0.07), belly, 10, 6), "head"))
+    parts.append((ellipsoid("Chin", (0, -0.99, Z + 0.05), (0.08, 0.07, 0.04), belly, 8, 5), "head"))
+    parts.append((ellipsoid("Nose", (0, -1.09, Z + 0.15), (0.05, 0.03, 0.028), nose, 8, 5), "head"))
+    parts.append((ellipsoid("Jaw", (0, -0.94, Z + 0.025), (0.09, 0.1, 0.035), belly, 8, 5), "jaw"))
+    parts.append((ellipsoid("Mouth", (0, -0.95, Z + 0.06), (0.075, 0.09, 0.015), mouth, 8, 4), "jaw"))
+    for j, (fx, fy) in enumerate(((0.0, -0.9), (0.06, -0.86), (-0.06, -0.86), (0.03, -0.8), (-0.03, -0.8))):
+        parts.append((ellipsoid(f"HeadSpot{j}", (fx, fy, Z + 0.295), (0.018, 0.018, 0.012), spot, 5, 3), "head"))
     for s, x in (("L", 1), ("R", -1)):
-        parts.append((ellipsoid(f"Eye.{s}", (0.075 * x, -0.985, Z + 0.19), (0.03, 0.022, 0.02), eye, 6, 4), "head"))
-        parts.append((ellipsoid(f"Brow.{s}", (0.075 * x, -0.97, Z + 0.225), (0.05, 0.035, 0.02), coat, 6, 4), "head"))
-        parts.append((ellipsoid(f"Ear.{s}", (0.14 * x, -0.78, Z + 0.27), (0.045, 0.02, 0.045), coat, 8, 5), "head"))
-        parts.append((ellipsoid(f"EarSpot.{s}", (0.14 * x, -0.765, Z + 0.28), (0.035, 0.008, 0.032), spot, 6, 4), "head"))
+        parts.append((ellipsoid(f"CheekRuff.{s}", (0.15 * x, -0.9, Z + 0.1), (0.09, 0.1, 0.085), coat, 8, 6), "head"))
+        parts.append((ellipsoid(f"Eye.{s}", (0.075 * x, -1.0, Z + 0.2), (0.034, 0.022, 0.024), eye, 6, 4), "head"))
+        parts.append((ellipsoid(f"Brow.{s}", (0.075 * x, -0.985, Z + 0.235), (0.055, 0.035, 0.022), coat, 6, 4), "head"))
+        parts.append((ellipsoid(f"Ear.{s}", (0.145 * x, -0.79, Z + 0.28), (0.065, 0.028, 0.065), coat, 8, 5), "head"))
+        parts.append((ellipsoid(f"EarSpot.{s}", (0.145 * x, -0.772, Z + 0.29), (0.05, 0.008, 0.048), spot, 6, 4), "head"))
         parts.append((tube(f"Fang.{s}", [(0.035 * x, -0.99, Z + 0.08), (0.035 * x, -1.0, Z + 0.02)], [0.012, 0.002], fang, segs=4), "head"))
         parts.append((tube(f"LowFang.{s}", [(0.03 * x, -0.97, Z + 0.04), (0.03 * x, -0.98, Z + 0.09)], [0.01, 0.002], fang, segs=4), "jaw"))
         for j in range(3):  # spots on the cheeks

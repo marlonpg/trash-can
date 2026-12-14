@@ -611,12 +611,20 @@ func _build_totem(pos: Vector3) -> void:
 	shape.shape = bs
 	shape.position.y = 0.9
 	body.add_child(shape)
-	body.add_child(FX.mesh_instance(FX.box(Vector3(1.2, 1.8, 1.2)), FX.mat(Color(0.22, 0.2, 0.17)), Vector3(0, 0.9, 0)))
-	var glow := FX.glow_mat(Color(1.0, 0.35, 0.05), 3.0)
-	for side in [Vector3(0, 1.1, 0.61), Vector3(0, 1.1, -0.61), Vector3(0.61, 1.1, 0), Vector3(-0.61, 1.1, 0)]:
-		var rune := FX.mesh_instance(FX.box(Vector3(0.3, 0.5, 0.3) if side.x == 0 else Vector3(0.3, 0.5, 0.3)), glow, side)
-		rune.scale = Vector3(1, 1, 0.1) if side.x == 0 else Vector3(0.1, 1, 1)
-		body.add_child(rune)
+	var carved := _prop("totem", Vector3.ZERO, Vector2.ONE)  # carved jaguar / owl / sun totem
+	if carved:
+		carved.get_parent().remove_child(carved)
+		carved.position = Vector3.ZERO
+		carved.rotation.y = rng.randi_range(0, 3) * PI * 0.5
+		body.add_child(carved)
+		var ember := OmniLight3D.new()
+		ember.light_color = Color(1.0, 0.4, 0.1)
+		ember.light_energy = 0.8
+		ember.omni_range = 3.0
+		ember.position = Vector3(0, 1.2, 0)
+		body.add_child(ember)
+	else:
+		body.add_child(FX.mesh_instance(FX.box(Vector3(1.2, 1.8, 1.2)), FX.mat(Color(0.22, 0.2, 0.17)), Vector3(0, 0.9, 0)))
 	_level.add_child(body)
 
 

@@ -34,6 +34,9 @@ Landmark clearings (main.gd places one set piece in a few glades of floors 2-4):
     canoe_wreck  half-sunk dugout canoe with a paddle
     hive_tree    dead giant trunk with glowing honeycombs hanging under a branch
     urns         Marajoara funeral urns with painted bands, one broken
+
+Boss floor:
+    totem        carved stone totem (~1.8 m): jaguar face below, owl face above, a sun crown; ember eyes
 """
 import math
 import random
@@ -606,6 +609,63 @@ def build_urns(rnd):
     return join(obs, "urns")
 
 
+def build_totem(rnd):
+    M = _mats()
+    stone = mat("TotemStone", (0.085, 0.078, 0.066), 0.0, 0.9)
+    dark = mat("TotemDark", (0.015, 0.012, 0.01), 0.0, 1.0)
+    ember = mat("TotemEmber", (0.9, 0.3, 0.05), 0.0, 0.5, emit=(1.0, 0.35, 0.05), strength=5.0)
+    obs = [box("Base", (0, 0, 0.12), (1.25, 1.25, 0.24), stone, bevel=0.04)]
+    # carved on all four sides: each block is a face looking out
+    for side in range(4):
+        rot = side * math.pi / 2
+        def at(x, y, z):  # parts are built on the front face; part() turns them to this side
+            return (x, y, z)
+
+        def rat(x, y, z):  # for parts built at the origin and moved into place
+            return (x * math.cos(rot) - y * math.sin(rot), x * math.sin(rot) + y * math.cos(rot), z)
+        def part(ob):
+            ob.rotation_euler = (0, 0, rot)
+            obs.append(ob)
+        # jaguar block: heavy brow, ember eyes, a fanged grin
+        part(box(f"JBrow{side}", at(0, -0.52, 0.86), (0.8, 0.1, 0.12), stone, bevel=0.02))
+        for x in (-0.2, 0.2):
+            part(box(f"JEye{side}{x}", at(x, -0.5, 0.72), (0.16, 0.06, 0.09), ember))
+        part(box(f"JNose{side}", at(0, -0.53, 0.6), (0.16, 0.08, 0.14), stone, bevel=0.02))
+        part(box(f"JMouth{side}", at(0, -0.5, 0.4), (0.5, 0.05, 0.1), dark))
+        for x in (-0.16, 0.16):
+            part(box(f"JFang{side}{x}", at(x, -0.52, 0.37), (0.05, 0.05, 0.12), M["bone"]))
+        # owl block: big round ember eyes in rings, a beak
+        for x in (-0.18, 0.18):
+            ring = lathe(f"ORing{side}{x}", [(0.0, 0.13, 0.13), (0.06, 0.1, 0.1)], stone, segs=10, cap_top=False, cap_bottom=False)
+            ring.rotation_euler = (math.pi / 2, 0, rot)
+            ring.location = rat(x, -0.44, 1.32)
+            solidify(ring, 0.03)
+            obs.append(ring)
+            part(box(f"OEye{side}{x}", at(x, -0.44, 1.32), (0.1, 0.05, 0.1), ember))
+        part(box(f"OBeak{side}", at(0, -0.46, 1.16), (0.08, 0.1, 0.16), stone, bevel=0.02))
+    obs.append(box("JaguarBlock", (0, 0, 0.62), (1.0, 1.0, 0.76), stone, bevel=0.05))
+    obs.append(box("OwlBlock", (0, 0, 1.28), (0.86, 0.86, 0.56), stone, bevel=0.05))
+    # sun crown: a disc with rays
+    obs.append(lathe("Crown", [(1.56, 0.36, 0.36), (1.7, 0.3, 0.3), (1.74, 0.12, 0.12)], stone, segs=10))
+    for k in range(8):
+        a = k * math.tau / 8
+        ray = box(f"Ray{k}", (0, 0, 0), (0.1, 0.26, 0.08), stone, bevel=0.01)
+        ray.location = (0.42 * math.cos(a), 0.42 * math.sin(a), 1.64)
+        ray.rotation_euler = (0, 0, a + math.pi / 2)
+        obs.append(ray)
+    # moss and cracks: it has stood here a long time
+    obs.append(ellipsoid("MossTop", (0.1, 0.05, 1.56), (0.4, 0.38, 0.06), M["moss"], 8, 5, z_min=0.0))
+    obs.append(ellipsoid("MossBase", (-0.3, -0.35, 0.24), (0.5, 0.35, 0.08), M["moss"], 8, 5, z_min=0.0))
+    for k in range(3):
+        crack = box(f"Crack{k}", (0, 0, 0), (0.02, 0.02, rnd.uniform(0.2, 0.4)), dark)
+        crack.location = (rnd.uniform(-0.3, 0.3), -0.505, rnd.uniform(0.35, 0.85))
+        crack.rotation_euler = (0, rnd.uniform(-0.6, 0.6), 0)
+        obs.append(crack)
+    for k in range(3):
+        obs.append(_liana(f"TotemLiana{k}", (rnd.uniform(-0.4, 0.4), rnd.uniform(-0.4, 0.4), 1.7), rnd.uniform(0.6, 1.2), M["liana"], rnd))
+    return join(obs, "totem")
+
+
 BUILDERS = {
     "kapok": build_kapok, "dead_tree": build_dead_tree, "stump": build_stump, "log": build_log,
     "rock": build_rock, "roots": build_roots, "fern": build_fern, "mushrooms": build_mushrooms,
@@ -614,4 +674,5 @@ BUILDERS = {
     "stairs_gate": build_stairs_gate,
     "tapper_hut": build_tapper_hut, "spider_web": build_spider_web, "stilt_ruin": build_stilt_ruin,
     "canoe_wreck": build_canoe_wreck, "hive_tree": build_hive_tree, "urns": build_urns,
+    "totem": build_totem,
 }

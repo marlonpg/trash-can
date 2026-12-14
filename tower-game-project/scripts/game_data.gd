@@ -78,7 +78,7 @@ const ENEMIES := {
 	"abelha": {
 		"blood": Color(0.5, 0.58, 0.16), "insect": true, "name": "Abelha-africanizada", "hp_mult": 0.22, "dmg_mult": 0.35, "xp_mult": 0.4,
 		"speed": 6.5, "attack_range": 1.0, "attack_cooldown": 0.9, "aggro_range": 9.0,
-		"color": Color(0.75, 0.55, 0.1), "size": 0.5, "behavior": "melee", "shape": "bee", "model": "abelha",
+		"color": Color(0.75, 0.55, 0.1), "size": 0.75, "behavior": "melee", "shape": "bee", "model": "abelha",
 		"windup": {"melee": 0.3}, "loot": "swarm", "flying": true, "alarm": true, "height": 1.6,
 		# melittin: every sting adds to the poison (a swarm is deadly)
 		"on_hit": {"poison": {"dps": 0.25, "time": 4.0, "stack": true}},
