@@ -296,6 +296,9 @@ func _build_sounds() -> void:
 	_sounds["roar"] = _make(0.8, func(t: float, n: float) -> float:
 		var f := 95.0 + 25.0 * sin(t * 9.0)
 		return (sin(TAU * f * t) * 0.6 + n * 0.5) * sin(PI * minf(t / 0.8, 1.0)) * 0.8)
+	_sounds["whistle"] = _make(1.0, func(t: float, n: float) -> float:
+		var f := 1700.0 + 900.0 * sin(PI * minf(t / 0.9, 1.0)) + 25.0 * sin(t * 40.0)
+		return (sin(TAU * f * t) * 0.45 + n * 0.06) * sin(PI * minf(t / 1.0, 1.0)))
 	_sounds["potion"] = _make(0.35, func(t: float, _n: float) -> float:
 		return sin(TAU * (300.0 + 200.0 * sin(t * 60.0)) * t) * exp(-t * 6.0) * 0.35)
 	_sounds["break"] = _make(0.3, func(t: float, n: float) -> float:

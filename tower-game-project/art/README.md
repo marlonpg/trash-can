@@ -13,6 +13,8 @@ art/scripts/icons.py        inventory icons: each item rendered to assets/icons/
 art/scripts/creatures.py    monsters: rigid-skinned bugs (ant, scorpion) with their actions + the Creature rig class
 art/scripts/fauna.py        Amazon fauna of floors 2-4: armadeira, coral, jararaca, sucuri, poraque, piranha,
                             abelha, jacare, onca (serpent / spider / fish / bee / quadruped builders)
+art/scripts/curupira.py     the floor 5 boss after the concept art: hunched, burning hair, rags, bone staff,
+                            FEET TURNED BACKWARDS (toes behind him); actions Idle Walk Attack Dash Whistle Summon Die
 art/scripts/make_models.py  make_all() / make_hero() / make_items([...]) / make_monsters([...])
                             / build_monster(id, action, frame) / preview(...) / lineup()
 ```
@@ -50,7 +52,8 @@ one bone (rigid skinning, like an action figure; perfect for chitin). `make_mons
   (`scripts/enemy.gd`); otherwise it gets placeholder shapes.
 - Size: 1 unit = 1 m at Godot `size` 1.0.
 - Every monster needs the actions `Idle`, `Walk` (both looped in Godot) and `Die`, plus one per attack:
-  `Attack` (bite/melee), `Pinch` and `Sting` (scorpion), `Tail` (jacaré). See `enemy.gd` `ANIMS`.
+  `Attack` (bite/melee), `Pinch` and `Sting` (scorpion), `Tail` (jacaré), `Dash` (Curupira). See `enemy.gd` `ANIMS`.
+  The Curupira also plays `Whistle` and `Summon` from `curupira.gd`; its fire is added in Godot on the `hair` bone.
   The attack action is stretched so its strike lands when the ground telegraph ends.
 - Leg poses: use `fwd/lift/fold(side, degrees)`, which flip the sign for the right side.
 

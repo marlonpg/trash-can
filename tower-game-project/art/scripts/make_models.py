@@ -23,15 +23,17 @@ import common  # noqa: E402
 import build_items  # noqa: E402
 import creatures  # noqa: E402
 import fauna  # noqa: E402
+import curupira  # noqa: E402
 import icons  # noqa: E402
 
 importlib.reload(common)
 importlib.reload(build_items)
 importlib.reload(creatures)
 importlib.reload(fauna)
+importlib.reload(curupira)
 
-# every monster: floor 1 (creatures.py) and the Amazon fauna of floors 2-4 (fauna.py)
-MONSTERS = {**creatures.BUILDERS, **fauna.BUILDERS}
+# every monster: floor 1 (creatures.py), the Amazon fauna of floors 2-4 (fauna.py), the floor 5 boss (curupira.py)
+MONSTERS = {**creatures.BUILDERS, **fauna.BUILDERS, **curupira.BUILDERS}
 importlib.reload(icons)
 
 

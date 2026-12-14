@@ -99,7 +99,7 @@ const ENEMIES := {
 	"curupira": {
 		"blood": Color(0.15, 0.45, 0.12), "name": "Curupira, Guardião da Selva", "hp_mult": 6.0, "dmg_mult": 0.8, "rank": "boss", "loot": "boss",
 		"speed": 4.2, "attack_range": 2.2, "attack_cooldown": 1.2, "aggro_range": 40.0,
-		"color": Color(0.2, 0.3, 0.2), "size": 1.4, "behavior": "boss",
+		"color": Color(0.2, 0.3, 0.2), "size": 1.4, "behavior": "boss", "model": "curupira", "height": 1.9,
 	},
 }
 

@@ -30,7 +30,7 @@ const STING_WIDTH := 1.5
 const STING_COOLDOWN := 4.5
 const STING_DAMAGE := 1.7
 ## Which model action plays for each attack kind.
-const ANIMS := {"melee": "Attack", "pinch": "Pinch", "sting": "Sting", "tail": "Tail"}
+const ANIMS := {"melee": "Attack", "pinch": "Pinch", "sting": "Sting", "tail": "Tail", "dash": "Dash"}
 const MODELS_DIR := "res://assets/models/monsters/"
 static var _model_cache := {}
 

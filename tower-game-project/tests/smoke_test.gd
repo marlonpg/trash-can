@@ -233,6 +233,9 @@ func _process(_delta: float) -> bool:
 			print("Boss")
 			check(main.floor_num == 5 and main._boss != null and main._boss.level == 19, "reached Curupira on floor 5")
 			check(main.state.best_floor == 5, "floor 5 unlocked at the gate")
+			var cb = main._boss
+			check(cb._anim != null and cb._fire_light != null and cb._anim.has_animation("Whistle") and cb._anim.has_animation("Summon") and cb._anim.has_animation("Dash"),
+				"Curupira uses his Blender model with burning hair and an action per attack")
 			main.player.max_hp = 100.0
 			main.player.hp = 100.0
 			tp(main._boss.global_position + Vector3(0, 0, 6))
