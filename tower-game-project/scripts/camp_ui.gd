@@ -301,14 +301,20 @@ func _do_potion() -> void:
 func _build_gate() -> void:
 	_subtitle.text = "Cold air flows down the stairs. Somewhere above, the forest is waiting. Everyone in this cave came through here once."
 	_section("CHOOSE WHERE TO BEGIN")
-	_row("Floor 1 — %s" % floor_names.get(1, ""), PARCHMENT, [["CLIMB", func(): enter_tower.emit(1), false]])
-	if state.best_floor >= 3:
-		var label := "Floor 3 — %s (checkpoint)" % floor_names.get(3, "")
-		if state.curupira_defeated:
-			label += "  — defeated, but he returns..."
-		_row(label, Color(1, 0.55, 0.25), [["CLIMB", func(): enter_tower.emit(3), false]])
-	else:
-		_content.add_child(_label("Defeat the jungle floors to unlock the checkpoint at Floor 3.", 18, Color(0.6, 0.55, 0.5)))
+	# you can start on any floor you have already reached
+	for f in range(1, state.best_floor + 1):
+		if not floor_names.has(f):
+			continue
+		var label := "Floor %d — %s" % [f, floor_names[f]]
+		var color := PARCHMENT
+		if f == 5:
+			label += " (Curupira)"
+			color = Color(1, 0.55, 0.25)
+			if state.curupira_defeated:
+				label += "  — defeated, but he returns..."
+		_row(label, color, [["CLIMB", func(): enter_tower.emit(f), false]])
+	if state.best_floor < 5:
+		_content.add_child(_label("Every floor you reach can be climbed again from here.", 18, Color(0.6, 0.55, 0.5)))
 
 
 # ------------------------------------------------------------------ vault

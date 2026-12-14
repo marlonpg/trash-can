@@ -12,6 +12,7 @@ var touch: TouchControls
 var _hp_bar: ProgressBar
 var _hp_label: Label
 var _xp_bar: ProgressBar
+var _effects_label: Label
 var _level_label: Label
 var _floor_label: Label
 var _key_label: Label
@@ -50,6 +51,9 @@ func _ready() -> void:
 	_hp_bar.add_child(_hp_label)
 	_xp_bar = _bar(Color(0.55, 0.35, 0.9), Vector2(300, 8))
 	tl.add_child(_xp_bar)
+	_effects_label = _label("", 17)
+	_effects_label.add_theme_color_override("font_color", Color(0.55, 1.0, 0.4))
+	tl.add_child(_effects_label)
 
 	# --- top-center: floor / key / boss ---
 	var tc := VBoxContainer.new()
@@ -173,6 +177,12 @@ func set_hp(hp: float, max_hp: float) -> void:
 	_hp_bar.max_value = max_hp
 	_hp_bar.value = hp
 	_hp_label.text = "%d / %d" % [int(ceil(hp)), int(max_hp)]
+
+
+## Poison, stun... shown under the life bar.
+func set_effects(text: String) -> void:
+	if _effects_label.text != text:
+		_effects_label.text = text
 
 
 func set_xp(xp: int, xp_to_next: int, level: int) -> void:

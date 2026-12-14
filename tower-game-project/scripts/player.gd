@@ -36,6 +36,18 @@ const WEAR_PER_HIT := 0.35
 var buff_damage := 1.0
 var buff_light := 0.0
 var _regen_acc := 0.0
+## Status effects from venom, electricity and constriction: id -> {time, power, source}.
+##   poison / bleed: power = damage per second (ignores defense)
+##   slow: power = speed multiplier · stun: can't move or attack · grab: can't move
+var _effects := {}
+var _dot_acc := 0.0
+var _dot_text_timer := 0.0
+## Speed multiplier from the ground (water slows you down). Set by the game every frame.
+var terrain_mult := 1.0
+const EFFECT_NAMES := {"poison": "POISONED", "bleed": "BLEEDING", "slow": "NUMB", "stun": "STUNNED", "grab": "CONSTRICTED"}
+const EFFECT_COLORS := {"poison": Color(0.45, 1.0, 0.3), "bleed": Color(1.0, 0.2, 0.2), "slow": Color(0.7, 0.6, 1.0),
+	"stun": Color(0.5, 0.8, 1.0), "grab": Color(1.0, 0.6, 0.3)}
+const MAX_POISON_STACK := 5.0
 
 ## Set every frame by the game (joystick / keyboard), in screen space (-1..1).
 var move_input := Vector2.ZERO
@@ -142,6 +154,9 @@ func _physics_process(delta: float) -> void:
 	skill_timer = max(0.0, skill_timer - delta)
 	if dead:
 		return
+	_tick_effects(delta)
+	if dead:
+		return
 	_update_anim()
 	var regen := stat("regen")
 	if regen > 0 and hp < max_hp:
@@ -153,7 +168,7 @@ func _physics_process(delta: float) -> void:
 	var dir := Vector3(move_input.x, 0, move_input.y).rotated(Vector3.UP, FX.CAM_YAW)
 	if dir.length() > 1.0:
 		dir = dir.normalized()
-	velocity = dir * SPEED
+	velocity = dir * SPEED * move_mult()
 	move_and_slide()
 	position.y = 0.0
 	if dir.length() > 0.1:
@@ -162,7 +177,86 @@ func _physics_process(delta: float) -> void:
 
 ## Legs follow movement; attacks/hits play on top (upper body) in the rig's AnimationTree.
 func _update_anim() -> void:
-	rig.set_moving(move_input.length() > 0.1)
+	rig.set_moving(move_input.length() > 0.1 and move_mult() > 0.0)
+
+
+# ------------------------------------------------------------------ status effects
+
+## `stack`: poison from many attackers (a bee swarm) adds up, up to 5x one sting.
+func apply_effect(id: String, time: float, power := 0.0, source = null, stack := false) -> void:
+	if dead:
+		return
+	var old: Dictionary = _effects.get(id, {})
+	var p := power
+	if not old.is_empty():
+		if stack:
+			p = minf(old["power"] + power, power * MAX_POISON_STACK)
+		elif id == "slow":
+			p = minf(old["power"], power)
+		else:
+			p = maxf(old["power"], power)
+	if old.is_empty():
+		FX.floating_text(get_parent(), global_position + Vector3(0, 2.6, 0), EFFECT_NAMES[id], EFFECT_COLORS[id], 44)
+	_effects[id] = {"time": maxf(old.get("time", 0.0), time), "power": p, "source": source}
+
+
+func clear_effect(id: String) -> void:
+	_effects.erase(id)
+
+
+func has_effect(id: String) -> bool:
+	return _effects.has(id)
+
+
+func effect_power(id: String) -> float:
+	return _effects.get(id, {}).get("power", 0.0)
+
+
+## 0 = can't move (stunned / constricted), < 1 = slowed.
+func move_mult() -> float:
+	if has_effect("stun") or has_effect("grab"):
+		return 0.0
+	var m := terrain_mult
+	if has_effect("slow"):
+		m *= effect_power("slow")
+	return m
+
+
+## "POISONED 3s · NUMB 1s" for the HUD.
+func effects_text() -> String:
+	var parts: Array = []
+	for id in _effects:
+		parts.append("%s %ds" % [EFFECT_NAMES[id], ceili(_effects[id]["time"])])
+	return "  ·  ".join(parts)
+
+
+func _tick_effects(delta: float) -> void:
+	if _effects.is_empty():
+		return
+	var dps := 0.0
+	for id in _effects.keys():
+		var e: Dictionary = _effects[id]
+		e["time"] -= delta
+		if id == "grab" and (e["source"] == null or not is_instance_valid(e["source"]) or e["source"].dead):
+			e["time"] = 0.0
+		if e["time"] <= 0.0:
+			_effects.erase(id)
+		elif id == "poison" or id == "bleed":
+			dps += e["power"]
+	if dps <= 0.0:
+		return
+	# venom ignores defense and armor
+	_dot_acc += dps * delta
+	_dot_text_timer -= delta
+	hp = maxf(0.0, hp - dps * delta)
+	health_changed.emit(hp, max_hp)
+	if _dot_text_timer <= 0.0:
+		_dot_text_timer = 0.6
+		FX.floating_text(get_parent(), global_position + Vector3(0, 2.2, 0), str(maxi(1, roundi(_dot_acc))),
+			EFFECT_COLORS["bleed" if has_effect("bleed") else "poison"], 36)
+		_dot_acc = 0.0
+	if hp <= 0.0:
+		_die()
 
 
 func _face(dir: Vector3) -> void:
@@ -203,7 +297,7 @@ func _nearest_enemy(max_dist: float) -> Node3D:
 
 ## Basic attack: auto-aims, then hits every monster in a frontal cone.
 func attack() -> void:
-	if dead or _attack_timer > 0.0:
+	if dead or _attack_timer > 0.0 or has_effect("stun"):
 		return
 	_attack_timer = attack_cooldown()
 	var target := _nearest_enemy(AUTO_AIM_RANGE)
@@ -227,7 +321,7 @@ func attack() -> void:
 
 ## Skill: spinning strike that damages everything around the hero.
 func skill_spin() -> bool:
-	if dead or skill_timer > 0.0:
+	if dead or skill_timer > 0.0 or has_effect("stun"):
 		return false
 	skill_timer = SKILL_COOLDOWN
 	var tw := _visual.create_tween()
@@ -285,11 +379,18 @@ func take_damage(amount: float, source: Node = null, attacker_level := -1) -> vo
 	tw.tween_callback(_set_flash.bind(false))
 	health_changed.emit(hp, max_hp)
 	if hp <= 0.0:
-		dead = true
-		rig.play_death()
-		died.emit()
+		_die()
 	else:
 		rig.play_hit()
+
+
+func _die() -> void:
+	if dead:
+		return
+	dead = true
+	_effects.clear()
+	rig.play_death()
+	died.emit()
 
 
 func _set_flash(on: bool) -> void:
@@ -314,6 +415,7 @@ func add_xp(amount: int) -> void:
 
 func revive() -> void:
 	dead = false
+	_effects.clear()
 	max_hp = full_max_hp()
 	hp = max_hp
 	rig.play_alive()

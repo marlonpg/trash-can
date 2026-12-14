@@ -1,7 +1,13 @@
 extends CharacterBody3D
 ## Generic monster driven by a data dictionary (see game_data.gd).
-## Behaviors: "melee", "pouncer" (dashes at you), "ranged" (keeps distance, throws),
-## "scorpion" (elite: pincer combo up close, long telegraphed sting).
+## Behaviors: "melee", "pouncer" (leaps at you), "ranged" (keeps distance, throws),
+## "scorpion" (pincers + long sting + defensive sting), "ambusher" (jararaca: hides, then a
+## lightning strike, retreats and hides again), "eel" (poraquê: electric pulses that stun),
+## "constrictor" (sucuri: bite that grabs and squeezes), "croc" (jacaré: bite in front, tail
+## sweep behind, short charge), "stalker" (onça: circles you, leaps, claws and bites).
+## Optional traits in the definition: camouflage (hidden until close), counter (bites back
+## when hit), alarm (hitting one alerts its kind nearby), flying (crosses walls), leash
+## (stays near home, e.g. in its water), on_hit (venom: poison / bleed / slow / stun).
 ## Monsters with a "model" use a rigged .glb (art/scripts/creatures.py) with the actions
 ## Idle, Walk, Die and one per attack (ANIMS); the others use placeholder shapes.
 
@@ -28,6 +34,7 @@ const MODELS_DIR := "res://assets/models/monsters/"
 static var _model_cache := {}
 
 signal died(enemy: Node)
+signal health_changed(hp: float, max_hp: float)
 
 var def: Dictionary
 var display_name := ""
@@ -72,6 +79,25 @@ var _flash_overlay: StandardMaterial3D
 var _anim_busy := 0.0
 var _sting_cd := 2.0
 var _attack_count := 0
+## Leash: never strays further than this from home (0 = free). Water animals stay in their pool.
+var home := Vector3.ZERO
+var leash := 0.0
+var flying := false
+## Camouflaged and still (jararaca, coral): invisible until you come close.
+var hidden := false
+var _rustle: MeshInstance3D
+var _counter_cd := 0.0
+var _special_cd := 2.5
+var _retreat := 0.0
+var _stalk := 0.0
+var _enraged := false
+## Constrictor: the hero it is squeezing (null = none).
+var _grabbed = null
+var _grab_time := 0.0
+var _grab_tick := 0.0
+var _grab_taken := 0.0
+## Attack being wound up by _attack() (see there).
+var _pending: Dictionary = {}
 
 
 ## Must be called before adding the monster to the scene tree.
@@ -105,6 +131,8 @@ func setup(p_def: Dictionary, champion_mod := "") -> void:
 	behavior = def["behavior"]
 	radius = 0.5 * def["size"]
 	_base_color = def["color"]
+	leash = def.get("leash", 0.0)
+	flying = def.get("flying", false)
 
 
 func _ready() -> void:
@@ -112,6 +140,10 @@ func _ready() -> void:
 	motion_mode = CharacterBody3D.MOTION_MODE_FLOATING
 	collision_layer = FX.LAYER_ENEMY
 	collision_mask = FX.LAYER_WORLD | FX.LAYER_PLAYER | FX.LAYER_ENEMY
+	if flying:  # flies over the maze walls and through the swarm
+		collision_mask = FX.LAYER_PLAYER
+	if home == Vector3.ZERO:
+		home = global_position
 
 	var size: float = def["size"]
 	var shape := CollisionShape3D.new()
@@ -132,6 +164,23 @@ func _ready() -> void:
 		_anim.seek(randf() * _anim.current_animation_length)
 	if champion != "":
 		_build_champion_aura(size)
+	if flying:
+		_visual.position.y = 0.9
+	if def.get("camouflage", false):
+		_rustle = FX.ground_circle(radius + 0.3, Color(0.5, 0.45, 0.3, 0.12))
+		_rustle.position.y = 0.03
+		add_child(_rustle)
+		set_hidden(true)
+
+
+## Camouflage: invisible (only a faint rustle of leaves shows) until revealed.
+func set_hidden(on: bool) -> void:
+	hidden = on
+	_visual.visible = not on
+	if _rustle:
+		_rustle.visible = on
+	if on:
+		_hp_bar_root.visible = false
 
 
 ## Glowing ring on the ground + name label, so champions stand out in the dark.
@@ -165,8 +214,20 @@ func _build_champion_aura(size: float) -> void:
 
 
 ## Every hit on the player goes through here (thorns need to know who hit them).
-func _deal_damage(p, amount: float) -> void:
+## effects: {"poison": {"dps": x damage, "time": s, "stack": bool}, "bleed": {...},
+##           "slow": {"mult": speed x, "time": s}, "stun": {"time": s}}
+func _deal_damage(p, amount: float, effects: Dictionary = {}) -> void:
 	p.take_damage(amount, self)
+	if not p.dead:
+		for id in effects:
+			var e: Dictionary = effects[id]
+			match id:
+				"poison", "bleed":
+					p.apply_effect(id, e["time"], dmg * e["dps"], self, e.get("stack", false))
+				"slow":
+					p.apply_effect(id, e["time"], e["mult"], self)
+				"stun":
+					p.apply_effect(id, e["time"], 0.0, self)
 	if champion == "vampirico" and not dead:
 		hp = minf(max_hp, hp + amount * 0.5)
 		_update_hp_bar()
@@ -196,6 +257,9 @@ func _build_visual(size: float) -> void:
 		_flash_overlay.albedo_color = Color(0.8, 0.8, 0.8)
 		return
 	var eye_mat := FX.glow_mat(Color(1.0, 0.12, 0.04), 6.0)  # corrupted eyes, visible in the dark
+	if def.has("shape"):
+		_placeholder(def["shape"], size, eye_mat)
+		return
 	match behavior:
 		"pouncer":  # jaguar: long low body
 			_visual.add_child(FX.mesh_instance(FX.box(Vector3(0.7, 0.6, 1.4) * size), _body_mat, Vector3(0, 0.5, 0) * size))
@@ -244,6 +308,91 @@ func _update_model_anim(delta: float) -> void:
 	_anim.speed_scale = clampf(Vector2(velocity.x, velocity.z).length() / maxf(speed * 0.6, 0.1), 0.6, 2.0) if moving else 1.0
 
 
+## Simple shapes for animals that don't have their Blender model yet.
+func _placeholder(shape: String, size: float, eye_mat: Material) -> void:
+	var v := _visual
+	var dark := FX.mat(_base_color.darkened(0.5))
+	match shape:
+		"spider":  # aranha-armadeira: body + abdomen + 8 legs, front pair raised
+			v.add_child(FX.mesh_instance(FX.sphere(0.22 * size), _body_mat, Vector3(0, 0.35, 0.12) * size))
+			var ab := FX.mesh_instance(FX.sphere(0.3 * size), _body_mat, Vector3(0, 0.38, -0.32) * size)
+			ab.scale = Vector3(1, 0.85, 1.25)
+			v.add_child(ab)
+			for i in 4:
+				for side in [-1, 1]:
+					var leg := FX.mesh_instance(FX.box(Vector3(0.05, 0.05, 0.75) * size), dark)
+					var a := deg_to_rad(-50 + i * 33)
+					leg.position = Vector3(side * 0.35 * cos(a), 0.32 + (0.25 if i == 0 else 0.0), 0.12 + 0.35 * sin(-a)) * size
+					leg.rotation = Vector3(-0.5 if i == 0 else 0.25, side * (PI / 2 - a), 0)
+					v.add_child(leg)
+			v.add_child(FX.mesh_instance(FX.box(Vector3(0.2, 0.05, 0.04) * size), eye_mat, Vector3(0, 0.45, 0.32) * size))
+		"snake":  # serpent: body segments + head (coral: red/black/yellow bands)
+			var bands: Array = def.get("bands", [])
+			var n := 9
+			for i in n:
+				var m: Material = _body_mat if bands.is_empty() else FX.mat(bands[i % bands.size()])
+				var r := (0.16 - i * 0.008) * size
+				var seg := FX.mesh_instance(FX.sphere(r), m, Vector3(sin(i * 0.9) * 0.25, r * 0.9, -i * 0.26) * size)
+				v.add_child(seg)
+			var head := FX.mesh_instance(FX.box(Vector3(0.26, 0.14, 0.34) * size), _body_mat, Vector3(0, 0.16, 0.3) * size)
+			v.add_child(head)
+			v.add_child(FX.mesh_instance(FX.box(Vector3(0.22, 0.04, 0.04) * size), eye_mat, Vector3(0, 0.22, 0.42) * size))
+		"fish":  # piranha: deep body, red belly, tail fin
+			var body := FX.mesh_instance(FX.sphere(0.3 * size), _body_mat, Vector3(0, 0.35, 0) * size)
+			body.scale = Vector3(0.45, 0.9, 1.0)
+			v.add_child(body)
+			var belly := FX.mesh_instance(FX.sphere(0.24 * size), FX.mat(Color(0.75, 0.12, 0.05)), Vector3(0, 0.25, 0.04) * size)
+			belly.scale = Vector3(0.42, 0.6, 0.8)
+			v.add_child(belly)
+			var tail := FX.mesh_instance(FX.box(Vector3(0.04, 0.32, 0.2) * size), dark, Vector3(0, 0.35, -0.36) * size)
+			tail.rotation.x = 0.0
+			v.add_child(tail)
+			v.add_child(FX.mesh_instance(FX.box(Vector3(0.16, 0.04, 0.04) * size), eye_mat, Vector3(0, 0.42, 0.24) * size))
+		"eel":  # poraquê: long dark body with a faint electric glow
+			var glow := FX.glow_mat(Color(0.3, 0.7, 1.0), 0.6)
+			for i in 10:
+				var seg := FX.mesh_instance(FX.sphere(0.16 * size), _body_mat if i % 3 else glow, Vector3(sin(i * 0.7) * 0.2, 0.2, 0.6 - i * 0.22) * size)
+				seg.scale = Vector3(1, 0.8, 1.4)
+				v.add_child(seg)
+			v.add_child(FX.mesh_instance(FX.box(Vector3(0.16, 0.04, 0.04) * size), eye_mat, Vector3(0, 0.26, 0.78) * size))
+		"bee":  # abelha: striped body + wings
+			for i in 3:
+				var seg := FX.mesh_instance(FX.sphere(0.16 * size), _body_mat if i % 2 == 0 else FX.mat(Color(0.05, 0.04, 0.02)), Vector3(0, 0, 0.12 - i * 0.14) * size)
+				seg.scale = Vector3(0.9, 0.9, 1.1)
+				v.add_child(seg)
+			var wing_mat := FX.mat(Color(0.8, 0.85, 0.9, 0.35), true)
+			for side in [-1, 1]:
+				var w := FX.mesh_instance(FX.box(Vector3(0.36, 0.02, 0.18) * size), wing_mat, Vector3(side * 0.2, 0.14, 0.02) * size)
+				w.rotation.z = side * 0.4
+				v.add_child(w)
+			v.add_child(FX.mesh_instance(FX.box(Vector3(0.12, 0.03, 0.03) * size), eye_mat, Vector3(0, 0.05, 0.22) * size))
+		"croc":  # jacaré-açu: long armored body, snout, heavy tail, 4 legs
+			v.add_child(FX.mesh_instance(FX.box(Vector3(0.7, 0.35, 1.4) * size), _body_mat, Vector3(0, 0.3, 0) * size))
+			v.add_child(FX.mesh_instance(FX.box(Vector3(0.42, 0.22, 0.8) * size), _body_mat, Vector3(0, 0.28, 1.05) * size))
+			for i in 4:
+				var t := FX.mesh_instance(FX.box(Vector3(0.5 - i * 0.1, 0.25 - i * 0.04, 0.45) * size), _body_mat, Vector3(0, 0.25, -0.9 - i * 0.42) * size)
+				v.add_child(t)
+			for x in [-0.42, 0.42]:
+				for z in [0.45, -0.45]:
+					v.add_child(FX.mesh_instance(FX.box(Vector3(0.18, 0.25, 0.22) * size), dark, Vector3(x, 0.12, z) * size))
+			v.add_child(FX.mesh_instance(FX.box(Vector3(0.4, 0.05, 0.05) * size), eye_mat, Vector3(0, 0.45, 0.72) * size))
+		"cat":  # onça-pintada: long body, rosettes, tail
+			v.add_child(FX.mesh_instance(FX.box(Vector3(0.6, 0.55, 1.4) * size), _body_mat, Vector3(0, 0.6, 0) * size))
+			v.add_child(FX.mesh_instance(FX.box(Vector3(0.48, 0.42, 0.45) * size), _body_mat, Vector3(0, 0.85, 0.85) * size))
+			var spot := FX.mat(Color(0.05, 0.035, 0.02))
+			for i in 8:
+				v.add_child(FX.mesh_instance(FX.box(Vector3(0.14, 0.04, 0.14) * size), spot, Vector3((i % 2 - 0.5) * 0.3, 0.88, -0.55 + i * 0.15) * size))
+			for x in [-0.22, 0.22]:
+				for z in [0.5, -0.5]:
+					v.add_child(FX.mesh_instance(FX.box(Vector3(0.16, 0.4, 0.16) * size), _body_mat, Vector3(x, 0.2, z) * size))
+			var tail := FX.mesh_instance(FX.box(Vector3(0.1, 0.1, 0.8) * size), _body_mat, Vector3(0, 0.75, -1.05) * size)
+			tail.rotation.x = 0.4
+			v.add_child(tail)
+			v.add_child(FX.mesh_instance(FX.box(Vector3(0.36, 0.06, 0.05) * size), FX.glow_mat(Color(1.0, 0.8, 0.2), 6.0), Vector3(0, 0.95, 1.08) * size))
+		_:
+			v.add_child(FX.mesh_instance(FX.capsule(radius, 1.6 * size), _body_mat, Vector3(0, 0.8 * size, 0)))
+
+
 func _build_hp_bar(size: float) -> void:
 	_hp_bar_root = Node3D.new()
 	_hp_bar_root.position.y = def.get("height", 2.1) * size + 0.3
@@ -280,6 +429,17 @@ func _physics_process(delta: float) -> void:
 	var dist := to_p.length()
 	var dir := to_p.normalized() if dist > 0.01 else Vector3.FORWARD
 
+	_counter_cd = maxf(0.0, _counter_cd - delta)
+	if _grabbed != null:
+		_squeeze(delta, p)
+		_update_model_anim(delta)
+		return
+	if hidden:
+		# camouflaged: perfectly still until you step too close
+		velocity = Vector3.ZERO
+		if dist <= def.get("reveal", 4.0):
+			_reveal(p)
+		return
 	if not _aggro:
 		if dist <= aggro_range:
 			_aggro = true
@@ -293,7 +453,21 @@ func _physics_process(delta: float) -> void:
 	_think(delta, p, dist, dir)
 	move_and_slide()
 	position.y = 0.0
+	if leash > 0.0:  # water animals never leave their pool
+		var off := global_position - home
+		off.y = 0.0
+		if off.length() > leash:
+			global_position = home + off.limit_length(leash)
 	_update_model_anim(delta)
+
+
+## Comes out of hiding; ambushers strike at once.
+func _reveal(p) -> void:
+	set_hidden(false)
+	_aggro = true
+	FX.floating_text(get_parent(), global_position + Vector3(0, 1.6, 0), "!", Color(1, 0.4, 0.2), 72)
+	if behavior == "ambusher":
+		_bote(p, 0.45)
 
 
 ## Per-frame AI. Overridden by the boss.
@@ -309,7 +483,31 @@ func _think(delta: float, p, dist: float, dir: Vector3) -> void:
 		velocity = Vector3.ZERO
 		return
 	_face(dir)
+	_special_cd = maxf(0.0, _special_cd - delta)
 	match behavior:
+		"ambusher":
+			_think_ambusher(delta, p, dist, dir)
+		"eel":
+			if dist > 2.6:
+				velocity = dir * speed
+			else:
+				velocity = Vector3.ZERO
+			if dist <= 3.4 and _attack_timer <= 0.0:
+				_discharge(p)
+		"constrictor":
+			if _special_cd <= 0.0 and dist > 3.0 and dist < 7.0:
+				_special_cd = 6.0
+				_attack(p, {"kind": "line", "reach": 7.0, "width": 1.6, "windup": 0.8, "mult": 1.0, "grab": true, "dash": true})
+			elif dist > attack_range:
+				velocity = dir * speed
+			else:
+				velocity = Vector3.ZERO
+				if _attack_timer <= 0.0:
+					_attack(p, {"kind": "cone", "reach": melee_reach(), "arc": 80.0, "windup": 0.7, "mult": 1.0, "grab": true})
+		"croc":
+			_think_croc(delta, p, dist, dir)
+		"stalker":
+			_think_stalker(delta, p, dist, dir)
 		"scorpion":
 			_sting_cd = maxf(0.0, _sting_cd - delta)
 			if _sting_cd <= 0.0 and dist < STING_LENGTH - 0.5 and _attack_timer <= 0.0:
@@ -330,7 +528,8 @@ func _think(delta: float, p, dist: float, dir: Vector3) -> void:
 				if _attack_timer <= 0.0:
 					_shoot(p)
 		_:
-			if behavior == "pouncer" and _dash_cooldown <= 0.0 and dist > 3.0 and dist < 7.5:
+			var pr: Array = def.get("pounce_range", [3.0, 7.5])
+			if behavior == "pouncer" and _dash_cooldown <= 0.0 and dist > pr[0] and dist < pr[1]:
 				_pounce_windup(p)
 				return
 			if dist > attack_range:
@@ -342,7 +541,183 @@ func _think(delta: float, p, dist: float, dir: Vector3) -> void:
 
 
 func _face(dir: Vector3) -> void:
-	_visual.rotation.y = lerp_angle(_visual.rotation.y, atan2(dir.x, dir.z), 0.25)
+	_visual.rotation.y = lerp_angle(_visual.rotation.y, atan2(dir.x, dir.z), def.get("turn", 0.25))
+
+
+func facing() -> Vector3:
+	return Vector3(sin(_visual.rotation.y), 0, cos(_visual.rotation.y))
+
+
+# ------------------------------------------------------------------ generic telegraphed attack
+
+## Winds up one attack described by `spec`, draws its marker, and resolves it when the wind-up ends:
+##   kind: "cone" | "line" | "circle" (around the monster) | "tail" (cone behind it)
+##   reach, arc (cone), width (line), windup, mult (x damage), effects (on hit, see _deal_damage),
+##   grab (constrictor: holds the hero), dash (lunges along the line), anim (model action)
+func _attack(p, spec: Dictionary) -> void:
+	_winding_up = true
+	_attack_timer = attack_cooldown
+	_lock_direction(p)
+	if spec["kind"] == "tail":
+		_attack_dir = -facing()
+	var t: float = spec["windup"] * (0.75 if champion == "veloz" or _enraged else 1.0)
+	match spec["kind"]:
+		"cone", "tail":
+			Telegraph.cone(get_parent(), global_position, _attack_dir, spec["reach"], spec.get("arc", MELEE_ARC), t)
+		"line":
+			Telegraph.line(get_parent(), global_position, _attack_dir, spec["reach"], spec.get("width", 1.2), t)
+		"circle":
+			Telegraph.circle(get_parent(), global_position, spec["reach"], t)
+	_windup_pose(t, spec.get("anim", "melee"))
+	_pending = spec
+	get_tree().create_timer(t, false).timeout.connect(_resolve_attack.bind(p, spec))
+
+
+func _resolve_attack(p, spec: Dictionary) -> void:
+	_winding_up = false
+	_pending = {}
+	if dead:
+		return
+	if spec.get("dash", false):
+		_dash_dir = _attack_dir
+		_dash_timer = minf(0.3, spec["reach"] / (speed * POUNCE_SPEED))
+	if not is_instance_valid(p) or p.dead:
+		return
+	var hit := false
+	match spec["kind"]:
+		"cone", "tail":
+			hit = Telegraph.in_cone(p.global_position, global_position, _attack_dir, spec["reach"], spec.get("arc", MELEE_ARC))
+		"line":
+			hit = Telegraph.in_line(p.global_position, global_position, _attack_dir, spec["reach"], spec.get("width", 1.2))
+		"circle":
+			var flat: Vector3 = p.global_position - global_position
+			flat.y = 0.0
+			hit = flat.length() <= spec["reach"] + 0.3
+	if not hit:
+		return
+	_deal_damage(p, dmg * spec.get("mult", 1.0), spec.get("effects", def.get("on_hit", {})))
+	if spec.get("grab", false) and not p.dead:
+		_start_grab(p)
+	if spec.has("then"):
+		spec["then"].call()
+
+
+# ------------------------------------------------------------------ animal behaviors
+
+## Jararaca: from hiding, a lightning strike along a line; then it backs off and hides again.
+func _think_ambusher(delta: float, p, dist: float, dir: Vector3) -> void:
+	if _retreat > 0.0:
+		_retreat -= delta
+		velocity = -dir * speed
+		if _retreat <= 0.0:
+			set_hidden(true)
+		return
+	if _special_cd <= 0.0 and dist < 6.0:
+		_bote(p, 0.6 if not _enraged else 0.45)
+	elif dist > attack_range:
+		velocity = dir * speed
+	else:
+		velocity = Vector3.ZERO
+		if _attack_timer <= 0.0:
+			_attack(p, {"kind": "cone", "reach": melee_reach(), "arc": 70.0, "windup": 0.5, "mult": 1.0})
+
+
+## Bote: fast venomous strike along a line, then retreat into the leaves.
+func _bote(p, windup: float) -> void:
+	_special_cd = 5.0
+	_attack(p, {"kind": "line", "reach": 6.0, "width": 1.3, "windup": windup, "mult": 1.5, "dash": true,
+		"then": func(): _retreat = 1.4 if hp > max_hp * 0.25 else 0.0})
+	get_tree().create_timer(windup + 0.35, false).timeout.connect(func():
+		if not dead and _retreat <= 0.0 and hp > max_hp * 0.25:
+			_retreat = 1.4)
+
+
+## Poraquê: a strong discharge around it (stuns), followed by two weaker pulses.
+func _discharge(p) -> void:
+	_attack(p, {"kind": "circle", "reach": 3.2, "windup": 0.8, "mult": 1.0, "effects": {"stun": {"time": 0.9}}, "anim": "melee"})
+	for k in 2:
+		get_tree().create_timer(1.0 + 0.45 * k, false).timeout.connect(func():
+			if dead or not is_instance_valid(p):
+				return
+			var flat: Vector3 = p.global_position - global_position
+			flat.y = 0.0
+			FX.floating_text(get_parent(), global_position + Vector3(0, 1.4, 0), "zzt", Color(0.5, 0.8, 1.0), 40)
+			if flat.length() <= 3.2:
+				_deal_damage(p, dmg * 0.35, {}))
+
+
+## Jacaré: heavy bite in front, tail sweep if you get behind or beside it, short charges.
+func _think_croc(_delta: float, p, dist: float, dir: Vector3) -> void:
+	var behind := facing().dot(dir) < -0.1
+	if behind and dist < 3.4 and _attack_timer <= 0.0:
+		velocity = Vector3.ZERO
+		_attack(p, {"kind": "tail", "reach": 3.4, "arc": 150.0, "windup": 0.55, "mult": 1.1})
+	elif _dash_cooldown <= 0.0 and dist > 3.5 and dist < 8.0:
+		_pounce_windup(p)
+	elif dist > attack_range:
+		velocity = dir * speed
+	else:
+		velocity = Vector3.ZERO
+		if _attack_timer <= 0.0:
+			_attack(p, {"kind": "cone", "reach": melee_reach() + 0.4, "arc": 70.0, "windup": 0.65, "mult": 1.4})
+
+
+## Onça: circles you in the dark, then leaps; up close, claw swipes and a crushing bite.
+func _think_stalker(delta: float, p, dist: float, dir: Vector3) -> void:
+	if not _enraged and hp < max_hp * 0.5:
+		_enraged = true
+		speed *= 1.25
+		FX.floating_text(get_parent(), global_position + Vector3(0, 2.4, 0), "ROAR!", Color(1, 0.6, 0.2), 72)
+	if dist > 3.5 and dist < 9.0 and _dash_cooldown <= 0.0:
+		if _stalk <= 0.0:
+			_stalk = 2.2 if not _enraged else 1.2
+		_stalk -= delta
+		var side := Vector3(-dir.z, 0, dir.x)
+		velocity = (side * 0.9 + dir * 0.15).normalized() * speed * 0.7
+		if _stalk <= 0.0:
+			_pounce_windup(p)
+			if _enraged:
+				_dash_cooldown = 1.6
+		return
+	if dist > attack_range:
+		velocity = dir * speed
+	else:
+		velocity = Vector3.ZERO
+		if _attack_timer <= 0.0:
+			_attack_count += 1
+			if _attack_count % 3 == 0:
+				_attack(p, {"kind": "cone", "reach": melee_reach(), "arc": 60.0, "windup": 0.7, "mult": 1.6})
+			else:
+				_attack(p, {"kind": "cone", "reach": melee_reach(), "arc": 140.0, "windup": 0.45, "mult": 0.8})
+
+
+## Sucuri: holds the hero still and squeezes. Hitting her hard enough breaks the hold.
+func _start_grab(p) -> void:
+	_grabbed = p
+	_grab_time = 3.5
+	_grab_tick = 0.5
+	_grab_taken = 0.0
+	p.apply_effect("grab", _grab_time, 0.0, self)
+	FX.floating_text(get_parent(), p.global_position + Vector3(0, 2.6, 0), "CONSTRICTED! Attack to break free", Color(1, 0.6, 0.3), 44)
+
+
+func _squeeze(delta: float, p) -> void:
+	velocity = Vector3.ZERO
+	_grab_time -= delta
+	_grab_tick -= delta
+	if p == null or p.dead or _grab_time <= 0.0 or not is_instance_valid(_grabbed):
+		release()
+		return
+	if _grab_tick <= 0.0:
+		_grab_tick = 0.5
+		_deal_damage(p, dmg * 0.3, {})
+
+
+func release() -> void:
+	if _grabbed != null and is_instance_valid(_grabbed):
+		_grabbed.clear_effect("grab")
+	_grabbed = null
+	_attack_timer = attack_cooldown * 1.5
 
 
 func windup_time(kind: String) -> float:
@@ -386,7 +761,7 @@ func _finish_windup(p) -> void:
 	if dead or not is_instance_valid(p) or p.dead:
 		return
 	if Telegraph.in_cone(p.global_position, global_position, _attack_dir, melee_reach(), MELEE_ARC):
-		_deal_damage(p, dmg)
+		_deal_damage(p, dmg, def.get("on_hit", {}))
 
 
 ## Scorpion sting: a long strip in front; it lands hard, so get out of the line.
@@ -406,7 +781,7 @@ func _finish_sting(p) -> void:
 	if dead or not is_instance_valid(p) or p.dead:
 		return
 	if Telegraph.in_line(p.global_position, global_position, _attack_dir, STING_LENGTH, STING_WIDTH):
-		_deal_damage(p, dmg * STING_DAMAGE)
+		_deal_damage(p, dmg * STING_DAMAGE, def.get("sting_effects", {}))
 
 
 ## Pounce: a strip shows the leap path, then the monster dashes along it.
@@ -432,7 +807,7 @@ func _start_pounce() -> void:
 func _strike(p, _dist: float) -> void:
 	_attack_timer = attack_cooldown
 	_dash_timer = 0.0
-	_deal_damage(p, dmg)
+	_deal_damage(p, dmg, def.get("on_hit", {}))
 
 
 ## Throw: a thin strip shows where the projectile will fly; it flies there even if you move.
@@ -463,9 +838,25 @@ func _fire() -> void:
 func take_damage(amount: float, from_pos: Vector3, crit := false) -> void:
 	if dead:
 		return
+	if hidden:
+		set_hidden(false)
+	if not _aggro and def.get("alarm", false):
+		_alarm()
 	_aggro = true
 	amount *= armor
 	hp -= amount
+	health_changed.emit(maxf(hp, 0.0), max_hp)
+	if _grabbed != null:
+		_grab_taken += amount
+		if _grab_taken >= max_hp * 0.06:
+			FX.floating_text(get_parent(), global_position + Vector3(0, 2.4, 0), "Broke free!", Color(0.6, 1, 0.6), 48)
+			release()
+	if def.get("counter", false) and _counter_cd <= 0.0 and not _winding_up and hp > 0.0:
+		var pl = _player()
+		if pl != null and not pl.dead and global_position.distance_to(pl.global_position) <= melee_reach() + 0.5:
+			_counter_cd = 2.5
+			_attack(pl, {"kind": "cone", "reach": melee_reach(), "arc": 90.0, "windup": 0.3, "mult": 0.8, "anim": "sting" if behavior == "scorpion" else "melee",
+				"effects": def.get("sting_effects", def.get("on_hit", {}))})
 	var txt := str(int(amount)) + ("!" if crit else "")
 	FX.floating_text(get_parent(), global_position + Vector3(0, 2.0, 0), txt, Color(1, 0.9, 0.3) if crit else Color.WHITE, 64 if crit else 48)
 	_update_hp_bar()
@@ -473,14 +864,25 @@ func take_damage(amount: float, from_pos: Vector3, crit := false) -> void:
 	# small knockback
 	var kb := global_position - from_pos
 	kb.y = 0
-	if kb.length() > 0.01 and behavior != "boss":
+	if kb.length() > 0.01 and rank == "normal" and _grabbed == null:
 		velocity = kb.normalized() * 6.0
 		_stun = 0.12
 	if hp <= 0.0:
 		_die()
 
 
+## Alarm pheromones: hitting one alerts every one of its kind nearby.
+func _alarm() -> void:
+	for e in get_tree().get_nodes_in_group("enemies"):
+		if e != self and e.def.get("type", "") == def.get("type", "") and e.global_position.distance_to(global_position) < 12.0:
+			e._aggro = true
+			if e.hidden:
+				e.set_hidden(false)
+
+
 func _update_hp_bar() -> void:
+	if rank == "boss" or hidden:
+		return
 	_hp_bar_root.visible = true
 	var ratio: float = clamp(hp / max_hp, 0.0, 1.0)
 	_hp_bar.scale.x = max(ratio, 0.001)
@@ -501,6 +903,8 @@ func _flash() -> void:
 
 
 func _die() -> void:
+	if _grabbed != null:
+		release()
 	dead = true
 	remove_from_group("enemies")
 	collision_layer = 0

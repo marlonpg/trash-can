@@ -2,7 +2,7 @@ extends SceneTree
 ## Automated play-through of the game (run headless):
 ##   godot --headless --path . -s res://tests/smoke_test.gd
 ## Part 1: camp, NPC panels, and all GameState rules (upgrades, repair, shop, save/load).
-## Part 2: gate -> floors 1-2 (secret chest, key, door) -> Curupira -> victory -> camp.
+## Part 2: gate -> floors 1-4 (secret chest, key from the floor boss, door) -> Curupira (floor 5) -> victory -> camp.
 ## Part 3: retreat to camp, hardcore death -> camp -> recover the remains.
 ## Exits with code 1 on any failed check.
 ## Uses its own save file, so your real save is never touched.
@@ -10,6 +10,8 @@ extends SceneTree
 const GameState := preload("res://scripts/game_state.gd")
 const GameData := preload("res://scripts/game_data.gd")
 const Telegraph := preload("res://scripts/telegraph.gd")
+const FloorGenerator := preload("res://scripts/floor_generator.gd")
+const FX := preload("res://scripts/fx.gd")
 const TEST_SAVE := "user://test_save.json"
 
 var main: Node
@@ -105,8 +107,8 @@ func _process(_delta: float) -> bool:
 				elif x.def["type"] == "tityus":
 					tityus = x
 			check(ants >= 30, "floor 1 swarms with bullet ants (%d)" % ants)
-			check(tityus != null and tityus.rank == "elite" and tityus.level == 5, "Tityus obscurus guards floor 1 (elite, level 5)")
-			check(pickups("key").is_empty() and main._elite == tityus, "the key is carried by the guardian")
+			check(tityus != null and tityus.rank == "boss" and tityus.level == 5, "Tityus obscurus is the floor 1 boss (level 5)")
+			check(pickups("key").is_empty() and main._guardian == tityus, "the key is carried by the floor boss")
 			check(enemies()[0]._anim != null and tityus._anim != null, "ants and the scorpion use their rigged models")
 			var lv_min := 99
 			var lv_max := 0
@@ -167,6 +169,11 @@ func _process(_delta: float) -> bool:
 			wait = 5
 		10:
 			check(main.floor_num == 2, "door with key leads to floor 2")
+			var types := {}
+			for x in enemies():
+				types[x.def["type"]] = true
+			check(types.has("armadeira") and types.has("coral") and main._guardian.def["type"] == "jararaca" and main._guardian.level == 9,
+				"floor 2: armadeiras, corais and the jararaca (level 9)")
 			var e = enemies()[0]
 			tp(e.global_position + Vector3(3, 0, 0))
 			main.player.hp = 99999.0
@@ -174,9 +181,10 @@ func _process(_delta: float) -> bool:
 			step = 11
 			wait = 240
 		11:
-			check(not main.player.dead, "monster AI ran for 4s without errors")
+			check(not main.player.dead, "monster AI ran for 4s on floor %d without errors" % main.floor_num)
 			for x in enemies():
 				x.take_damage(99999.0, x.global_position)
+			check(pickups("key").size() == 1, "floor %d boss dropped the key" % main.floor_num)
 			tp(pickups("key")[0].global_position)
 			step = 12
 			wait = 5
@@ -185,9 +193,39 @@ func _process(_delta: float) -> bool:
 			step = 13
 			wait = 5
 		13:
+			if main.floor_num == 3:
+				var wet := 0
+				var dry_fish := 0
+				for x in enemies():
+					if x.def.get("water", false):
+						wet += 1
+						if not main.in_water(x.home):
+							dry_fish += 1
+				check(enemies()[0].home.distance_to(enemies()[0].global_position) < 4.0, "monsters remember where they spawned (home)")
+				check(main._water.size() >= 5 and wet > 5 and dry_fish == 0, "floor 3 is flooded and the fish live in the water (%d cells)" % main._water.size())
+				check(main._guardian.def["type"] == "sucuri" and main._guardian.level == 13, "the sucuri guards floor 3 (level 13)")
+				tp(FloorGenerator.cell_center(main._water.keys()[0]))
+				main._process(0.016)
+				check(main.player.terrain_mult < 1.0 and main.player.move_mult() < 1.0, "water slows the hero")
+			if main.floor_num == 4:
+				var bees := 0
+				for x in enemies():
+					if x.def["type"] == "abelha":
+						bees += 1
+				check(bees >= 30 and main._guardian.def["type"] == "onca" and main._guardian.level == 17, "floor 4: bee swarms and the onça (level 17)")
+				check(main._elite != null and main._elite.def["type"] == "jacare" and main._elite.rank == "elite", "the jacaré-açu lurks in the middle of floor 4")
+			if main.floor_num < 5:
+				var e = enemies()[0]
+				tp(e.global_position + Vector3(3, 0, 0))
+				step = 11
+				wait = 120
+				return false
+			step = 30
+			wait = 1
+		30:
 			print("Boss")
-			check(main.floor_num == 3 and main._boss != null, "reached Curupira")
-			check(main.state.best_floor == 3, "floor 3 checkpoint unlocked")
+			check(main.floor_num == 5 and main._boss != null and main._boss.level == 19, "reached Curupira on floor 5")
+			check(main.state.best_floor == 5, "floor 5 unlocked at the gate")
 			main.player.max_hp = 100.0
 			main.player.hp = 100.0
 			tp(main._boss.global_position + Vector3(0, 0, 6))
@@ -232,7 +270,7 @@ func _process(_delta: float) -> bool:
 			step = 20
 			wait = 3
 		20:
-			check(main.floor_num == 3, "checkpoint lets you start at floor 3")
+			check(main.floor_num == 3, "the gate lets you start at any floor you reached")
 			main.hud.camp_button_pressed.emit()
 			step = 21
 			wait = 3
@@ -261,7 +299,7 @@ func _process(_delta: float) -> bool:
 			check(main.in_camp and not main.player.dead and main.player.hp == main.player.max_hp, "wake up in the camp at full HP")
 			var saved := GameState.new()
 			saved.save_path = TEST_SAVE
-			check(saved.load_save() and saved.best_floor == 3 and saved.curupira_defeated, "progress saved to disk")
+			check(saved.load_save() and saved.best_floor == 5 and saved.curupira_defeated, "progress saved to disk")
 			check(saved.has_corpse() and saved.corpse["equipment"]["weapon"]["name"] == "Espada Perdida", "the remains are saved to disk")
 			main.camp_ui.enter_tower.emit(1)
 			step = 25
@@ -311,10 +349,10 @@ func test_floor_features() -> void:
 
 	# --- champions
 	var spot := base_pos + Vector3(2, 0, 0)
-	main._spawn_enemy("boa", spot, "pedra")
+	main._spawn_enemy("armadeira", spot, "pedra")
 	var stone = enemies().back()
 	check(stone.champion == "pedra" and stone.display_name.ends_with("Pele de Pedra"), "champion spawned with a name")
-	var normal_hp: float = GameData.monster("boa", stone.level)["hp"]
+	var normal_hp: float = GameData.monster("armadeira", stone.level)["hp"]
 	check(absf(stone.max_hp - normal_hp * 2.5) < 0.01, "champions have 2.5x life")
 	var before: float = stone.hp
 	stone.take_damage(20.0, spot)
@@ -327,7 +365,7 @@ func test_floor_features() -> void:
 	check(p.hp > hp_before, "life steal affix heals on hit")
 	stone.take_damage(999999.0, spot)
 
-	main._spawn_enemy("jaguar", spot, "vampirico")
+	main._spawn_enemy("armadeira", spot, "vampirico")
 	var vamp = enemies().back()
 	vamp.take_damage(50.0, spot)
 	var vhp: float = vamp.hp
@@ -336,7 +374,7 @@ func test_floor_features() -> void:
 	vamp.take_damage(999999.0, spot)
 
 	var drops_before: int = main._level.get_child_count()
-	main._spawn_enemy("monkey", spot, "ardente")
+	main._spawn_enemy("armadeira", spot, "ardente")
 	var fiery = enemies().back()
 	fiery.take_damage(999999.0, spot)
 	check(main._fires.size() == 1, "Ardente champion leaves burning ground")
@@ -357,14 +395,14 @@ func test_floor_features() -> void:
 	check(not Telegraph.in_cone(Vector3(0, 0, 4), Vector3.ZERO, fwd, 2.5, 110.0), "cone: target out of reach is safe")
 	check(Telegraph.in_line(Vector3(0.2, 0, 4), Vector3.ZERO, fwd, 6.0, 1.0), "line: target on the path is hit")
 	check(not Telegraph.in_line(Vector3(2, 0, 4), Vector3.ZERO, fwd, 6.0, 1.0), "line: target beside the path is safe")
-	main._spawn_enemy("boa", base_pos + Vector3(2, 0, 0), "")
+	main._spawn_enemy("armadeira", base_pos + Vector3(2, 0, 0), "")
 	var biter = enemies().back()
 	tp(base_pos + Vector3(0.5, 0, 0))
 	var markers_before: int = main._level.get_child_count()
 	biter._melee_windup(p)
 	check(biter._winding_up and main._level.get_child_count() == markers_before + 1, "melee wind-up draws a cone on the ground")
 	var hp_dodge: float = p.hp
-	tp(base_pos + Vector3(4.5, 0, 0))  # stepped behind the snake
+	tp(base_pos + Vector3(4.5, 0, 0))  # stepped behind the spider
 	biter._finish_windup(p)
 	check(p.hp == hp_dodge, "stepping out of the cone dodges the bite")
 	tp(base_pos + Vector3(0.5, 0, 0))
@@ -372,13 +410,14 @@ func test_floor_features() -> void:
 	biter._finish_windup(p)
 	check(p.hp < hp_dodge, "staying in the cone gets you bitten")
 	biter.take_damage(999999.0, biter.global_position)
-	main._spawn_enemy("jaguar", base_pos + Vector3(5, 0, 0), "")
+	main._spawn_enemy("armadeira", base_pos + Vector3(5, 0, 0), "")
 	var cat = enemies().back()
 	cat._pounce_windup(p)
-	check(cat._winding_up and cat._dash_timer == 0.0, "jaguar shows its leap path before pouncing")
+	check(cat._winding_up and cat._dash_timer == 0.0, "the spider shows its leap path before pouncing")
 	cat._start_pounce()
 	check(cat._dash_timer > 0.0 and cat._dash_dir.is_equal_approx(cat._attack_dir), "the pounce follows the marked path")
 	cat.take_damage(999999.0, cat.global_position)
+	test_animals()
 	p.hp = 50000.0
 	tp(base_pos)
 	var shot = main.player.rig.tree.tree_root.get_node("attack")
@@ -661,9 +700,13 @@ func test_balance() -> void:
 	check(GameData.defense_reduction(10.0, 1) > GameData.defense_reduction(10.0, 9), "stronger monsters pierce more defense")
 	var ant := GameData.monster("ant", 1)
 	var ant3 := GameData.monster("ant", 3)
-	var jag := GameData.monster("jaguar", 1)
+	var jag := GameData.monster("armadeira", 1)
 	check(ant["hp"] < jag["hp"] and ant["damage"] < jag["damage"] and ant3["hp"] > ant["hp"], "ants are weak, and grow with level")
-	check(GameData.monster("tityus", 5)["xp"] >= 8 * roundi(GameData.monster_xp(5)) - 1, "elite gives 8x XP")
+	check(GameData.monster("tityus", 5)["xp"] >= 12 * roundi(GameData.monster_xp(5)) - 1, "floor bosses give 12x XP")
+	check(GameData.monster("jacare", 15)["xp"] >= 6 * roundi(GameData.monster_xp(15)) - 1, "elites give 6x XP")
+	for id in ["sucuri", "piranha", "jacare", "onca"]:
+		var hit: Dictionary = GameData.ENEMIES[id].get("on_hit", {})
+		check(not hit.has("poison") and not hit.has("bleed"), "%s has no venom (biology)" % id)
 	check(GameData.xp_level_factor(6, 1) == 1.0 and GameData.xp_level_factor(20, 1) == 0.05 and absf(GameData.xp_level_factor(7, 1) - 0.81) < 0.001,
 		"XP penalty for monsters far below your level")
 	var rng := RandomNumberGenerator.new()
@@ -685,6 +728,101 @@ func test_balance() -> void:
 	check(not GameData.bases_for("weapon", 1).has("machado") and GameData.bases_for("weapon", 5).has("machado"), "axes only drop from level 4+ monsters")
 	var g := GameData.gold_amount(1, rng)
 	check(g >= 2 and g <= 7, "gold from a level 1 monster (%d)" % g)
+
+
+## The Amazon animals' special mechanics (GDD: fauna_amazonia).
+func test_animals() -> void:
+	print("Animals")
+	var p = main.player
+	var base_pos: Vector3 = p.global_position
+	var old_weapon: Dictionary = main.state.weapon
+	main.state.weapon = GameData.starter_weapon()  # no thorns: they would hurt the animals here
+	main.state.notify()
+	p.max_hp = 50000.0
+	p.hp = 50000.0
+	# venom: poison ticks ignore defense; bee stings stack
+	main._spawn_enemy("abelha", base_pos + Vector3(3, 0, 0), "")
+	var bee = enemies().back()
+	check(bee.collision_mask == FX.LAYER_PLAYER and bee._visual.position.y > 0.5, "bees fly over the walls")
+	bee._deal_damage(p, 1.0, bee.def["on_hit"])
+	var one: float = p.effect_power("poison")
+	bee._deal_damage(p, 1.0, bee.def["on_hit"])
+	check(p.has_effect("poison") and p.effect_power("poison") > one, "bee stings stack the poison")
+	var hp0: float = p.hp
+	p._tick_effects(1.0)
+	check(p.hp < hp0 and p.effects_text().contains("POIS"), "poison hurts over time and shows on the HUD (%s)" % p.effects_text())
+	p.clear_effect("poison")
+	# alarm pheromones
+	main._spawn_enemy("abelha", base_pos + Vector3(4, 0, 0), "")
+	var bee2 = enemies().back()
+	bee2._aggro = false
+	bee._aggro = false
+	bee.take_damage(0.1, bee.global_position)
+	check(bee2._aggro, "alarm pheromones: hitting one bee angers the swarm")
+	bee.take_damage(99999.0, bee.global_position)
+	bee2.take_damage(99999.0, bee2.global_position)
+	# camouflage
+	main._spawn_enemy("coral", base_pos + Vector3(8, 0, 0), "")
+	var coral = enemies().back()
+	check(coral.hidden and not coral._visual.visible, "the coral hides in the leaves")
+	tp(coral.global_position + Vector3(2, 0, 0))
+	coral._physics_process(0.016)
+	check(not coral.hidden and coral._aggro, "stepping close reveals it")
+	coral._deal_damage(p, 1.0, coral.def["on_hit"])
+	check(p.has_effect("slow") and p.move_mult() < 1.0, "coral neurotoxin numbs (slows) you")
+	p.clear_effect("slow")
+	p.clear_effect("poison")
+	coral.take_damage(99999.0, coral.global_position)
+	# stun (poraquê discharge)
+	tp(base_pos)
+	main._spawn_enemy("poraque", base_pos + Vector3(2, 0, 0), "")
+	var eel = enemies().back()
+	eel._resolve_attack(p, {"kind": "circle", "reach": 3.2, "mult": 1.0, "effects": {"stun": {"time": 0.9}}})
+	check(p.has_effect("stun") and p.move_mult() == 0.0, "the poraquê discharge stuns")
+	var atk_t: float = p._attack_timer
+	p._attack_timer = 0.0
+	p.attack()
+	check(p._attack_timer == 0.0, "stunned heroes can't attack")
+	p.clear_effect("stun")
+	# leash: water animals stay in their pool
+	eel.home = base_pos + Vector3(2, 0, 0)
+	eel.global_position = eel.home + Vector3(9, 0, 0)
+	eel._aggro = true
+	eel._physics_process(0.016)
+	check(eel.global_position.distance_to(eel.home) <= eel.leash + 0.01, "water animals never leave their pool")
+	eel.take_damage(99999.0, eel.global_position)
+	# grab (sucuri)
+	main._spawn_enemy("sucuri", base_pos + Vector3(2, 0, 0), "", 3)
+	var snake = enemies().back()
+	snake._start_grab(p)
+	check(p.has_effect("grab") and p.move_mult() == 0.0, "the sucuri constricts the hero")
+	var hp1: float = p.hp
+	snake._grab_tick = 0.0
+	snake._squeeze(0.016, p)
+	check(p.hp < hp1, "the squeeze hurts")
+	snake.take_damage(snake.max_hp * 0.1, p.global_position)
+	check(snake._grabbed == null and not p.has_effect("grab"), "hitting her hard breaks the hold")
+	snake.take_damage(99999.0, snake.global_position)
+	# jacaré tail sweep when you're behind it
+	main._spawn_enemy("jacare", base_pos + Vector3(3, 0, 0), "", 3)
+	var croc = enemies().back()
+	croc._face(Vector3(1, 0, 0))
+	croc._visual.rotation.y = atan2(1.0, 0.0)
+	croc._attack_timer = 0.0
+	var to_p: Vector3 = (p.global_position - croc.global_position).normalized()
+	check(croc.facing().dot(to_p) < -0.1, "the hero is behind the jacaré")
+	croc._think_croc(0.016, p, 3.0, to_p)
+	check(croc._winding_up and croc._pending.get("kind", "") == "tail", "the jacaré answers with a tail sweep")
+	var hp2: float = p.hp
+	croc._resolve_attack(p, croc._pending)
+	check(p.hp < hp2, "the tail sweep hits behind it")
+	croc.take_damage(99999.0, croc.global_position)
+	p._attack_timer = atk_t
+	main.state.weapon = old_weapon
+	main.state.notify()
+	p.max_hp = 50000.0
+	p.hp = 50000.0
+	tp(base_pos)
 
 
 ## Hardcore death, the remains, and the vault.

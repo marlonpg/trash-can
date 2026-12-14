@@ -6,7 +6,7 @@ A mobile action RPG prototype: **Diablo-style combat**, a **tower you climb floo
 **Story:** lost in the Amazon, you stumble into a cave and find other hunters and lost
 people trapped there. The only way out is to climb the tower.
 
-**Current content:** the survivors' cave camp, plus 3 floors of the jungle zone.
+**Current content:** the survivors' cave camp, plus 5 floors of the jungle zone (the Amazon fauna, then the Curupira).
 
 ### The cave camp (hub)
 | Who | What |
@@ -14,21 +14,30 @@ people trapped there. The only way out is to climb the tower.
 | **Raimundo**, old prospector and blacksmith | Repairs your weapon; upgrades it with jewels |
 | **Zé do Barco**, river trader | Sells 4 weapons (restocks after each climb); buys from your bag; equip from the bag |
 | **Vó Benedita**, benzedeira (folk healer) | Heals for free; sells potions (25 gold) |
-| **The Tower Gate** | Start at Floor 1, or at the Floor 3 checkpoint once you've reached it |
+| **The Tower Gate** | Start on any floor you have already reached |
 | Survivors by the fire | Mutter rumors when you walk by |
 
 Walk up to someone and the ATTACK button becomes **TALK** (or **CLIMB** at the gate).
 
-| Floor | Content |
-|---|---|
-| 1 — Selva Corrompida | Random maze, 8 monsters |
-| 2 — Igapó Sombrio | Bigger maze, 12 stronger monsters |
-| 3 — Trono do Curupira | Boss arena: **Curupira** |
+Each floor is a random maze. Its **boss** guards the key in the farthest cell. Numbers and
+formulas are in [`BALANCE.md`](BALANCE.md).
 
-### Monsters (Amazon animals transformed by the tower)
-- **Onça Sombria** (shadow jaguar): fast, pounces at you
-- **Jiboia Ancestral** (ancient boa): slow, tanky, hits hard
-- **Bugio Uivante** (howler monkey): keeps distance and throws fruit
+| Floor | Monsters | Boss |
+|---|---|---|
+| 1 — Chão da Floresta (leaf litter, roots, logs) | Formiga-bala swarms | Escorpião-preto (*Tityus obscurus*) |
+| 2 — Floresta Fechada (dense, dark) | Aranha-armadeira, Coral-verdadeira | Jararaca-da-Amazônia |
+| 3 — Floresta Alagada (flooded, slows you) | Piranha-vermelha, Poraquê (in the water) | Sucuri-verde |
+| 4 — Domínio dos Gigantes (riverbanks, clearings) | Abelha-africanizada swarms; Jacaré-açu (elite) | Onça-pintada |
+| 5 — Trono do Curupira | his summoned animals | **Curupira** |
+
+### Monsters (real Amazon animals, each with its own mechanic)
+- **Ants and bees**: swarms; hit one and the alarm brings the rest. Bee stings stack poison.
+- **Armadeira**: fast, leaps at you. **Coral**: hidden in the leaves, numbing bite.
+- **Jararaca**: invisible until you're close, then a lightning strike, and it hides again.
+- **Piranhas** and **poraquê** never leave their pool; the poraquê's discharge stuns.
+- **Sucuri**: grabs and constricts you; hit her hard to break free.
+- **Jacaré**: bite in front, tail sweep behind. **Onça**: stalks, leaps, enrages at half life.
+- Venom only where the real animal has it (no poison from sucuri, piranha, jacaré or onça).
 
 ### Boss: Curupira, Guardião da Selva
 - Claw swipe with a wind-up (step back to dodge)
@@ -99,12 +108,12 @@ The mouse also works as a finger: drag on the left side to move, and click the b
 ## Automated tests
 
 ```bash
-# 84 checks: camp and NPCs; upgrade, repair, shop and save rules; affixes and their stats;
-# champions; every altar; floors 1-3; boss phases; victory, checkpoint, retreat, death.
+# 220+ checks: camp and NPCs; upgrade, repair, shop and save rules; affixes and their stats;
+# champions; every altar; floors 1-5 and every animal mechanic; boss phases; victory, gate, death.
 # Uses its own save file.
 godot --headless --path . -s res://tests/smoke_test.gd
 
-# Saves screenshots of the camp, the blacksmith, floor 1 and the boss (opens a window)
+# Saves screenshots of the camp, panels, floors 1-4 and the boss (opens a window)
 godot --path . -s res://tests/screenshot.gd -- <output_folder>
 ```
 
@@ -130,8 +139,9 @@ All visuals are placeholder shapes built in code. They will be replaced by AI-ge
 3D models (ChatGPT → Hunyuan3D/TRELLIS → Mixamo).
 
 ## Roadmap
-1. ✅ **Prototype:** combat, 3 floors, boss, loot
-2. ✅ **Cave camp:** blacksmith (repair, jewel upgrades +1…+15), trader (buy, sell, equip), healer, Tower Gate with checkpoint, durability, bag, save
-3. ⬜ **More depth:** see [`DESIGN_IDEAS.md`](DESIGN_IDEAS.md), with ideas taken from Diablo 1 and 2
-4. ⬜ **Online:** accounts, server-authoritative loot and inventory (Supabase), global market
-5. ⬜ **Content:** classes, more zones and bosses, real 3D models and animations, Android build
+1. ✅ **Prototype:** combat, floors, boss, loot
+2. ✅ **Amazon fauna floors 1-4** (see the table above); 3D models for each animal are next
+3. ✅ **Cave camp:** blacksmith (repair, jewel upgrades +1…+15), trader (buy, sell, equip), healer, Tower Gate with checkpoint, durability, bag, save
+4. ⬜ **More depth:** see [`DESIGN_IDEAS.md`](DESIGN_IDEAS.md), with ideas taken from Diablo 1 and 2
+5. ⬜ **Online:** accounts, server-authoritative loot and inventory (Supabase), global market
+6. ⬜ **Content:** classes, more zones and bosses, real 3D models and animations, Android build

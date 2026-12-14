@@ -12,14 +12,12 @@ extends "res://scripts/enemy.gd"
 ##  - Enrage under 35% HP: faster, whistles more often
 
 signal summon_requested(count: int, center: Vector3)
-signal health_changed(hp: float, max_hp: float)
 
 const VINE_RADIUS := 2.0
 const VINE_DELAY := 1.1
 
 var _whistle_timer := 4.0
 var _summon_thresholds := [0.7, 0.35]
-var _enraged := false
 var _footprint_timer := 0.0
 var _footprint_mat: StandardMaterial3D
 
@@ -176,7 +174,6 @@ func _erupt_vines(circle: Node3D, p) -> void:
 func take_damage(amount: float, from_pos: Vector3, crit := false) -> void:
 	super.take_damage(amount, from_pos, crit)
 	_hp_bar_root.visible = false
-	health_changed.emit(max(hp, 0.0), max_hp)
 	if dead:
 		return
 	var ratio := hp / max_hp

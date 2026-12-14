@@ -20,26 +20,51 @@ const GameState := preload("res://scripts/game_state.gd")
 const Camp := preload("res://scripts/camp.gd")
 const CampUI := preload("res://scripts/camp_ui.gd")
 
-const BOSS_FLOOR := 3
-## levels: monster levels on the floor, [near the start, far away] (see BALANCE.md).
-## braid: share of extra maze walls removed (low = more dead ends, a real maze).
-## groups: monsters come in packs of [min, max]. elite: guards the key and drops it.
+const BOSS_FLOOR := 5
+## The tower's first floors follow the Amazon from the forest floor up to the giants
+## (see BALANCE.md). Each maze floor:
+##   levels: monster levels [near the start, deep inside] · braid: extra walls removed
+##   (low = more dead ends) · enemies / groups: how many and in packs of [min, max]
+##   boss + boss_level: guards the KEY in the farthest cell and drops it
+##   elite + elite_level: a strong monster somewhere in the middle of the maze
+##   water: share of cells flooded (slows you; water animals live there)
+##   theme: ground / wall colors, trees, logs, leaf litter, ferns, reeds
 const FLOORS := {
-	1: {"name": "Formigueiro das Tocandiras", "cols": 7, "rows": 7, "braid": 0.06, "enemies": 36,
-		"groups": [3, 5], "levels": [1, 3], "elite": "tityus", "elite_level": 5,
-		"intro": "The ground hums. Thousands of legs... the bullet ants have made this floor their nest."},
-	2: {"name": "Igapó Sombrio", "cols": 6, "rows": 6, "braid": 0.22, "enemies": 12,
-		"groups": [1, 2], "levels": [5, 7],
-		"intro": "The flooded forest. You hear whistling... coming from every direction."},
-	3: {"name": "Trono do Curupira", "cols": 5, "rows": 5, "enemies": 0, "levels": [8, 9], "intro": ""},
+	1: {"name": "Chão da Floresta", "cols": 7, "rows": 7, "braid": 0.06, "enemies": 36,
+		"groups": [3, 5], "levels": [1, 3], "boss": "tityus", "boss_level": 5,
+		"theme": {"ground": Color(0.2, 0.14, 0.08), "wall": Color(0.26, 0.2, 0.14), "moss": Color(0.18, 0.2, 0.08),
+			"trees": 0.3, "logs": 0.35, "leaves": 0.9, "ferns": 0.2},
+		"intro": "Leaf litter, roots and fallen trunks. The ground hums... the bullet ants have made this floor their nest."},
+	2: {"name": "Floresta Fechada", "cols": 7, "rows": 7, "braid": 0.12, "enemies": 24,
+		"groups": [1, 3], "levels": [5, 7], "boss": "jararaca", "boss_level": 9,
+		"theme": {"ground": Color(0.1, 0.13, 0.07), "wall": Color(0.12, 0.18, 0.09), "moss": Color(0.08, 0.2, 0.06),
+			"trees": 0.8, "logs": 0.2, "leaves": 0.5, "ferns": 0.7, "dark": true},
+		"intro": "The canopy closes over you. Something in the leaves is perfectly still... watch where you step."},
+	3: {"name": "Floresta Alagada", "cols": 7, "rows": 7, "braid": 0.2, "enemies": 28,
+		"groups": [3, 5], "levels": [9, 11], "boss": "sucuri", "boss_level": 13, "water": 0.45,
+		"theme": {"ground": Color(0.14, 0.13, 0.09), "wall": Color(0.2, 0.22, 0.18), "moss": Color(0.1, 0.18, 0.1),
+			"trees": 0.4, "logs": 0.2, "leaves": 0.2, "ferns": 0.2, "reeds": 0.8},
+		"intro": "Black water between the roots. The water slows you down... and things move under it."},
+	4: {"name": "Domínio dos Gigantes", "cols": 8, "rows": 8, "braid": 0.35, "enemies": 42,
+		"groups": [5, 8], "levels": [13, 15], "boss": "onca", "boss_level": 17,
+		"elite": "jacare", "elite_level": 15, "water": 0.25,
+		"theme": {"ground": Color(0.26, 0.21, 0.13), "wall": Color(0.28, 0.25, 0.2), "moss": Color(0.15, 0.2, 0.08),
+			"trees": 0.35, "logs": 0.25, "leaves": 0.4, "ferns": 0.3, "reeds": 0.5},
+		"intro": "Wide riverbanks and clearings. A deep buzzing fills the air... and something big is watching from the trees."},
+	5: {"name": "Trono do Curupira", "cols": 5, "rows": 5, "enemies": 0, "levels": [18, 19], "intro": "",
+		"theme": {"ground": Color(0.2, 0.17, 0.12), "wall": Color(0.3, 0.28, 0.25), "moss": Color(0.14, 0.2, 0.1),
+			"trees": 0.45, "logs": 0.1, "leaves": 0.3, "ferns": 0.1}},
 }
-## Which monsters appear on each floor (weighted by repetition).
+## Which monsters appear on each floor (weighted by repetition). Water animals only spawn
+## in flooded cells. Floor 5 = the animals the Curupira calls.
 const FLOOR_SPAWNS := {
 	1: ["ant"],
-	2: ["jaguar", "monkey", "boa", "boa", "jaguar", "monkey"],
-	3: ["jaguar", "monkey", "boa"],
+	2: ["armadeira", "armadeira", "coral"],
+	3: ["piranha", "piranha", "piranha", "poraque"],
+	4: ["abelha"],
+	5: ["armadeira", "coral", "abelha"],
 }
-const BOSS_LEVEL := 9
+const BOSS_LEVEL := 19
 ## Camera: diagonal like Mu Online (45 degree yaw, see FX.CAM_YAW), tilted 55 degrees down
 ## and close like Diablo 3, so the hero's gear is easy to read.
 const CAM_PITCH := -55.0
@@ -82,8 +107,13 @@ var _transitioning := false
 var _locked_msg_cooldown := 0.0
 var _boss = null
 ## Floor guardian carrying the key (floor 1: the Tityus scorpion).
-var _elite = null
+var _guardian = null
 var _dist_from_start: Dictionary = {}
+## Flooded cells of the current floor.
+var _water: Dictionary = {}
+## Strong elite in the middle of floor 4.
+var _elite = null
+var _boss_bar_for = null
 var atmosphere: Atmosphere
 var ambience: Ambience
 var _env: Environment
@@ -272,7 +302,12 @@ func start_floor(n: int) -> void:
 	_secret_found = false
 	_transitioning = false
 	_boss = null
+	_guardian = null
 	_elite = null
+	_boss_bar_for = null
+	_water = {}
+	player.terrain_mult = 1.0
+	hud.set_effects("")
 	if _level:
 		_level.queue_free()
 	_level = Node3D.new()
@@ -308,9 +343,17 @@ func _build_maze_floor(info: Dictionary) -> void:
 	var maze: Dictionary = gen.generate(info["cols"], info["rows"], rng, info.get("braid", 0.22))
 	_cells = maze["cells"]
 	_dist_from_start = maze["dist_from_start"]
-	_build_ground(maze["size"])
-	_build_walls(maze["walls"])
-	_decorate(maze["cells"])
+	var theme: Dictionary = info["theme"]
+	_build_ground(maze["size"], theme)
+	_build_walls(maze["walls"], theme)
+	# flooded cells (never the start, the key or the door)
+	_water = {}
+	var wet: float = info.get("water", 0.0)
+	for c in _cells:
+		if wet > 0.0 and c != maze["start"] and c != maze["door"] and rng.randf() < wet:
+			_water[c] = true
+	_build_water()
+	_decorate(maze["cells"], theme)
 
 	player.global_position = FloorGenerator.cell_center(maze["start"])
 	player.velocity = Vector3.ZERO
@@ -320,25 +363,42 @@ func _build_maze_floor(info: Dictionary) -> void:
 	var max_dist := 0
 	for c in dist:
 		max_dist = maxi(max_dist, dist[c])
-	# The key: lying on the ground, or carried by the floor's elite guardian.
-	if info.has("elite"):
-		_elite = _spawn_enemy(info["elite"], FloorGenerator.cell_center(maze["key"]), "", info["elite_level"])
+	# The key: lying on the ground, or carried by the floor's boss in the farthest cell.
+	if info.has("boss"):
+		_guardian = _spawn_enemy(info["boss"], FloorGenerator.cell_center(maze["key"]), "", info["boss_level"])
 	else:
 		_spawn_pickup("key", {}, FloorGenerator.cell_center(maze["key"]))
 
-	# Monsters in packs: never in the starting cell or right next to it, nor in the guardian's lair.
+	# Monsters in packs: never in the starting cell or right next to it, nor in the boss's lair.
 	var spawn_cells: Array = []
+	var wet_cells: Array = []
 	for c in _cells:
 		if dist.get(c, 0) >= 2 and c != maze["key"]:
 			spawn_cells.append(c)
+			if _water.has(c):
+				wet_cells.append(c)
+	# an elite halfway in (the jacaré waits in the water when there is some)
+	if info.has("elite"):
+		var mid: Array = []
+		for c in (wet_cells if not wet_cells.is_empty() else spawn_cells):
+			if absi(int(dist[c]) - max_dist / 2) <= 1:
+				mid.append(c)
+		if mid.is_empty():
+			mid = spawn_cells
+		_elite = _spawn_enemy(info["elite"], FloorGenerator.cell_center(mid[rng.randi() % mid.size()]), "", info["elite_level"])
 	var pool: Array = FLOOR_SPAWNS[floor_num]
 	var group: Array = info.get("groups", [1, 1])
 	var left: int = info["enemies"]
 	while left > 0:
-		var cell: Vector2i = spawn_cells[rng.randi() % spawn_cells.size()]
-		var lvl := _level_at(dist.get(cell, 0), max_dist)
 		var type: String = pool[rng.randi() % pool.size()]
-		var n := mini(left, rng.randi_range(group[0], group[1]))
+		var water_animal: bool = GameData.ENEMIES[type].get("water", false)
+		if water_animal and wet_cells.is_empty():
+			type = "armadeira"
+			water_animal = false
+		var from: Array = wet_cells if water_animal else spawn_cells
+		var cell: Vector2i = from[rng.randi() % from.size()]
+		var lvl := _level_at(dist.get(cell, 0), max_dist)
+		var n := mini(left, rng.randi_range(group[0], group[1])) if type != "poraque" else 1
 		# one champion leads some packs
 		var champ_index := rng.randi() % n if rng.randf() < GameData.CHAMPION_CHANCE * (2.0 if n > 2 else 1.0) else -1
 		for k in n:
@@ -347,7 +407,9 @@ func _build_maze_floor(info: Dictionary) -> void:
 			if k == champ_index:
 				var ids := GameData.CHAMPIONS.keys()
 				champ = ids[rng.randi() % ids.size()]
-			_spawn_enemy(type, FloorGenerator.cell_center(cell) + jitter, champ, lvl)
+			var e = _spawn_enemy(type, FloorGenerator.cell_center(cell) + jitter, champ, lvl)
+			if water_animal:
+				e.home = FloorGenerator.cell_center(cell)
 		left -= n
 
 	# one mysterious altar per floor, away from the start, key and door
@@ -367,9 +429,10 @@ func _build_boss_floor(info: Dictionary) -> void:
 	var gen := FloorGenerator.new()
 	var arena: Dictionary = gen.generate(info["cols"], info["rows"], rng, 1.0)  # no inner walls
 	_cells = arena["cells"]
-	_build_ground(arena["size"])
-	_build_walls(arena["walls"])
-	_decorate(arena["cells"])
+	_water = {}
+	_build_ground(arena["size"], info["theme"])
+	_build_walls(arena["walls"], info["theme"])
+	_decorate(arena["cells"], info["theme"])
 	# four carved stone totems as cover
 	var s := FloorGenerator.CELL_SIZE
 	for p in [Vector2(2, 2), Vector2(3, 2), Vector2(2, 3), Vector2(3, 3)]:
@@ -393,15 +456,15 @@ func _build_boss_floor(info: Dictionary) -> void:
 	_spawn_remains_if_here()
 
 
-func _build_ground(area: Vector2) -> void:
-	var ground := FX.mesh_instance(FX.box(Vector3(area.x + 4, 0.5, area.y + 4)), FX.mat(Color(0.2, 0.17, 0.12)))
+func _build_ground(area: Vector2, theme: Dictionary) -> void:
+	var ground := FX.mesh_instance(FX.box(Vector3(area.x + 4, 0.5, area.y + 4)), FX.mat(theme["ground"]))
 	ground.position = Vector3(area.x * 0.5, -0.25, area.y * 0.5)
 	_level.add_child(ground)
 
 
-func _build_walls(boxes: Array) -> void:
-	var wall_mat := FX.mat(Color(0.3, 0.28, 0.25))  # old wet stone
-	var moss_mat := FX.mat(Color(0.14, 0.2, 0.1))
+func _build_walls(boxes: Array, theme: Dictionary) -> void:
+	var wall_mat := FX.mat(theme["wall"])  # old wet stone, roots and vines
+	var moss_mat := FX.mat(theme["moss"])
 	for b in boxes:
 		var size: Vector3 = b["size"]
 		var body := StaticBody3D.new()
@@ -438,17 +501,66 @@ func _build_totem(pos: Vector3) -> void:
 	_level.add_child(body)
 
 
-## Dead forest decoration (purely visual, no collision):
-## leafless twisted trees, bones and skulls, roots, and eerie glowing mushrooms.
-func _decorate(cells: Array) -> void:
+## Flooded cells: dark still water with reeds. Slows the hero (see _process).
+func _build_water() -> void:
+	var water := FX.mat(Color(0.06, 0.16, 0.15, 0.78))
+	water.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	water.metallic = 0.5
+	water.roughness = 0.05
+	water.emission_enabled = true  # a faint sheen so the pools read in the dark
+	water.emission = Color(0.02, 0.07, 0.07)
+	var s := FloorGenerator.CELL_SIZE
+	for c in _water:
+		var m := FX.mesh_instance(FX.box(Vector3(s - 0.4, 0.04, s - 0.4)), water, FloorGenerator.cell_center(c) + Vector3(0, 0.04, 0))
+		_level.add_child(m)
+
+
+func in_water(pos: Vector3) -> bool:
+	var s := FloorGenerator.CELL_SIZE
+	return _water.has(Vector2i(int(pos.x / s), int(pos.z / s)))
+
+
+## Forest decoration (purely visual, no collision), by floor theme:
+## trees, fallen logs, leaf litter, ferns, reeds in the water, bones and glowing mushrooms.
+func _decorate(cells: Array, theme: Dictionary = {}) -> void:
 	var bark := FX.mat(Color(0.16, 0.13, 0.1))
 	var bone := FX.mat(Color(0.55, 0.52, 0.45))
 	var grass := FX.mat(Color(0.14, 0.17, 0.08))
 	var shroom := FX.glow_mat(Color(0.25, 0.9, 0.75), 2.5)
+	var leaf_mats := [FX.mat(Color(0.3, 0.18, 0.07)), FX.mat(Color(0.22, 0.15, 0.06)), FX.mat(Color(0.35, 0.25, 0.08))]
+	var fern := FX.mat(Color(0.08, 0.2, 0.06))
+	var reed := FX.mat(Color(0.2, 0.25, 0.1))
 	for c in cells:
 		var center: Vector3 = FloorGenerator.cell_center(c)
 		var rnd := func() -> Vector3: return center + Vector3(rng.randf_range(-2.3, 2.3), 0, rng.randf_range(-2.3, 2.3))
-		if rng.randf() < 0.45:
+		var wet := _water.has(c)
+		if not wet and rng.randf() < theme.get("leaves", 0.0):  # leaf litter (folhiço)
+			for k in rng.randi_range(4, 9):
+				var lf := FX.mesh_instance(FX.box(Vector3(rng.randf_range(0.12, 0.25), 0.015, rng.randf_range(0.08, 0.16))), leaf_mats[k % 3], rnd.call() + Vector3(0, 0.01, 0))
+				lf.rotation.y = rng.randf_range(0, TAU)
+				_level.add_child(lf)
+		if not wet and rng.randf() < theme.get("logs", 0.0):  # fallen trunk
+			var log := CylinderMesh.new()
+			log.top_radius = rng.randf_range(0.18, 0.3)
+			log.bottom_radius = log.top_radius * 1.15
+			log.height = rng.randf_range(1.4, 2.6)
+			var lm := FX.mesh_instance(log, bark, rnd.call() + Vector3(0, log.top_radius, 0))
+			lm.rotation = Vector3(PI / 2, rng.randf_range(0, TAU), 0)
+			_level.add_child(lm)
+		if not wet and rng.randf() < theme.get("ferns", 0.0):
+			var base: Vector3 = rnd.call()
+			for k in rng.randi_range(4, 7):
+				var fr := FX.mesh_instance(FX.box(Vector3(0.12, 0.02, 0.7)), fern, base + Vector3(0, 0.25, 0))
+				fr.rotation = Vector3(-0.6, k * TAU / 6.0, 0)
+				fr.translate_object_local(Vector3(0, 0, 0.3))
+				_level.add_child(fr)
+		if wet and rng.randf() < theme.get("reeds", 0.0):
+			var base: Vector3 = rnd.call()
+			for k in rng.randi_range(5, 10):
+				var r := FX.mesh_instance(FX.box(Vector3(0.03, rng.randf_range(0.6, 1.2), 0.03)), reed, base + Vector3(rng.randf_range(-0.5, 0.5), 0.4, rng.randf_range(-0.5, 0.5)))
+				r.rotation.z = rng.randf_range(-0.2, 0.2)
+				_level.add_child(r)
+		if rng.randf() < theme.get("trees", 0.45):
 			_dead_tree(rnd.call(), bark)
 		if rng.randf() < 0.35:
 			_bones(rnd.call(), bone)
@@ -554,6 +666,7 @@ func _spawn_enemy(type: String, pos: Vector3, champion := "", lvl := -1) -> Node
 		lvl = FLOORS[maxi(floor_num, 1)]["levels"][0]
 	var e := Enemy.new()
 	e.setup(GameData.monster(type, lvl), champion)
+	e.position = Vector3(pos.x, 0, pos.z)  # before _ready: it becomes the monster's home
 	_level.add_child(e)
 	e.global_position = Vector3(pos.x, 0, pos.z)
 	e.died.connect(_on_enemy_died)
@@ -627,9 +740,24 @@ func _process(delta: float) -> void:
 		_update_camp(delta)
 	else:
 		_update_lightning(delta)
+		player.terrain_mult = 0.65 if in_water(player.global_position) else 1.0
+		hud.set_effects(player.effects_text())
+		_update_boss_bar()
 		_check_door()
 		_check_altar()
 		_update_fires(delta)
+
+
+## Floor bosses and the elite get the big HUD bar once they notice you.
+func _update_boss_bar() -> void:
+	for b in [_guardian, _elite]:
+		if b != null and is_instance_valid(b) and not b.dead and b._aggro and _boss_bar_for != b:
+			_boss_bar_for = b
+			hud.show_boss("%s  (level %d)" % [b.display_name, b.level])
+			hud.set_boss_hp(b.hp, b.max_hp)
+			if not b.health_changed.is_connected(hud.set_boss_hp):
+				b.health_changed.connect(hud.set_boss_hp)
+			return
 
 
 func _update_camp(delta: float) -> void:
@@ -790,8 +918,14 @@ func _on_enemy_died(e) -> void:
 	var is_boss: bool = e.behavior == "boss"
 	var mf := float(player.stat("mf"))
 	_spawn_loot(GameData.roll_loot(e.level, rng, e.def.get("loot", "normal"), mf), e.global_position)
+	if e == _boss_bar_for:
+		_boss_bar_for = null
+		hud.hide_boss()
 	if e == _elite:
 		_elite = null
+		hud.toast("%s is down!" % e.display_name, Color(1, 0.85, 0.3), 3.0)
+	if e == _guardian:
+		_guardian = null
 		_spawn_pickup("key", {}, e.global_position)
 		hud.toast("%s falls... it was guarding the KEY!" % e.display_name, Color(1, 0.85, 0.3), 3.0)
 	if e.champion != "":
@@ -940,7 +1074,7 @@ func _spawn_remains_if_here() -> void:
 func _key_hint() -> String:
 	var k := "KEY found — go to the DOOR."
 	if not has_key:
-		k = "Kill the guardian for the KEY, then the DOOR." if _elite != null else "Find the KEY, then the DOOR."
+		k = "Kill the guardian for the KEY, then the DOOR." if _guardian != null else "Find the KEY, then the DOOR."
 	return k + ("   Secret: chest revealed!" if _secret_found else "   Secret: ???")
 
 

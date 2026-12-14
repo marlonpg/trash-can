@@ -37,7 +37,7 @@ var vault_jewels := {"lapis": 0, "carnelian": 0, "obsidian": 0}
 ## Hardcore death: everything carried stays where the hero died, until he recovers it.
 ## {} or {"floor", "dist", "equipment", "bag", "gold", "jewels", "potions"}.
 var corpse: Dictionary = {}
-## Highest checkpoint unlocked at the Tower Gate (1 = entrance, 3 = Curupira).
+## Highest floor reached; the Tower Gate lets you start on any floor up to it (5 = Curupira).
 var best_floor := 1
 var curupira_defeated := false
 

@@ -10,7 +10,10 @@
   `tower-game-project/DESIGN_IDEAS.md` and `tower-game-project/BALANCE.md` (all formulas: XP curve,
   attributes, monster levels, loot, hardcore death, vault; keep it in sync with `game_data.gd`).
 - Hardcore: dying leaves everything carried on that floor (recoverable once); the vault in the camp
-  is the only safe storage. Floor 1 = bullet ant maze + Tityus obscurus elite (drops the key).
+  is the only safe storage.
+- Floors follow the Amazon fauna design: 1 bullet ants + Tityus; 2 armadeira/coral + jararaca;
+  3 flooded (piranha, poraquê) + sucuri; 4 bees + jacaré-açu elite + onça; 5 Curupira.
+  Each floor's boss carries the key. Venom only where the real animal has it.
 - Before committing, run the headless smoke test (must be all green):
   `godot --headless --path tower-game-project -s res://tests/smoke_test.gd`
 

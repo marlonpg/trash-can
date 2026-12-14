@@ -1,5 +1,5 @@
 extends SceneTree
-## Saves screenshots of the camp, the blacksmith panel, floor 1 and the boss (needs a window):
+## Saves screenshots of the camp, panels, floors 1-4 and the Curupira (needs a window):
 ##   godot --path . -s res://tests/screenshot.gd -- <output_dir>
 
 const TEST_SAVE := "user://screenshot_save.json"
@@ -89,12 +89,12 @@ func _process(_delta: float) -> bool:
 		302:
 			_shot("floor1.png")
 			main.player.move_input = Vector2.ZERO
-			var el = main._elite
+			var el = main._guardian
 			main.player.global_position = el.global_position - Vector3(2.5, 0, 2.5)
 			el._aggro = true
 			main._snap_camera()
 		350:
-			var el = main._elite
+			var el = main._guardian
 			el._attack_timer = 0.0
 			el._sting_cd = 0.0
 		372:
@@ -105,14 +105,41 @@ func _process(_delta: float) -> bool:
 		382:
 			_shot("character.png")
 			main.camp_ui.close_panel()
-			main.start_floor(3)
+			_visit(2, "armadeira")
+		440:
+			_shot("floor2.png")
+			_visit(3, "poraque")
+		500:
+			_shot("floor3.png")
+			_visit(4, "abelha")
+		560:
+			_shot("floor4.png")
+			var o = main._guardian
+			main.player.global_position = o.global_position - Vector3(3, 0, 3)
+			o._aggro = true
+			main._snap_camera()
+		620:
+			_shot("onca.png")
+			main.start_floor(5)
 			main.player.global_position = main._boss.global_position + Vector3(0, 0, 5)
 			main._snap_camera()
 			main.player.max_hp = 99999.0
 			main.player.hp = 99999.0
 			main._on_hp_changed(12.0, 100.0)
-		540:
+		780:
 			_shot("boss.png")
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_SAVE))
 			quit()
 	return false
+
+
+## Starts floor n next to a monster of the given type.
+func _visit(n: int, type: String) -> void:
+	main.start_floor(n)
+	main.player.max_hp = 99999.0
+	main.player.hp = 99999.0
+	for x in get_nodes_in_group("enemies"):
+		if x.def["type"] == type and not x.is_queued_for_deletion():
+			main.player.global_position = x.home + Vector3(3.5, 0, 3.5) if type != "poraque" else x.home + Vector3(2.5, 0, 2.5)
+			break
+	main._snap_camera()

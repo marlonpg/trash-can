@@ -50,19 +50,36 @@ Maximum level: 100.
 
 Each monster type multiplies these. Monsters have no defense of their own yet; their HP scaling covers that role.
 
-| Monster | Level | HP | Damage | XP | Notes |
+Stats at the levels each monster appears (HP / damage / XP per kill):
+
+| Monster | Level | HP | Damage | XP | Mechanic |
 |---|---|---|---|---|---|
-| Tocandira (bullet ant) | 1 / 2 / 3 | 13 / 19 / 25 | 3.7 / 5 / 6.4 | 5 / 11 / 17 | swarm: packs of 3–5, low drops |
-| **Tityus obscurus** (elite) | 5 | 518 | 19.5 (sting ×1.7) | 400 | guards and drops the key of floor 1 |
-| Onça Sombria (jaguar) | 5 / 7 | 115 / 168 | 15 / 19.4 | 50 / 75 | pounces |
-| Jiboia Ancestral (boa) | 6 | 252 | 23 | 87 | slow, hits hard |
-| Bugio Uivante (monkey) | 6 | 84 | 13 | 56 | ranged |
-| **Curupira** (boss) | 9 | 691 | 19 | 2 040 | floor 3 |
+| Formiga-bala (bullet ant) | 1 / 2 / 3 | 13 / 19 / 25 | 3.7 / 5 / 6.4 | 5 / 11 / 17 | swarm of 3–5; painful sting = short poison; alarm (hit one, the nest comes) |
+| **Escorpião-preto (Tityus obscurus)** — boss F1 | 5 | 518 | 19.5 (sting ×1.7) | 600 | pincers + telegraphed sting with strong poison; counter-stings when hit up close |
+| Aranha-armadeira | 5 / 7 | 80 / 117 | 13.5 / 17.5 | 45 / 67 | very fast, leaps at you (marked path), venomous bite |
+| Coral-verdadeira | 5 / 7 | 92 / 134 | 16.5 / 21.3 | 55 / 82 | hidden in the leaves until you step close; neurotoxic bite slows + poisons; bites back when hit |
+| **Jararaca-da-Amazônia** — boss F2 | 9 | 1036 | 30.9 | 1224 | camouflage + ambush: lightning strike along a line (bleeding), then retreats and hides again |
+| Piranha-vermelha | 9 / 11 | 92 / 121 | 11.9 / 14.1 | 61 / 79 | schools of 3–5 that never leave their pool; rapid successive bites |
+| Poraquê | 9 / 11 | 299 / 393 | 26.2 / 31 | 133 / 172 | alone in a pool; electric discharge around it (stun) + two weaker pulses |
+| **Sucuri-verde** — boss F3 | 13 | 1919 | 39.1 | 1976 | lunges along a line and constricts: you can't move and take squeeze damage; deal 6% of her HP to break free |
+| Abelha-africanizada | 13 / 15 | 84 / 104 | 11.4 / 12.9 | 66 / 80 | flying swarms of 5–8 (cross walls); stings stack poison; alarm pheromones |
+| **Jacaré-açu** — elite F4 | 15 | 1662 | 51.8 | 1200 | waits in the water mid-maze; heavy bite in front, tail sweep if you get behind it, short charges |
+| **Onça-pintada** — boss F4 | 17 | 2879 | 58 | 2856 | circles you, leaps, claw swipes + crushing bite; enraged (faster) below 50% |
+| **Curupira** — floor 5 | 19 | 4117 | 36.6 | 3344 | calls armadeiras, corais and bees (level 18) at 70% and 40% |
+
+Biology rule (from the fauna design doc): venom only where the real animal has it. The sucuri,
+piranha, jacaré and onça never poison; the poraquê stuns with electricity, not a bite.
+
+**Status effects on the hero** (shown under the XP bar):
+
+- Poison / bleeding: damage over time (monster damage × the effect's dps), ignores defense. Bee poison stacks up to ×5.
+- Slow (numbness): movement × 0.55. Water: movement × 0.65.
+- Stun: no moving, attacking or skills. Constricted: no moving until she lets go or you break free.
 
 **Rank multipliers:**
 
-- XP: normal ×1, champion ×3, elite ×8, boss ×20.
-- Champions also get ×2.5 HP and a modifier.
+- XP: normal ×1, champion ×3, elite ×6, boss ×12.
+- Champions also get ×2.5 HP and a modifier. Elites and bosses don't get knocked back.
 
 **XP penalty:** when a monster is more than 5 levels below you, its XP drops by 19% for each extra level, down to a minimum of 5% (the Diablo 2 rule). Farming floor 1 forever stops paying off.
 
@@ -70,15 +87,22 @@ Each monster type multiplies these. Monsters have no defense of their own yet; t
 |---|---|---|---|---|---|
 | XP kept | 81% | 62% | 43% | 24% | 5% |
 
-**Floors:**
+**Floors** (the fauna of the Brazilian Amazon, from the forest floor up). Every floor's boss guards
+the KEY in the farthest cell of the maze; monsters get stronger deeper in.
 
 | Floor | Monster levels | Layout |
 |---|---|---|
-| 1 — Formigueiro das Tocandiras | ants level 1 near the start, up to 3 deep in the maze | 7×7 maze with few loops, ~36 ants, Tityus (level 5) in the farthest cell |
-| 2 — Igapó Sombrio | 5–7 | 6×6, jaguars, boas and monkeys (to be redesigned) |
-| 3 — Trono do Curupira | 9 (his summons are 8) | boss arena |
+| 1 — Chão da Floresta | 1–3 | 7×7 maze with few loops, ~36 bullet ants, Tityus (level 5); leaf litter, roots, logs |
+| 2 — Floresta Fechada | 5–7 | 7×7, ~24 armadeiras and corais (2:1), Jararaca (level 9); dense dark forest |
+| 3 — Floresta Alagada | 9–11 | 7×7, ~45% flooded cells (slow); piranha schools and poraquês live in the water; Sucuri (level 13) |
+| 4 — Domínio dos Gigantes | 13–15 | 8×8 open maze, ~25% water; bee swarms; Jacaré-açu elite (15) mid-maze; Onça (level 17) |
+| 5 — Trono do Curupira | 19 (summons 18) | boss arena (to be redesigned) |
 
-A full clear of floor 1 is about 750 XP (around 315 from the ants and 400 from the Tityus). That takes a new hero to level 3, almost 4. Floor 2 then starts making sense around level 4–5.
+The Tower Gate lets you start on any floor you have reached.
+
+Expected progress for a full clear of each floor: floor 1 ≈ 950 XP (level ~4); floor 2 ≈ 2 650 XP
+(level ~6); floor 3 ≈ 4 500 XP (level ~8); floor 4 ≈ 7 100 XP (level ~10). Floors 3 and 4 are meant
+to be harder than your level: clear the earlier floors again, or find better gear, before pushing.
 
 ## Loot
 
@@ -96,7 +120,7 @@ Champions add two "normal" rolls with +50% magic find, plus a 40% chance of a je
 **Gold per pile:** 0.6–1.4 × (3 + 2 × monster level).
 
 - Level 1 gives 3–7 gold; level 5 gives 8–18; level 9 gives 13–29.
-- A floor 1 clear gives about 60–100 gold, plus the elite's and the chest's drops.
+- A floor 1 clear gives about 60–100 gold, plus the boss's and the chest's drops.
 - For comparison, a potion costs 25 gold.
 
 **Jewels:** Lapis drops from any monster. Carnelian and Obsidian only drop from level 5+ monsters, elites and bosses.
