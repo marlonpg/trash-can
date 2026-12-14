@@ -33,8 +33,8 @@ const FLOOR_SPAWNS := {
 	2: ["jaguar", "monkey", "boa", "boa", "jaguar", "monkey"],
 	3: ["jaguar", "monkey", "boa"],
 }
-## Diablo 3-style camera: looks "north" (no yaw, see FX.CAM_YAW), about 55 degrees down,
-## close enough to read the hero's gear.
+## Camera: diagonal like Mu Online (45 degree yaw, see FX.CAM_YAW), tilted 55 degrees down
+## and close like Diablo 3, so the hero's gear is easy to read.
 const CAM_PITCH := -55.0
 const CAM_DIST := 12.5
 const CAM_FOV := 50.0

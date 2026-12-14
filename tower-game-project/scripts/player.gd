@@ -43,7 +43,6 @@ var dead := false
 var _attack_timer := 0.0
 var skill_timer := 0.0
 var _visual: Node3D
-var _anim: AnimationPlayer
 ## The hero model + everything he wears (see character_rig.gd).
 var rig
 var _torch: OmniLight3D
@@ -77,10 +76,7 @@ func _ready() -> void:
 	# (otherwise the overhead torch draws a black blob under the hero)
 	rig.render_layers = 2
 	rig.set_equipment(state.equipment)
-	_anim = rig.anim
-	for loop_name in ["Idle", "Run"]:
-		_anim.get_animation(loop_name).loop_mode = Animation.LOOP_LINEAR
-	_anim.play("Idle")
+	rig.setup_animations()
 
 	# Diablo-style light radius: a flickering torch is the only real light in the forest.
 	_torch = OmniLight3D.new()
@@ -163,14 +159,9 @@ func _physics_process(delta: float) -> void:
 		_face(dir)
 
 
-## Idle/Run while no one-shot animation (Attack, Hit) is playing.
+## Legs follow movement; attacks/hits play on top (upper body) in the rig's AnimationTree.
 func _update_anim() -> void:
-	if _anim.current_animation in ["Attack", "Hit"] and _anim.is_playing():
-		return
-	var moving := move_input.length() > 0.1
-	var want := "Run" if moving else "Idle"
-	if _anim.current_animation != want:
-		_anim.play(want, 0.15)
+	rig.set_moving(move_input.length() > 0.1)
 
 
 func _face(dir: Vector3) -> void:
@@ -260,9 +251,8 @@ func _hit(enemy: Node, amount: float) -> void:
 
 func _swing_anim() -> void:
 	# the swing always fits inside the attack cooldown, even with attack speed affixes
-	var length := _anim.get_animation("Attack").length
-	_anim.play("Attack", 0.05, length / maxf(attack_cooldown(), 0.2))
-	_anim.seek(0.0, true)
+	var length: float = rig.anim.get_animation("Attack").length
+	rig.play_attack(length / maxf(attack_cooldown(), 0.2))
 
 
 ## `source` is the monster that hit us (for thorns), if any.
@@ -282,10 +272,10 @@ func take_damage(amount: float, source: Node = null) -> void:
 	health_changed.emit(hp, max_hp)
 	if hp <= 0.0:
 		dead = true
-		_anim.play("Die", 0.1)
+		rig.play_death()
 		died.emit()
-	elif _anim.current_animation != "Attack":
-		_anim.play("Hit", 0.05)
+	else:
+		rig.play_hit()
 
 
 func _set_flash(on: bool) -> void:
@@ -312,5 +302,5 @@ func revive() -> void:
 	dead = false
 	max_hp = full_max_hp()
 	hp = max_hp
-	_anim.play("Idle")
+	rig.play_alive()
 	health_changed.emit(hp, max_hp)

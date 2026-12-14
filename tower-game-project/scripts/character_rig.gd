@@ -9,6 +9,9 @@ extends Node3D
 ##   * Slots/items can hide body parts (separate meshes in the model, e.g. "Hood").
 ##   * Upgraded items glow like in Mu: +7 blue, +9 gold, +12 red (GameData.glow_tier).
 ## Items without a model yet simply show nothing; the game keeps working.
+##
+## Animation (setup_animations): the legs play Idle/Run while one-shot actions (Attack, Hit)
+## play on the UPPER BODY only, so the hero keeps running while he swings. Die is full-body.
 
 const GameData := preload("res://scripts/game_data.gd")
 const ITEMS_DIR := "res://assets/models/items/"
@@ -20,6 +23,12 @@ var render_layers := 1:
 		render_layers = value
 		_set_layers(self)
 var anim: AnimationPlayer
+var tree: AnimationTree
+## Bones driven by upper-body actions (attack/hit). Everything else keeps the locomotion.
+const UPPER_BODY := ["spine", "chest", "head", "upper_arm.L", "upper_arm.R", "forearm.L",
+	"forearm.R", "hand.L", "hand.R"]
+var _move_blend := 0.0
+var _move_target := 0.0
 
 var _model: Node3D
 var _sockets := {}    # socket name -> Node3D
@@ -131,7 +140,97 @@ func _glow_material(tier: int) -> StandardMaterial3D:
 	return m
 
 
+## Builds the AnimationTree:
+##   Idle/Run blend -> Attack (upper body one-shot, with speed) -> Hit (upper body) -> alive/dead.
+func setup_animations(idle := "Idle", run := "Run", attack := "Attack", hit := "Hit", die := "Die") -> void:
+	for loop_name in [idle, run]:
+		anim.get_animation(loop_name).loop_mode = Animation.LOOP_LINEAR
+	var bt := AnimationNodeBlendTree.new()
+	bt.add_node("idle", _anim_node(idle))
+	bt.add_node("run", _anim_node(run))
+	var loco := AnimationNodeBlend2.new()
+	bt.add_node("loco", loco)
+	bt.connect_node("loco", 0, "idle")
+	bt.connect_node("loco", 1, "run")
+	bt.add_node("attack_anim", _anim_node(attack))
+	bt.add_node("attack_speed", AnimationNodeTimeScale.new())
+	bt.connect_node("attack_speed", 0, "attack_anim")
+	bt.add_node("attack", _upper_body_shot(attack, 0.05, 0.12))
+	bt.connect_node("attack", 0, "loco")
+	bt.connect_node("attack", 1, "attack_speed")
+	bt.add_node("hit_anim", _anim_node(hit))
+	bt.add_node("hit", _upper_body_shot(hit, 0.03, 0.1))
+	bt.connect_node("hit", 0, "attack")
+	bt.connect_node("hit", 1, "hit_anim")
+	bt.add_node("die_anim", _anim_node(die))
+	var state := AnimationNodeTransition.new()
+	state.add_input("alive")
+	state.add_input("dead")
+	state.xfade_time = 0.15
+	bt.add_node("state", state)
+	bt.connect_node("state", 0, "hit")
+	bt.connect_node("state", 1, "die_anim")
+	bt.connect_node("output", 0, "state")
+
+	tree = AnimationTree.new()
+	tree.name = "AnimationTree"
+	anim.get_parent().add_child(tree)  # same root as the AnimationPlayer, so track paths match
+	tree.anim_player = tree.get_path_to(anim)
+	tree.tree_root = bt
+	tree.active = true
+
+
+func _anim_node(anim_name: String) -> AnimationNodeAnimation:
+	var n := AnimationNodeAnimation.new()
+	n.animation = anim_name
+	return n
+
+
+func _upper_body_shot(anim_name: String, fade_in: float, fade_out: float) -> AnimationNodeOneShot:
+	var shot := AnimationNodeOneShot.new()
+	shot.fadein_time = fade_in
+	shot.fadeout_time = fade_out
+	shot.filter_enabled = true
+	var a := anim.get_animation(anim_name)
+	for i in a.get_track_count():
+		var path := a.track_get_path(i)
+		if path.get_concatenated_subnames() in UPPER_BODY:
+			shot.set_filter_path(path, true)
+	return shot
+
+
+## 0 = standing, 1 = running (blended smoothly).
+func set_moving(moving: bool) -> void:
+	_move_target = 1.0 if moving else 0.0
+
+
+func play_attack(speed := 1.0) -> void:
+	tree.set("parameters/attack_speed/scale", speed)
+	tree.set("parameters/attack/request", AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
+
+
+func is_attacking() -> bool:
+	return tree.get("parameters/attack/active")
+
+
+func play_hit() -> void:
+	if not is_attacking():
+		tree.set("parameters/hit/request", AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
+
+
+func play_death() -> void:
+	tree.set("parameters/state/transition_request", "dead")
+
+
+func play_alive() -> void:
+	tree.set("parameters/attack/request", AnimationNodeOneShot.ONE_SHOT_REQUEST_ABORT)
+	tree.set("parameters/state/transition_request", "alive")
+
+
 func _process(delta: float) -> void:
+	if tree:
+		_move_blend = move_toward(_move_blend, _move_target, delta * 8.0)
+		tree.set("parameters/loco/blend_amount", _move_blend)
 	# pulse the upgrade glow
 	_t += delta
 	for slot in _equipped:

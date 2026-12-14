@@ -66,10 +66,20 @@ func _process(_delta: float) -> bool:
 			main._snap_camera()
 			p.max_hp = 9999.0
 			p.hp = 9999.0
-		280:
+		266:
+			# show a telegraphed bite and the hero attacking while running
+			var p = main.player
+			for x in get_nodes_in_group("enemies"):
+				if x.global_position.distance_to(p.global_position) < 4.0 and x.has_method("_melee_windup"):
+					x._lock_direction(p)
+					x._melee_windup(p)
+					break
+			p.move_input = Vector2(0.6, 0.0)
+		276:
 			main.player.attack()
-		284:
+		282:
 			_shot("floor1.png")
+			main.player.move_input = Vector2.ZERO
 			main.start_floor(3)
 			main.player.global_position = main._boss.global_position + Vector3(0, 0, 5)
 			main._snap_camera()

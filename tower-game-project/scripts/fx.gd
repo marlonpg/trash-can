@@ -2,9 +2,9 @@ extends RefCounted
 ## Small shared helpers: materials, placeholder meshes, floating damage numbers.
 
 ## Camera yaw for the isometric view (45 degrees, like classic ARPGs).
-## Camera yaw. 0 = Diablo 3 style: the camera looks straight "north" (-Z),
-## so screen-up on the joystick is world -Z.
-const CAM_YAW := 0.0
+## Camera yaw: 45 degrees, so the world reads as a diamond (like Mu Online maps).
+## The joystick is rotated by the same angle, so screen-up is always "up".
+const CAM_YAW := PI / 4.0
 
 const LAYER_WORLD := 1
 const LAYER_PLAYER := 2

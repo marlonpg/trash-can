@@ -115,8 +115,10 @@ _VIEWS = {
     "right": (1.0, 0.0, 0.12),
     "top": (0.0, -0.001, 1.0),
     "iso": (1.0, -1.0, 0.85),
-    # the in-game camera (Diablo 3 style): no yaw, looking down 55 degrees at the hero's front
-    "game": (0.0, -math.cos(math.radians(55)), math.sin(math.radians(55))),
+    # the in-game camera: 45 degree yaw (diamond, like Mu Online), looking down 55 degrees
+    "game": (math.sin(math.pi / 4) * math.cos(math.radians(55)),
+             -math.cos(math.pi / 4) * math.cos(math.radians(55)),
+             math.sin(math.radians(55))),
 }
 
 

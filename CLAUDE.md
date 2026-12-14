@@ -22,6 +22,7 @@
   and equipment slots. Blender faces -Y = Godot +Z (the `_visual` forward).
 - Equipment must show on the character (Mu Online style): every item base in
   `GameData.ITEM_BASES` needs a model; the smoke test fails if one is missing.
-- Camera is Diablo 3 style (no yaw, ~55 degrees down, perspective); keep it that way.
+- Camera: 45 degree yaw (diamond map like Mu Online) with a Diablo 3-like tilt (~55 degrees
+  down, close, perspective). The user rejected the no-yaw "square" view; keep the diagonal.
 - If `bridge.py` changes, re-copy it to
   `%APPDATA%\Blender Foundation\Blender\5.3\scripts\addons\tower_bridge.py`.

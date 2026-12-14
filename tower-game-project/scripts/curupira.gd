@@ -85,9 +85,7 @@ func _think(delta: float, p, dist: float, dir: Vector3) -> void:
 		_whistle(p)
 		return
 	if _dash_cooldown <= 0.0 and dist > 5.0:
-		_dash_dir = dir
-		_dash_timer = 0.5
-		_dash_cooldown = 4.5 if not _enraged else 3.0
+		_boss_dash_windup(p)
 		return
 	if dist > attack_range:
 		velocity = dir * speed
@@ -95,6 +93,25 @@ func _think(delta: float, p, dist: float, dir: Vector3) -> void:
 		velocity = Vector3.ZERO
 		if _attack_timer <= 0.0:
 			_melee_windup(p)
+
+
+## "Rastro Invertido": a long strip marks his charge, then he runs along it.
+func _boss_dash_windup(p) -> void:
+	_winding_up = true
+	_dash_cooldown = 4.5 if not _enraged else 3.0
+	_lock_direction(p)
+	var t := 0.7 if not _enraged else 0.5
+	Telegraph.line(get_parent(), global_position, _attack_dir, speed * 3.5 * 0.5 + attack_range, 1.8, t)
+	_windup_pose(t)
+	get_tree().create_timer(t, false).timeout.connect(_start_boss_dash)
+
+
+func _start_boss_dash() -> void:
+	_winding_up = false
+	if dead:
+		return
+	_dash_dir = _attack_dir
+	_dash_timer = 0.5
 
 
 ## Footprints point the OPPOSITE way he is moving — players who follow them get lost.

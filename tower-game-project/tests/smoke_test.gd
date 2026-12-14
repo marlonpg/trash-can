@@ -8,6 +8,7 @@ extends SceneTree
 
 const GameState := preload("res://scripts/game_state.gd")
 const GameData := preload("res://scripts/game_data.gd")
+const Telegraph := preload("res://scripts/telegraph.gd")
 const TEST_SAVE := "user://test_save.json"
 
 var main: Node
@@ -299,6 +300,49 @@ func test_floor_features() -> void:
 	check(p.hp < 1000.0, "burning ground hurts the player")
 	main._update_fires(10.0)
 	check(main._fires.is_empty(), "burning ground fades away")
+
+	# --- telegraphed attacks: the marker shows the area, and only that area gets hit
+	print("Telegraphs")
+	var fwd := Vector3(0, 0, 1)
+	check(Telegraph.in_cone(Vector3(0, 0, 2), Vector3.ZERO, fwd, 2.5, 110.0), "cone: target in front is hit")
+	check(not Telegraph.in_cone(Vector3(0, 0, -2), Vector3.ZERO, fwd, 2.5, 110.0), "cone: target behind is safe")
+	check(not Telegraph.in_cone(Vector3(0, 0, 4), Vector3.ZERO, fwd, 2.5, 110.0), "cone: target out of reach is safe")
+	check(Telegraph.in_line(Vector3(0.2, 0, 4), Vector3.ZERO, fwd, 6.0, 1.0), "line: target on the path is hit")
+	check(not Telegraph.in_line(Vector3(2, 0, 4), Vector3.ZERO, fwd, 6.0, 1.0), "line: target beside the path is safe")
+	main._spawn_enemy("boa", base_pos + Vector3(2, 0, 0), "")
+	var biter = enemies().back()
+	tp(base_pos + Vector3(0.5, 0, 0))
+	var markers_before: int = main._level.get_child_count()
+	biter._melee_windup(p)
+	check(biter._winding_up and main._level.get_child_count() == markers_before + 1, "melee wind-up draws a cone on the ground")
+	var hp_dodge: float = p.hp
+	tp(base_pos + Vector3(4.5, 0, 0))  # stepped behind the snake
+	biter._finish_windup(p)
+	check(p.hp == hp_dodge, "stepping out of the cone dodges the bite")
+	tp(base_pos + Vector3(0.5, 0, 0))
+	biter._melee_windup(p)
+	biter._finish_windup(p)
+	check(p.hp < hp_dodge, "staying in the cone gets you bitten")
+	biter.take_damage(999999.0, biter.global_position)
+	main._spawn_enemy("jaguar", base_pos + Vector3(5, 0, 0), "")
+	var cat = enemies().back()
+	cat._pounce_windup(p)
+	check(cat._winding_up and cat._dash_timer == 0.0, "jaguar shows its leap path before pouncing")
+	cat._start_pounce()
+	check(cat._dash_timer > 0.0 and cat._dash_dir.is_equal_approx(cat._attack_dir), "the pounce follows the marked path")
+	cat.take_damage(999999.0, cat.global_position)
+	p.hp = 50000.0
+	tp(base_pos)
+	var shot = main.player.rig.tree.tree_root.get_node("attack")
+	var thigh := NodePath()
+	var chest := NodePath()
+	var atk: Animation = main.player.rig.anim.get_animation("Attack")
+	for i in atk.get_track_count():
+		match atk.track_get_path(i).get_concatenated_subnames():
+			"thigh.L": thigh = atk.track_get_path(i)
+			"chest": chest = atk.track_get_path(i)
+	check(shot.filter_enabled and shot.is_path_filtered(chest) and not shot.is_path_filtered(thigh),
+		"attack animation drives the upper body only (legs keep running)")
 
 	# --- altars: every one has a fixed, known effect
 	check(main._altar != null, "every maze floor has an altar")

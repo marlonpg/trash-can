@@ -5,6 +5,15 @@ extends CharacterBody3D
 const FX := preload("res://scripts/fx.gd")
 const Projectile := preload("res://scripts/projectile.gd")
 const GameData := preload("res://scripts/game_data.gd")
+const Telegraph := preload("res://scripts/telegraph.gd")
+
+## Every attack is telegraphed on the ground (see telegraph.gd), and the hit only lands
+## inside the marked area, so players can dodge by stepping out of it.
+## Wind-up times in seconds; a monster definition can override them ("windup": {...}).
+const WINDUP := {"melee": 0.5, "pounce": 0.6, "shot": 0.5}
+const MELEE_ARC := 110.0
+const POUNCE_TIME := 0.35
+const POUNCE_SPEED := 3.2
 
 signal died(enemy: Node)
 
@@ -32,6 +41,8 @@ var _winding_up := false
 var _dash_timer := 0.0
 var _dash_cooldown := 2.0
 var _dash_dir := Vector3.ZERO
+## Direction locked when a wind-up starts: the attack goes there even if you move.
+var _attack_dir := Vector3.FORWARD
 var _stun := 0.0
 var _visual: Node3D
 var _body_mat: StandardMaterial3D
@@ -202,16 +213,17 @@ func _physics_process(delta: float) -> void:
 
 ## Per-frame AI. Overridden by the boss.
 func _think(delta: float, p, dist: float, dir: Vector3) -> void:
-	_face(dir)
 	if _dash_timer > 0.0:
 		_dash_timer -= delta
-		velocity = _dash_dir * speed * 3.2
+		velocity = _dash_dir * speed * POUNCE_SPEED
 		if dist <= attack_range + 0.3 and _attack_timer <= 0.0:
 			_strike(p, dist)
 		return
 	if _winding_up:
+		_face(_attack_dir)
 		velocity = Vector3.ZERO
 		return
+	_face(dir)
 	match behavior:
 		"ranged":
 			if dist > attack_range:
@@ -224,9 +236,7 @@ func _think(delta: float, p, dist: float, dir: Vector3) -> void:
 					_shoot(p)
 		_:
 			if behavior == "pouncer" and _dash_cooldown <= 0.0 and dist > 3.0 and dist < 7.5:
-				_dash_dir = dir
-				_dash_timer = 0.35
-				_dash_cooldown = 3.5
+				_pounce_windup(p)
 				return
 			if dist > attack_range:
 				velocity = dir * speed
@@ -240,22 +250,65 @@ func _face(dir: Vector3) -> void:
 	_visual.rotation.y = lerp_angle(_visual.rotation.y, atan2(dir.x, dir.z), 0.25)
 
 
-## Melee attacks have a short wind-up so the player can react (step back).
+func windup_time(kind: String) -> float:
+	var t: float = def.get("windup", {}).get(kind, WINDUP[kind])
+	return t * (0.75 if champion == "veloz" else 1.0)
+
+
+func _lock_direction(p) -> void:
+	var to: Vector3 = p.global_position - global_position
+	to.y = 0
+	_attack_dir = to.normalized() if to.length() > 0.01 else Vector3.FORWARD
+
+
+## Crouch, then snap back as the attack lands.
+func _windup_pose(t: float) -> void:
+	var tw := create_tween()
+	tw.tween_property(_visual, "scale", Vector3(1.15, 0.85, 1.15), maxf(t - 0.08, 0.05))
+	tw.tween_property(_visual, "scale", Vector3.ONE, 0.08)
+
+
+func melee_reach() -> float:
+	return attack_range + 0.6
+
+
+## Bite/swing: a cone in front of the monster.
 func _melee_windup(p) -> void:
 	_winding_up = true
 	_attack_timer = attack_cooldown
-	var tw := create_tween()
-	tw.tween_property(_visual, "scale", Vector3(1.15, 0.85, 1.15), 0.3)
-	tw.tween_property(_visual, "scale", Vector3.ONE, 0.08)
-	tw.tween_callback(_finish_windup.bind(p))
+	_lock_direction(p)
+	var t := windup_time("melee")
+	Telegraph.cone(get_parent(), global_position, _attack_dir, melee_reach(), MELEE_ARC, t)
+	_windup_pose(t)
+	get_tree().create_timer(t, false).timeout.connect(_finish_windup.bind(p))
 
 
 func _finish_windup(p) -> void:
 	_winding_up = false
 	if dead or not is_instance_valid(p) or p.dead:
 		return
-	if global_position.distance_to(p.global_position) <= attack_range + 0.6:
+	if Telegraph.in_cone(p.global_position, global_position, _attack_dir, melee_reach(), MELEE_ARC):
 		_deal_damage(p, dmg)
+
+
+## Pounce: a strip shows the leap path, then the monster dashes along it.
+func _pounce_windup(p) -> void:
+	_winding_up = true
+	_dash_cooldown = 3.5
+	_lock_direction(p)
+	var t := windup_time("pounce")
+	var length := speed * POUNCE_SPEED * POUNCE_TIME + attack_range
+	Telegraph.line(get_parent(), global_position, _attack_dir, length, radius * 2.0 + 0.6, t)
+	_windup_pose(t)
+	get_tree().create_timer(t, false).timeout.connect(_start_pounce)
+
+
+func _start_pounce() -> void:
+	_winding_up = false
+	if dead:
+		return
+	_dash_dir = _attack_dir
+	_dash_timer = POUNCE_TIME
 
 
 func _strike(p, _dist: float) -> void:
@@ -264,13 +317,26 @@ func _strike(p, _dist: float) -> void:
 	_deal_damage(p, dmg)
 
 
+## Throw: a thin strip shows where the projectile will fly; it flies there even if you move.
 func _shoot(p) -> void:
 	_attack_timer = attack_cooldown
+	_winding_up = true
+	_lock_direction(p)
+	var t := windup_time("shot")
+	var dist: float = global_position.distance_to(p.global_position)
+	Telegraph.line(get_parent(), global_position, _attack_dir, dist + 3.0, 0.45, t)
+	_windup_pose(t)
+	get_tree().create_timer(t, false).timeout.connect(_fire)
+
+
+func _fire() -> void:
+	_winding_up = false
+	if dead:
+		return
 	var proj := Projectile.new()
 	proj.damage = dmg
 	var from := global_position + Vector3(0, 1.2, 0)
-	var target: Vector3 = p.global_position + Vector3(0, 1.0, 0)
-	proj.velocity = (target - from).normalized() * 11.0
+	proj.velocity = (_attack_dir * 10.0 + Vector3(0, -0.2, 0)).normalized() * 11.0
 	get_parent().add_child(proj)
 	proj.global_position = from
 
