@@ -15,6 +15,7 @@ const FX := preload("res://scripts/fx.gd")
 const Projectile := preload("res://scripts/projectile.gd")
 const GameData := preload("res://scripts/game_data.gd")
 const Telegraph := preload("res://scripts/telegraph.gd")
+const Juice := preload("res://scripts/juice.gd")
 
 ## Every attack is telegraphed on the ground (see telegraph.gd), and the hit only lands
 ## inside the marked area, so players can dodge by stepping out of it.
@@ -465,7 +466,9 @@ func _physics_process(delta: float) -> void:
 func _reveal(p) -> void:
 	set_hidden(false)
 	_aggro = true
-	FX.floating_text(get_parent(), global_position + Vector3(0, 1.6, 0), "!", Color(1, 0.4, 0.2), 72)
+	FX.floating_text(get_parent(), global_position + Vector3(0, 1.6, 0), "!", Color(1, 0.4, 0.2), 72, true)
+	Juice.sfx("warn", global_position, 2.0)
+	Juice.burst(get_parent(), global_position + Vector3(0, 0.3, 0), Color(0.35, 0.25, 0.1), 16, 3.5, 0.5)
 	if behavior == "ambusher":
 		_bote(p, 0.45)
 
@@ -634,7 +637,13 @@ func _bote(p, windup: float) -> void:
 
 ## Poraquê: a strong discharge around it (stuns), followed by two weaker pulses.
 func _discharge(p) -> void:
-	_attack(p, {"kind": "circle", "reach": 3.2, "windup": 0.8, "mult": 1.0, "effects": {"stun": {"time": 0.9}}, "anim": "melee"})
+	_attack(p, {"kind": "circle", "reach": 3.2, "windup": 0.8, "mult": 1.0, "effects": {"stun": {"time": 0.9}}, "anim": "melee",
+		"then": func(): Juice.shake(0.3)})
+	get_tree().create_timer(0.8, false).timeout.connect(func():
+		if not dead:
+			Juice.sfx("zap", global_position, 2.0)
+			Juice.ring(get_parent(), global_position, Color(0.6, 0.85, 1.0), 3.4, 0.3)
+			Juice.burst(get_parent(), global_position + Vector3(0, 0.4, 0), Color(0.6, 0.9, 1.0), 24, 6.0, 0.4, true))
 	for k in 2:
 		get_tree().create_timer(1.0 + 0.45 * k, false).timeout.connect(func():
 			if dead or not is_instance_valid(p):
@@ -642,6 +651,8 @@ func _discharge(p) -> void:
 			var flat: Vector3 = p.global_position - global_position
 			flat.y = 0.0
 			FX.floating_text(get_parent(), global_position + Vector3(0, 1.4, 0), "zzt", Color(0.5, 0.8, 1.0), 40)
+			Juice.sfx("zap", global_position, -6.0)
+			Juice.ring(get_parent(), global_position, Color(0.5, 0.8, 1.0), 3.2, 0.25)
 			if flat.length() <= 3.2:
 				_deal_damage(p, dmg * 0.35, {}))
 
@@ -667,7 +678,10 @@ func _think_stalker(delta: float, p, dist: float, dir: Vector3) -> void:
 	if not _enraged and hp < max_hp * 0.5:
 		_enraged = true
 		speed *= 1.25
-		FX.floating_text(get_parent(), global_position + Vector3(0, 2.4, 0), "ROAR!", Color(1, 0.6, 0.2), 72)
+		FX.floating_text(get_parent(), global_position + Vector3(0, 2.4, 0), "ROAR!", Color(1, 0.6, 0.2), 72, true)
+		Juice.sfx("roar", global_position, 4.0, 0.0)
+		Juice.shake(0.5)
+		Juice.ring(get_parent(), global_position, Color(1, 0.55, 0.2), 6.0, 0.5)
 	if dist > 3.5 and dist < 9.0 and _dash_cooldown <= 0.0:
 		if _stalk <= 0.0:
 			_stalk = 2.2 if not _enraged else 1.2
@@ -698,7 +712,8 @@ func _start_grab(p) -> void:
 	_grab_tick = 0.5
 	_grab_taken = 0.0
 	p.apply_effect("grab", _grab_time, 0.0, self)
-	FX.floating_text(get_parent(), p.global_position + Vector3(0, 2.6, 0), "CONSTRICTED! Attack to break free", Color(1, 0.6, 0.3), 44)
+	FX.floating_text(get_parent(), p.global_position + Vector3(0, 2.6, 0), "CONSTRICTED! Attack to break free", Color(1, 0.6, 0.3), 44, true)
+	Juice.shake(0.4)
 
 
 func _squeeze(delta: float, p) -> void:
@@ -733,6 +748,8 @@ func _lock_direction(p) -> void:
 
 ## Crouch, then snap back as the attack lands (models play their attack action instead).
 func _windup_pose(t: float, kind := "melee") -> void:
+	if rank != "normal":  # big monsters growl before a heavy attack
+		Juice.sfx("warn", global_position, -4.0)
 	if _anim:
 		_play_action(ANIMS.get(kind, "Attack"), t + 0.25)
 		return
@@ -858,9 +875,10 @@ func take_damage(amount: float, from_pos: Vector3, crit := false) -> void:
 			_attack(pl, {"kind": "cone", "reach": melee_reach(), "arc": 90.0, "windup": 0.3, "mult": 0.8, "anim": "sting" if behavior == "scorpion" else "melee",
 				"effects": def.get("sting_effects", def.get("on_hit", {}))})
 	var txt := str(int(amount)) + ("!" if crit else "")
-	FX.floating_text(get_parent(), global_position + Vector3(0, 2.0, 0), txt, Color(1, 0.9, 0.3) if crit else Color.WHITE, 64 if crit else 48)
+	FX.floating_text(get_parent(), global_position + Vector3(0, 2.0, 0), txt, Color(1, 0.85, 0.25) if crit else Color.WHITE, 72 if crit else 48, crit)
 	_update_hp_bar()
 	_flash()
+	_impact(amount, crit)
 	# small knockback
 	var kb := global_position - from_pos
 	kb.y = 0
@@ -889,6 +907,23 @@ func _update_hp_bar() -> void:
 	_hp_bar.position.x = -(1.0 - ratio) * 0.6 * maxf(float(def["size"]), 0.8)
 
 
+## Hit feedback: blood (or hemolymph), a squash of the body, and a meaty / crunchy sound.
+func _impact(amount: float, crit: bool) -> void:
+	var blood: Color = def.get("blood", Color(0.45, 0.02, 0.02))
+	var size: float = def["size"]
+	var chest := global_position + Vector3(0, 0.6 * size + (0.9 if flying else 0.0), 0)
+	var heavy := crit or amount >= max_hp * 0.25
+	Juice.burst(get_parent(), chest, blood, 16 if heavy else 8, 5.0 if heavy else 3.5, 0.7)
+	if heavy or randf() < 0.25:
+		Juice.splat(get_parent(), global_position + Vector3(randf_range(-0.5, 0.5), 0, randf_range(-0.5, 0.5)), blood, 0.25 + 0.2 * size, 12.0)
+	Juice.sfx("chitin" if def.get("insect", false) else ("crit" if crit else "hit"), global_position, 2.0 if crit else -2.0)
+	if _visual and hp > 0.0:
+		var base := Vector3.ONE
+		_visual.scale = Vector3(1.18, 0.8, 1.18)
+		var tw := create_tween()
+		tw.tween_property(_visual, "scale", base, 0.14).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+
 func _flash() -> void:
 	if _anim:
 		_set_overlay(_flash_overlay)
@@ -902,6 +937,20 @@ func _flash() -> void:
 	tw.tween_callback(func(): _body_mat.albedo_color = _base_color)
 
 
+## Death: a gush of blood, a stain that stays, a thud; big monsters freeze the frame and shake it.
+func _death_fx() -> void:
+	var blood: Color = def.get("blood", Color(0.45, 0.02, 0.02))
+	var size: float = def["size"]
+	var big := rank != "normal"
+	Juice.burst(get_parent(), global_position + Vector3(0, 0.5 * size + (0.9 if flying else 0.0), 0), blood, 40 if big else 18, 6.0 if big else 4.0, 0.8)
+	Juice.splat(get_parent(), global_position, blood, (0.55 if big else 0.4) * size + 0.2, 40.0 if big else 20.0)
+	Juice.sfx("death", global_position, 4.0 if big else -3.0, 0.2)
+	if big:
+		Juice.hitstop(0.14)
+		Juice.shake(0.6)
+		Juice.ring(get_parent(), global_position, blood.lerp(Color.WHITE, 0.3), 4.0 * size, 0.45)
+
+
 func _die() -> void:
 	if _grabbed != null:
 		release()
@@ -910,6 +959,7 @@ func _die() -> void:
 	collision_layer = 0
 	collision_mask = 0
 	_hp_bar_root.visible = false
+	_death_fx()
 	died.emit(self)
 	if _anim:
 		_set_overlay(null)

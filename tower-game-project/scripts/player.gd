@@ -6,6 +6,7 @@ const FX := preload("res://scripts/fx.gd")
 const HERO_MODEL := preload("res://assets/models/hero.glb")
 const CharacterRig := preload("res://scripts/character_rig.gd")
 const GameData := preload("res://scripts/game_data.gd")
+const Juice := preload("res://scripts/juice.gd")
 
 signal health_changed(hp: float, max_hp: float)
 signal xp_changed(xp: int, xp_to_next: int, level: int)
@@ -306,6 +307,8 @@ func attack() -> void:
 	_swing_anim()
 	var fwd := facing()
 	var hit_any := false
+	Juice.sfx("swing", global_position, -6.0)
+	Juice.slash(get_parent(), global_position + fwd * 0.3, fwd, slash_color(), ATTACK_RANGE)
 	for e in get_tree().get_nodes_in_group("enemies"):
 		if e.dead:
 			continue
@@ -315,6 +318,8 @@ func attack() -> void:
 		if to_e.length() <= reach and (to_e.length() < 0.8 or fwd.dot(to_e.normalized()) > 0.3):
 			_hit(e, damage())
 			hit_any = true
+	if hit_any:
+		Juice.shake(0.12)
 	if hit_any and state.wear_weapon(WEAR_PER_HIT):
 		weapon_broke.emit()
 
@@ -326,12 +331,11 @@ func skill_spin() -> bool:
 	skill_timer = SKILL_COOLDOWN
 	var tw := _visual.create_tween()
 	tw.tween_property(_visual, "rotation:y", _visual.rotation.y + TAU * 2.0, 0.4)
-	var ring := FX.ground_circle(SKILL_RADIUS, Color(0.5, 0.8, 1.0, 0.4))
-	ring.position.y = 0.05
-	add_child(ring)
-	var rt := ring.create_tween()
-	rt.tween_property(ring, "scale", Vector3(1.15, 1, 1.15), 0.3)
-	rt.tween_callback(ring.queue_free)
+	Juice.ring(get_parent(), global_position, Color(0.5, 0.8, 1.0), SKILL_RADIUS, 0.3)
+	Juice.slash(get_parent(), global_position, facing(), Color(0.55, 0.85, 1.0), SKILL_RADIUS, true)
+	Juice.sfx("swing", global_position, 0.0)
+	Juice.burst(get_parent(), global_position + Vector3(0, 0.2, 0), Color(0.45, 0.38, 0.28), 20, 5.0, 0.3)
+	Juice.shake(0.25)
 	for e in get_tree().get_nodes_in_group("enemies"):
 		if e.dead:
 			continue
@@ -344,11 +348,22 @@ func _hit(enemy: Node, amount: float) -> void:
 	var crit := randf() < crit_chance()
 	if crit:
 		amount *= 2.0
+		Juice.hitstop(0.06)
+		Juice.shake(0.2)
 	enemy.take_damage(amount, global_position, crit)
 	var leech := stat("leech")
 	if leech > 0 and hp < max_hp:
 		hp = minf(max_hp, hp + amount * leech / 100.0)
 		health_changed.emit(hp, max_hp)
+
+
+## The swing's trail: the weapon's rarity color, golden once it's upgraded to +7 or more.
+func slash_color() -> Color:
+	var w: Dictionary = state.weapon
+	var c: Color = GameData.RARITY_COLORS.get(w.get("rarity", "normal"), Color.WHITE)
+	if int(w.get("plus", 0)) >= 7:
+		c = Color(1.0, 0.8, 0.35)
+	return c.lerp(Color.WHITE, 0.25) * 0.9
 
 
 func _swing_anim() -> void:
@@ -372,7 +387,10 @@ func take_damage(amount: float, source: Node = null, attacker_level := -1) -> vo
 		attacker_level = state.level
 	amount *= 1.0 - GameData.defense_reduction(state.defense(), attacker_level)
 	hp = max(0.0, hp - amount)
-	FX.floating_text(get_parent(), global_position + Vector3(0, 2.2, 0), str(int(amount)), Color(1, 0.3, 0.3))
+	FX.floating_text(get_parent(), global_position + Vector3(0, 2.2, 0), str(int(amount)), Color(1, 0.3, 0.3), 52, true)
+	Juice.hurt(amount / maxf(max_hp, 1.0))
+	Juice.sfx("hurt", global_position)
+	Juice.burst(get_parent(), global_position + Vector3(0, 1.2, 0), Color(0.5, 0.02, 0.02), 8, 3.0)
 	_set_flash(true)
 	var tw := create_tween()
 	tw.tween_interval(0.12)

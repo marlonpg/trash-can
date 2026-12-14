@@ -60,7 +60,8 @@ static func glow_mat(color: Color, energy := 4.0) -> StandardMaterial3D:
 
 
 ## Floating text that rises and fades (damage numbers, "+12 gold", etc).
-static func floating_text(parent: Node, pos: Vector3, text: String, color: Color, size := 48) -> void:
+## `pop`: punches in big, then settles (crits and hits on the hero).
+static func floating_text(parent: Node, pos: Vector3, text: String, color: Color, size := 48, pop := false) -> void:
 	var l := Label3D.new()
 	l.text = text
 	l.modulate = color
@@ -73,7 +74,13 @@ static func floating_text(parent: Node, pos: Vector3, text: String, color: Color
 	l.global_position = pos + Vector3(randf_range(-0.3, 0.3), 0, randf_range(-0.3, 0.3))
 	var tw := l.create_tween()
 	tw.set_parallel(true)
-	tw.tween_property(l, "global_position:y", pos.y + 1.4, 0.8).set_ease(Tween.EASE_OUT)
+	if pop:
+		l.scale = Vector3.ONE * 1.9
+		tw.tween_property(l, "scale", Vector3.ONE, 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		l.outline_modulate = Color(0.15, 0, 0)
+	var drift := randf_range(-0.6, 0.6)
+	tw.tween_property(l, "global_position:x", l.global_position.x + drift, 0.8)
+	tw.tween_property(l, "global_position:y", pos.y + 1.4, 0.8).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
 	tw.tween_property(l, "modulate:a", 0.0, 0.8).set_delay(0.3)
 	tw.chain().tween_callback(l.queue_free)
 

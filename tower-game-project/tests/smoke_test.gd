@@ -817,6 +817,26 @@ func test_animals() -> void:
 	croc._resolve_attack(p, croc._pending)
 	check(p.hp < hp2, "the tail sweep hits behind it")
 	croc.take_damage(99999.0, croc.global_position)
+	# game feel: sounds, hit-stop, shake, blood
+	print("Feedback")
+	var j = main.juice
+	check(j != null and j._sounds.size() >= 14 and j.camera == main.camera, "feedback system ready (%d procedural sounds)" % j._sounds.size())
+	var children: int = main._level.get_child_count()
+	main._spawn_enemy("armadeira", base_pos + Vector3(2, 0, 0), "")
+	var victim = enemies().back()
+	victim.take_damage(1.0, base_pos)
+	check(main._level.get_child_count() > children + 1, "hits spray blood particles")
+	j._trauma = 0.0
+	p._hit(victim, 99999.0)
+	check(j._trauma > 0.0 or victim.dead, "heavy hits shake the camera")
+	j.hitstop(0.01)
+	check(Engine.time_scale < 1.0, "hit-stop freezes the action")
+	OS.delay_msec(160)  # longer than any hit-stop that may already be running (crits)
+	j._process(0.016)
+	check(Engine.time_scale == 1.0, "and the game resumes right after")
+	var hp_f: float = p.hp
+	p.take_damage(10.0)
+	check(p.hp < hp_f and j._trauma > 0.2, "getting hit shakes the screen")
 	p._attack_timer = atk_t
 	main.state.weapon = old_weapon
 	main.state.notify()

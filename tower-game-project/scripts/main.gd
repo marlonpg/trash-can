@@ -16,6 +16,7 @@ const Pickup := preload("res://scripts/pickup.gd")
 const Hud := preload("res://scripts/hud.gd")
 const Atmosphere := preload("res://scripts/atmosphere.gd")
 const Ambience := preload("res://scripts/ambience.gd")
+const Juice := preload("res://scripts/juice.gd")
 const GameState := preload("res://scripts/game_state.gd")
 const Camp := preload("res://scripts/camp.gd")
 const CampUI := preload("res://scripts/camp_ui.gd")
@@ -75,6 +76,7 @@ var rng := RandomNumberGenerator.new()
 var player: Player
 var hud: Hud
 var camera: Camera3D
+var juice: Node
 
 ## 0 = in the camp.
 var floor_num := 0
@@ -130,6 +132,9 @@ func _ready() -> void:
 	add_child(atmosphere)
 	ambience = Ambience.new()
 	add_child(ambience)
+	juice = Juice.new()
+	add_child(juice)
+	juice.atmosphere = atmosphere
 
 	state = GameState.new()
 	if OS.has_environment("TOWER_SAVE_PATH"):  # tests use their own save file
@@ -161,10 +166,12 @@ func _ready() -> void:
 	player.state = state
 	add_child(player)
 	camp_ui.player = player
+	player.weapon_broke.connect(func(): Juice.sfx("break", player.global_position))
 	player.weapon_broke.connect(func(): hud.toast("Your weapon BROKE! Half damage until Raimundo repairs it.", Color(1, 0.4, 0.3), 3.5))
 	player.health_changed.connect(hud.set_hp)
 	player.health_changed.connect(_on_hp_changed)
 	player.xp_changed.connect(hud.set_xp)
+	player.leveled_up.connect(func(_lv): _level_up_fx())
 	player.leveled_up.connect(func(lv): hud.toast("LEVEL UP!  Level %d   +%d attribute points (I)" % [lv, GameData.POINTS_PER_LEVEL], Color(0.8, 0.6, 1.0)))
 	player.died.connect(_on_player_died)
 	state.changed.connect(player.refresh_stats)
@@ -176,6 +183,7 @@ func _ready() -> void:
 	camera.rotation = Vector3(deg_to_rad(CAM_PITCH), FX.CAM_YAW, 0)
 	add_child(camera)
 	camera.current = true
+	juice.camera = camera
 
 	_refresh_inventory()
 	enter_camp()
@@ -613,14 +621,27 @@ func _bones(pos: Vector3, bone: Material) -> void:
 
 
 ## Dark stain left where a monster dies.
-func _blood(pos: Vector3, size: float) -> void:
-	var c := CylinderMesh.new()
-	c.top_radius = 0.6 * size
-	c.bottom_radius = 0.6 * size
-	c.height = 0.02
-	var m := FX.mesh_instance(c, FX.mat(Color(0.18, 0.01, 0.01, 0.85)), Vector3(pos.x, 0.015, pos.z))
-	m.scale = Vector3(rng.randf_range(0.8, 1.4), 1, rng.randf_range(0.8, 1.4))
-	_level.add_child(m)
+## Level up: a pillar of light, a shockwave and a fanfare.
+func _level_up_fx() -> void:
+	var pos := player.global_position
+	Juice.sfx("levelup", null, 2.0, 0.0)
+	Juice.ring(_level, pos, Color(0.75, 0.55, 1.0), 4.5, 0.6)
+	Juice.burst(_level, pos + Vector3(0, 0.3, 0), Color(0.85, 0.7, 1.0), 40, 7.0, 1.0, true)
+	var beam := CylinderMesh.new()
+	beam.top_radius = 0.9
+	beam.bottom_radius = 0.6
+	beam.height = 8.0
+	var m := FX.glow_mat(Color(0.7, 0.5, 1.0), 2.5)
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.albedo_color.a = 0.35
+	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	var mi := FX.mesh_instance(beam, m, Vector3(0, 4.0, 0))
+	player.add_child(mi)
+	var tw := mi.create_tween().set_parallel(true)
+	tw.tween_property(mi, "scale", Vector3(0.1, 1.2, 0.1), 1.0).set_ease(Tween.EASE_IN)
+	tw.tween_property(m, "albedo_color:a", 0.0, 1.0)
+	tw.chain().tween_callback(mi.queue_free)
+	Juice.shake(0.3)
 
 
 func _build_door(pos: Vector3) -> void:
@@ -893,6 +914,8 @@ func _use_potion() -> void:
 		return
 	state.potions -= 1
 	player.heal(player.max_hp * 0.45)
+	Juice.sfx("potion", player.global_position)
+	Juice.burst(_level, player.global_position + Vector3(0, 1.0, 0), Color(1, 0.3, 0.35), 16, 2.5, 1.0, true)
 	state.notify()
 
 
@@ -914,7 +937,6 @@ func _on_enemy_died(e) -> void:
 	var xp := maxi(1, roundi(e.xp_reward * GameData.xp_level_factor(state.level, e.level)))
 	player.add_xp(xp)
 	FX.floating_text(_level, e.global_position + Vector3(0, 2.6, 0), "+%d xp" % xp, Color(0.75, 0.6, 1.0), 32)
-	_blood(e.global_position, e.def["size"])
 	var is_boss: bool = e.behavior == "boss"
 	var mf := float(player.stat("mf"))
 	_spawn_loot(GameData.roll_loot(e.level, rng, e.def.get("loot", "normal"), mf), e.global_position)
@@ -973,6 +995,7 @@ func _on_pickup_collected(p) -> void:
 			var amount := int(p.data["amount"] * (1.0 + (player.stat("gold") + _floor_gold_bonus) / 100.0))
 			state.gold += amount
 			FX.floating_text(_level, pos, "+%d gold" % amount, Color(1, 0.85, 0.2), 40)
+			Juice.sfx("coin", p.global_position, -4.0)
 		"potion":
 			if state.potions < GameState.MAX_POTIONS:
 				state.potions += 1
@@ -984,10 +1007,14 @@ func _on_pickup_collected(p) -> void:
 			var kind: String = p.data.get("jewel", "lapis")
 			state.add_jewel(kind)
 			var j: Dictionary = GameData.JEWELS[kind]
+			Juice.sfx("pickup", p.global_position)
+			Juice.burst(_level, p.global_position + Vector3(0, 0.5, 0), j["color"], 18, 3.0, 1.0, true)
 			hud.toast("%s!  Take it to Raimundo, the blacksmith." % j["name"], j["color"])
 		"item":
 			_on_item_found(p.data["item"])
 		"key":
+			Juice.sfx("levelup", null, -2.0, 0.0)
+			Juice.burst(_level, p.global_position + Vector3(0, 0.5, 0), Color(1, 0.85, 0.3), 24, 4.0, 1.0, true)
 			has_key = true
 			_set_door_unlocked()
 			hud.set_key_text(_key_hint())

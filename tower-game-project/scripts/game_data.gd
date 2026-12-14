@@ -8,12 +8,13 @@ extends RefCounted
 ##   loot: which LOOT_TABLES entry they roll ("swarm" monsters come in big groups and drop less)
 ##   model: res://assets/models/monsters/<model>.glb (art/scripts/creatures.py); none = placeholder shapes
 ##   height: where the health bar floats (x size)
+##   blood: color of the blood / hemolymph on hits (default dark red); insect: crunchy hit sound
 ## Fauna of the Brazilian Amazon, one map per floor (see BALANCE.md and the design doc).
 ## Venom only where the real animal has it: never on the sucuri, piranha, jacaré or onça.
 const ENEMIES := {
 	# --- Floor 1: Chão da floresta
 	"ant": {
-		"name": "Formiga-bala", "hp_mult": 0.35, "dmg_mult": 0.6, "xp_mult": 0.6,
+		"blood": Color(0.5, 0.58, 0.16), "insect": true, "name": "Formiga-bala", "hp_mult": 0.35, "dmg_mult": 0.6, "xp_mult": 0.6,
 		"speed": 4.3, "attack_range": 1.1, "attack_cooldown": 1.0, "aggro_range": 8.0,
 		"color": Color(0.2, 0.06, 0.03), "size": 0.85, "behavior": "melee", "loot": "swarm",
 		"model": "ant", "height": 0.9, "windup": {"melee": 0.45}, "alarm": true,
@@ -21,7 +22,7 @@ const ENEMIES := {
 		"on_hit": {"poison": {"dps": 0.25, "time": 3.0}},
 	},
 	"tityus": {
-		"name": "Escorpião-preto (Tityus obscurus)", "hp_mult": 4.5, "dmg_mult": 1.3, "rank": "boss", "loot": "boss",
+		"blood": Color(0.5, 0.58, 0.16), "insect": true, "name": "Escorpião-preto (Tityus obscurus)", "hp_mult": 4.5, "dmg_mult": 1.3, "rank": "boss", "loot": "boss",
 		"speed": 3.2, "attack_range": 2.2, "attack_cooldown": 1.2, "aggro_range": 11.0,
 		"color": Color(0.05, 0.05, 0.06), "size": 1.3, "behavior": "scorpion",
 		"model": "scorpion", "height": 1.4, "counter": true,
@@ -30,7 +31,7 @@ const ENEMIES := {
 	},
 	# --- Floor 2: Floresta fechada
 	"armadeira": {
-		"name": "Aranha-armadeira", "hp_mult": 0.7, "dmg_mult": 0.9, "xp_mult": 0.9,
+		"blood": Color(0.5, 0.58, 0.16), "insect": true, "name": "Aranha-armadeira", "hp_mult": 0.7, "dmg_mult": 0.9, "xp_mult": 0.9,
 		"speed": 6.0, "attack_range": 1.3, "attack_cooldown": 1.0, "aggro_range": 10.0,
 		"color": Color(0.22, 0.15, 0.09), "size": 0.85, "behavior": "pouncer", "shape": "spider",
 		"pounce_range": [2.5, 6.5], "height": 0.8,
@@ -75,7 +76,7 @@ const ENEMIES := {
 	},
 	# --- Floor 4: Domínio dos gigantes
 	"abelha": {
-		"name": "Abelha-africanizada", "hp_mult": 0.22, "dmg_mult": 0.35, "xp_mult": 0.4,
+		"blood": Color(0.5, 0.58, 0.16), "insect": true, "name": "Abelha-africanizada", "hp_mult": 0.22, "dmg_mult": 0.35, "xp_mult": 0.4,
 		"speed": 6.5, "attack_range": 1.0, "attack_cooldown": 0.9, "aggro_range": 9.0,
 		"color": Color(0.75, 0.55, 0.1), "size": 0.5, "behavior": "melee", "shape": "bee",
 		"windup": {"melee": 0.3}, "loot": "swarm", "flying": true, "alarm": true, "height": 1.6,
@@ -96,7 +97,7 @@ const ENEMIES := {
 	},
 	# --- Floor 5
 	"curupira": {
-		"name": "Curupira, Guardião da Selva", "hp_mult": 6.0, "dmg_mult": 0.8, "rank": "boss", "loot": "boss",
+		"blood": Color(0.15, 0.45, 0.12), "name": "Curupira, Guardião da Selva", "hp_mult": 6.0, "dmg_mult": 0.8, "rank": "boss", "loot": "boss",
 		"speed": 4.2, "attack_range": 2.2, "attack_cooldown": 1.2, "aggro_range": 40.0,
 		"color": Color(0.2, 0.3, 0.2), "size": 1.4, "behavior": "boss",
 	},
