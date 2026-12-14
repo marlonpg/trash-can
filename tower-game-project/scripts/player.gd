@@ -3,6 +3,7 @@ extends CharacterBody3D
 ## Attacks auto-aim at the nearest monster, which is essential on a touch screen.
 
 const FX := preload("res://scripts/fx.gd")
+const HERO_MODEL := preload("res://assets/models/hero.glb")
 const GameData := preload("res://scripts/game_data.gd")
 
 signal health_changed(hp: float, max_hp: float)
@@ -41,8 +42,9 @@ var dead := false
 var _attack_timer := 0.0
 var skill_timer := 0.0
 var _visual: Node3D
-var _sword_pivot: Node3D
-var _body_mat: StandardMaterial3D
+var _anim: AnimationPlayer
+var _meshes: Array[MeshInstance3D] = []
+var _flash_mat: StandardMaterial3D
 var _torch: OmniLight3D
 var _flicker_t := 0.0
 
@@ -64,20 +66,22 @@ func _ready() -> void:
 	shape.position.y = 0.9
 	add_child(shape)
 
-	# Placeholder model: blue knight with a cape-colored head and a sword.
+	# "O Andarilho": rigged model made in Blender (art/scripts/build_hero.py + rig_hero.py)
 	_visual = Node3D.new()
 	add_child(_visual)
-	_body_mat = FX.mat(Color(0.42, 0.45, 0.52))  # worn steel armor
-	_visual.add_child(FX.mesh_instance(FX.capsule(0.45, 1.6), _body_mat, Vector3(0, 0.8, 0)))
-	_visual.add_child(FX.mesh_instance(FX.sphere(0.3), FX.mat(Color(0.95, 0.8, 0.65)), Vector3(0, 1.8, 0)))
-	# dark red hood/cape
-	_visual.add_child(FX.mesh_instance(FX.box(Vector3(0.75, 1.2, 0.12)), FX.mat(Color(0.35, 0.05, 0.05)), Vector3(0, 1.0, -0.42)))
-	_visual.add_child(FX.mesh_instance(FX.sphere(0.34), FX.mat(Color(0.35, 0.05, 0.05)), Vector3(0, 1.86, -0.06)))
-	_sword_pivot = Node3D.new()
-	_sword_pivot.position = Vector3(0.45, 1.0, 0.1)
-	_visual.add_child(_sword_pivot)
-	_sword_pivot.add_child(FX.mesh_instance(FX.box(Vector3(0.1, 0.1, 1.3)), FX.mat(Color(0.8, 0.82, 0.9)), Vector3(0, 0, 0.65)))
-	_sword_pivot.rotation.y = deg_to_rad(-40)
+	var model: Node3D = HERO_MODEL.instantiate()
+	_visual.add_child(model)
+	_anim = model.find_children("*", "AnimationPlayer", true, false)[0]
+	for loop_name in ["Idle", "Run"]:
+		_anim.get_animation(loop_name).loop_mode = Animation.LOOP_LINEAR
+	_anim.play("Idle")
+	for m in model.find_children("*", "MeshInstance3D", true, false):
+		_meshes.append(m)
+	# red flash when hit, drawn on top of the real materials
+	_flash_mat = StandardMaterial3D.new()
+	_flash_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_flash_mat.albedo_color = Color(1, 0.15, 0.1, 0.45)
+	_flash_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 
 	# Diablo-style light radius: a flickering torch is the only real light in the forest.
 	_torch = OmniLight3D.new()
@@ -148,6 +152,7 @@ func _physics_process(delta: float) -> void:
 	skill_timer = max(0.0, skill_timer - delta)
 	if dead:
 		return
+	_update_anim()
 	var regen := stat("regen")
 	if regen > 0 and hp < max_hp:
 		_regen_acc += regen * delta
@@ -163,6 +168,16 @@ func _physics_process(delta: float) -> void:
 	position.y = 0.0
 	if dir.length() > 0.1:
 		_face(dir)
+
+
+## Idle/Run while no one-shot animation (Attack, Hit) is playing.
+func _update_anim() -> void:
+	if _anim.current_animation in ["Attack", "Hit"] and _anim.is_playing():
+		return
+	var moving := move_input.length() > 0.1
+	var want := "Run" if moving else "Idle"
+	if _anim.current_animation != want:
+		_anim.play(want, 0.15)
 
 
 func _face(dir: Vector3) -> void:
@@ -251,9 +266,10 @@ func _hit(enemy: Node, amount: float) -> void:
 
 
 func _swing_anim() -> void:
-	var tw := _sword_pivot.create_tween()
-	tw.tween_property(_sword_pivot, "rotation:y", deg_to_rad(80), 0.1)
-	tw.tween_property(_sword_pivot, "rotation:y", deg_to_rad(-40), 0.18)
+	# the swing always fits inside the attack cooldown, even with attack speed affixes
+	var length := _anim.get_animation("Attack").length
+	_anim.play("Attack", 0.05, length / maxf(attack_cooldown(), 0.2))
+	_anim.seek(0.0, true)
 
 
 ## `source` is the monster that hit us (for thorns), if any.
@@ -265,16 +281,22 @@ func take_damage(amount: float, source: Node = null) -> void:
 		source.take_damage(float(thorns), global_position)
 	hp = max(0.0, hp - amount)
 	FX.floating_text(get_parent(), global_position + Vector3(0, 2.2, 0), str(int(amount)), Color(1, 0.3, 0.3))
-	_body_mat.emission_enabled = true
-	_body_mat.emission = Color(1, 0.2, 0.2)
+	_set_flash(true)
 	var tw := create_tween()
 	tw.tween_interval(0.12)
-	tw.tween_callback(func(): _body_mat.emission_enabled = false)
+	tw.tween_callback(_set_flash.bind(false))
 	health_changed.emit(hp, max_hp)
 	if hp <= 0.0:
 		dead = true
-		_visual.rotation.x = deg_to_rad(-80)
+		_anim.play("Die", 0.1)
 		died.emit()
+	elif _anim.current_animation != "Attack":
+		_anim.play("Hit", 0.05)
+
+
+func _set_flash(on: bool) -> void:
+	for m in _meshes:
+		m.material_overlay = _flash_mat if on else null
 
 
 func heal(amount: float) -> void:
@@ -297,5 +319,5 @@ func revive() -> void:
 	dead = false
 	max_hp = full_max_hp()
 	hp = max_hp
-	_visual.rotation.x = 0
+	_anim.play("Idle")
 	health_changed.emit(hp, max_hp)
