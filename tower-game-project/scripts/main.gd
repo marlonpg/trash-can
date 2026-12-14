@@ -17,6 +17,7 @@ const Hud := preload("res://scripts/hud.gd")
 const Atmosphere := preload("res://scripts/atmosphere.gd")
 const Ambience := preload("res://scripts/ambience.gd")
 const Juice := preload("res://scripts/juice.gd")
+const LevelArt := preload("res://scripts/level_art.gd")
 const GameState := preload("res://scripts/game_state.gd")
 const Camp := preload("res://scripts/camp.gd")
 const CampUI := preload("res://scripts/camp_ui.gd")
@@ -34,27 +35,32 @@ const FLOORS := {
 	1: {"name": "Chão da Floresta", "cols": 7, "rows": 7, "braid": 0.06, "enemies": 36,
 		"groups": [3, 5], "levels": [1, 3], "boss": "tityus", "boss_level": 5,
 		"theme": {"ground": Color(0.2, 0.14, 0.08), "wall": Color(0.26, 0.2, 0.14), "moss": Color(0.18, 0.2, 0.08),
-			"trees": 0.3, "logs": 0.35, "leaves": 0.9, "ferns": 0.2},
+			"trees": 0.3, "logs": 0.35, "leaves": 0.9, "ferns": 0.2,
+			"fog": Color(0.03, 0.022, 0.012), "mist": Color(0.35, 0.3, 0.22, 0.35), "shafts": 0.14, "motes": "spores", "mote_color": Color(0.9, 0.75, 0.4, 0.5), "wet": 0.35, "kapok": 0.2, "roots": 0.6, "rocks": 0.1},
 		"intro": "Leaf litter, roots and fallen trunks. The ground hums... the bullet ants have made this floor their nest."},
 	2: {"name": "Floresta Fechada", "cols": 7, "rows": 7, "braid": 0.12, "enemies": 24,
 		"groups": [1, 3], "levels": [5, 7], "boss": "jararaca", "boss_level": 9,
 		"theme": {"ground": Color(0.1, 0.13, 0.07), "wall": Color(0.12, 0.18, 0.09), "moss": Color(0.08, 0.2, 0.06),
-			"trees": 0.8, "logs": 0.2, "leaves": 0.5, "ferns": 0.7, "dark": true},
+			"trees": 0.8, "logs": 0.2, "leaves": 0.5, "ferns": 0.7, "dark": true,
+			"fog": Color(0.006, 0.02, 0.01), "mist": Color(0.2, 0.3, 0.2, 0.45), "shafts": 0.07, "motes": "fireflies", "mote_color": Color(0.7, 1.0, 0.35, 0.9), "wet": 0.6, "kapok": 0.55, "roots": 0.4, "rocks": 0.1},
 		"intro": "The canopy closes over you. Something in the leaves is perfectly still... watch where you step."},
 	3: {"name": "Floresta Alagada", "cols": 7, "rows": 7, "braid": 0.2, "enemies": 28,
 		"groups": [3, 5], "levels": [9, 11], "boss": "sucuri", "boss_level": 13, "water": 0.45,
 		"theme": {"ground": Color(0.14, 0.13, 0.09), "wall": Color(0.2, 0.22, 0.18), "moss": Color(0.1, 0.18, 0.1),
-			"trees": 0.4, "logs": 0.2, "leaves": 0.2, "ferns": 0.2, "reeds": 0.8},
+			"trees": 0.4, "logs": 0.2, "leaves": 0.2, "ferns": 0.2, "reeds": 0.8,
+			"fog": Color(0.01, 0.022, 0.026), "mist": Color(0.32, 0.4, 0.42, 0.38), "shafts": 0.1, "motes": "insects", "mote_color": Color(0.7, 0.85, 0.9, 0.35), "wet": 0.9, "kapok": 0.3, "roots": 0.3, "rocks": 0.15},
 		"intro": "Black water between the roots. The water slows you down... and things move under it."},
 	4: {"name": "Domínio dos Gigantes", "cols": 8, "rows": 8, "braid": 0.35, "enemies": 42,
 		"groups": [5, 8], "levels": [13, 15], "boss": "onca", "boss_level": 17,
 		"elite": "jacare", "elite_level": 15, "water": 0.25,
 		"theme": {"ground": Color(0.26, 0.21, 0.13), "wall": Color(0.28, 0.25, 0.2), "moss": Color(0.15, 0.2, 0.08),
-			"trees": 0.35, "logs": 0.25, "leaves": 0.4, "ferns": 0.3, "reeds": 0.5},
+			"trees": 0.35, "logs": 0.25, "leaves": 0.4, "ferns": 0.3, "reeds": 0.5,
+			"fog": Color(0.03, 0.025, 0.012), "mist": Color(0.4, 0.36, 0.25, 0.25), "shafts": 0.3, "motes": "pollen", "mote_color": Color(1.0, 0.85, 0.4, 0.45), "wet": 0.45, "kapok": 0.35, "roots": 0.2, "rocks": 0.35},
 		"intro": "Wide riverbanks and clearings. A deep buzzing fills the air... and something big is watching from the trees."},
 	5: {"name": "Trono do Curupira", "cols": 5, "rows": 5, "enemies": 0, "levels": [18, 19], "intro": "",
 		"theme": {"ground": Color(0.2, 0.17, 0.12), "wall": Color(0.3, 0.28, 0.25), "moss": Color(0.14, 0.2, 0.1),
-			"trees": 0.45, "logs": 0.1, "leaves": 0.3, "ferns": 0.1}},
+			"trees": 0.45, "logs": 0.1, "leaves": 0.3, "ferns": 0.1,
+			"fog": Color(0.04, 0.012, 0.005), "mist": Color(0.4, 0.2, 0.12, 0.35), "shafts": 0.0, "motes": "embers", "mote_color": Color(1.0, 0.45, 0.1, 0.9), "wet": 0.2, "kapok": 0.3, "roots": 0.3, "rocks": 0.1}},
 }
 ## Which monsters appear on each floor (weighted by repetition). Water animals only spawn
 ## in flooded cells. Floor 5 = the animals the Curupira calls.
@@ -77,6 +83,8 @@ var player: Player
 var hud: Hud
 var camera: Camera3D
 var juice: Node
+## Floating particles around the hero (fireflies, spores...), per floor.
+var _motes: CPUParticles3D
 
 ## 0 = in the camp.
 var floor_num := 0
@@ -265,6 +273,10 @@ func enter_camp() -> void:
 	add_child(_level)
 	hud.set_camp_mode(true)
 	hud.set_floor("The Survivors' Cave")
+	_env.fog_light_color = Color(0.01, 0.015, 0.012)
+	if _motes:
+		_motes.queue_free()
+		_motes = null
 	_camp = Camp.build(_level, rng)
 	# the river trader restocks after every climb
 	camp_ui.stock = []
@@ -465,14 +477,34 @@ func _build_boss_floor(info: Dictionary) -> void:
 
 
 func _build_ground(area: Vector2, theme: Dictionary) -> void:
-	var ground := FX.mesh_instance(FX.box(Vector3(area.x + 4, 0.5, area.y + 4)), FX.mat(theme["ground"]))
+	var ground := FX.mesh_instance(FX.box(Vector3(area.x + 4, 0.5, area.y + 4)), LevelArt.ground_material(theme))
 	ground.position = Vector3(area.x * 0.5, -0.25, area.y * 0.5)
 	_level.add_child(ground)
+	_build_atmosphere(area, theme)
+
+
+## Fog colour, drifting mist, moonlight shafts through the canopy and floating motes (by theme).
+func _build_atmosphere(area: Vector2, theme: Dictionary) -> void:
+	_env.fog_light_color = theme.get("fog", Color(0.01, 0.015, 0.012))
+	LevelArt.add_mist(_level, area, theme.get("mist", Color(0, 0, 0, 0)))
+	var spots: Array = []
+	for c in _cells:
+		if rng.randf() < theme.get("shafts", 0.0) and FloorGenerator.cell_center(c).distance_to(player.global_position) > 4.0:
+			spots.append(FloorGenerator.cell_center(c) + Vector3(rng.randf_range(-1.5, 1.5), 0, rng.randf_range(-1.5, 1.5)))
+	LevelArt.add_light_shafts(_level, spots, Color(0.45, 0.6, 0.85, 0.12))
+	if _motes:
+		_motes.queue_free()
+		_motes = null
+	if theme.has("motes"):
+		_motes = LevelArt.motes(theme["mote_color"], theme["motes"])
+		player.add_child(_motes)
+		_motes.position.y = 1.2
 
 
 func _build_walls(boxes: Array, theme: Dictionary) -> void:
-	var wall_mat := FX.mat(theme["wall"])  # old wet stone, roots and vines
-	var moss_mat := FX.mat(theme["moss"])
+	var wall_mat := LevelArt.wall_material(theme)  # old wet stone, streaks, moss on top
+	var moss_mat := FX.mat(Color(theme["moss"]).darkened(0.35))
+	moss_mat.roughness = 1.0
 	for b in boxes:
 		var size: Vector3 = b["size"]
 		var body := StaticBody3D.new()
@@ -485,7 +517,10 @@ func _build_walls(boxes: Array, theme: Dictionary) -> void:
 		shape.shape = bs
 		body.add_child(shape)
 		body.add_child(FX.mesh_instance(FX.box(size), wall_mat))
-		body.add_child(FX.mesh_instance(FX.box(Vector3(size.x + 0.05, 0.15, size.z + 0.05)), moss_mat, Vector3(0, size.y * 0.5, 0)))
+		# ragged moss overhanging the top edge
+		var cap := FX.mesh_instance(FX.box(Vector3(size.x + 0.12, 0.12, size.z + 0.12)), moss_mat, Vector3(0, size.y * 0.5 + 0.02, 0))
+		cap.material_override = moss_mat
+		body.add_child(cap)
 		_level.add_child(body)
 
 
@@ -511,12 +546,7 @@ func _build_totem(pos: Vector3) -> void:
 
 ## Flooded cells: dark still water with reeds. Slows the hero (see _process).
 func _build_water() -> void:
-	var water := FX.mat(Color(0.06, 0.16, 0.15, 0.78))
-	water.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	water.metallic = 0.5
-	water.roughness = 0.05
-	water.emission_enabled = true  # a faint sheen so the pools read in the dark
-	water.emission = Color(0.02, 0.07, 0.07)
+	var water := LevelArt.water_material()  # dark ripples that catch the torchlight
 	var s := FloorGenerator.CELL_SIZE
 	for c in _water:
 		var m := FX.mesh_instance(FX.box(Vector3(s - 0.4, 0.04, s - 0.4)), water, FloorGenerator.cell_center(c) + Vector3(0, 0.04, 0))
@@ -528,85 +558,62 @@ func in_water(pos: Vector3) -> bool:
 	return _water.has(Vector2i(int(pos.x / s), int(pos.z / s)))
 
 
-## Forest decoration (purely visual, no collision), by floor theme:
-## trees, fallen logs, leaf litter, ferns, reeds in the water, bones and glowing mushrooms.
+## Forest decoration (purely visual, no collision), by floor theme, with the Blender props
+## (art/scripts/props.py): kapok trees and dead trees, stumps, fallen logs, surface roots, ferns,
+## mossy rocks, reeds in the water, skeletons of earlier climbers, glowing mushrooms, leaf litter.
+const PROPS_DIR := "res://assets/models/props/"
+static var _prop_cache := {}
+
+
+func _prop(id: String, pos: Vector3, scale_range := Vector2(0.85, 1.2)) -> Node3D:
+	if not _prop_cache.has(id):
+		var path := PROPS_DIR + id + ".glb"
+		_prop_cache[id] = load(path) if ResourceLoader.exists(path) else null
+	if _prop_cache[id] == null:
+		return null
+	var n: Node3D = _prop_cache[id].instantiate()
+	n.position = pos
+	n.rotation.y = rng.randf_range(0, TAU)
+	n.scale = Vector3.ONE * rng.randf_range(scale_range.x, scale_range.y)
+	_level.add_child(n)
+	return n
+
+
 func _decorate(cells: Array, theme: Dictionary = {}) -> void:
-	var bark := FX.mat(Color(0.16, 0.13, 0.1))
 	var bone := FX.mat(Color(0.55, 0.52, 0.45))
-	var grass := FX.mat(Color(0.14, 0.17, 0.08))
-	var shroom := FX.glow_mat(Color(0.25, 0.9, 0.75), 2.5)
 	var leaf_mats := [FX.mat(Color(0.3, 0.18, 0.07)), FX.mat(Color(0.22, 0.15, 0.06)), FX.mat(Color(0.35, 0.25, 0.08))]
-	var fern := FX.mat(Color(0.08, 0.2, 0.06))
-	var reed := FX.mat(Color(0.2, 0.25, 0.1))
 	for c in cells:
 		var center: Vector3 = FloorGenerator.cell_center(c)
 		var rnd := func() -> Vector3: return center + Vector3(rng.randf_range(-2.3, 2.3), 0, rng.randf_range(-2.3, 2.3))
+		# tall things stay near the corners of the cell, so the path in the middle stays readable
+		var edge := func() -> Vector3:
+			return center + Vector3(rng.randf_range(1.6, 2.4) * (1 if rng.randf() < 0.5 else -1), 0, rng.randf_range(1.6, 2.4) * (1 if rng.randf() < 0.5 else -1))
 		var wet := _water.has(c)
 		if not wet and rng.randf() < theme.get("leaves", 0.0):  # leaf litter (folhiço)
-			for k in rng.randi_range(4, 9):
+			for k in rng.randi_range(5, 10):
 				var lf := FX.mesh_instance(FX.box(Vector3(rng.randf_range(0.12, 0.25), 0.015, rng.randf_range(0.08, 0.16))), leaf_mats[k % 3], rnd.call() + Vector3(0, 0.01, 0))
 				lf.rotation.y = rng.randf_range(0, TAU)
 				_level.add_child(lf)
-		if not wet and rng.randf() < theme.get("logs", 0.0):  # fallen trunk
-			var log := CylinderMesh.new()
-			log.top_radius = rng.randf_range(0.18, 0.3)
-			log.bottom_radius = log.top_radius * 1.15
-			log.height = rng.randf_range(1.4, 2.6)
-			var lm := FX.mesh_instance(log, bark, rnd.call() + Vector3(0, log.top_radius, 0))
-			lm.rotation = Vector3(PI / 2, rng.randf_range(0, TAU), 0)
-			_level.add_child(lm)
-		if not wet and rng.randf() < theme.get("ferns", 0.0):
-			var base: Vector3 = rnd.call()
-			for k in rng.randi_range(4, 7):
-				var fr := FX.mesh_instance(FX.box(Vector3(0.12, 0.02, 0.7)), fern, base + Vector3(0, 0.25, 0))
-				fr.rotation = Vector3(-0.6, k * TAU / 6.0, 0)
-				fr.translate_object_local(Vector3(0, 0, 0.3))
-				_level.add_child(fr)
-		if wet and rng.randf() < theme.get("reeds", 0.0):
-			var base: Vector3 = rnd.call()
-			for k in rng.randi_range(5, 10):
-				var r := FX.mesh_instance(FX.box(Vector3(0.03, rng.randf_range(0.6, 1.2), 0.03)), reed, base + Vector3(rng.randf_range(-0.5, 0.5), 0.4, rng.randf_range(-0.5, 0.5)))
-				r.rotation.z = rng.randf_range(-0.2, 0.2)
-				_level.add_child(r)
 		if rng.randf() < theme.get("trees", 0.45):
-			_dead_tree(rnd.call(), bark)
-		if rng.randf() < 0.35:
+			_prop("kapok" if rng.randf() < theme.get("kapok", 0.3) else "dead_tree", edge.call(), Vector2(0.8, 1.15))
+		if not wet and rng.randf() < theme.get("logs", 0.0):
+			_prop("log" if rng.randf() < 0.75 else "stump", rnd.call())
+		if not wet and rng.randf() < theme.get("roots", 0.0):
+			_prop("roots", rnd.call(), Vector2(0.9, 1.5))
+		if not wet and rng.randf() < theme.get("ferns", 0.0):
+			for k in rng.randi_range(1, 3):
+				_prop("fern", rnd.call(), Vector2(0.7, 1.3))
+		if rng.randf() < theme.get("rocks", 0.0):
+			_prop("rock", edge.call(), Vector2(0.7, 1.6))
+		if wet and rng.randf() < theme.get("reeds", 0.0):
+			for k in rng.randi_range(1, 3):
+				_prop("reeds", rnd.call(), Vector2(0.8, 1.3))
+		if not wet and rng.randf() < 0.12:
+			_prop("skeleton", rnd.call(), Vector2(0.9, 1.1))
+		elif rng.randf() < 0.2:
 			_bones(rnd.call(), bone)
-		if rng.randf() < 0.2:
-			var base: Vector3 = rnd.call()
-			for k in rng.randi_range(3, 6):
-				var m := FX.mesh_instance(FX.sphere(rng.randf_range(0.06, 0.13)), shroom, base + Vector3(rng.randf_range(-0.4, 0.4), 0.05, rng.randf_range(-0.4, 0.4)))
-				m.scale = Vector3(1, 0.5, 1)
-				_level.add_child(m)
-		for k in rng.randi_range(1, 3):
-			var cone := CylinderMesh.new()
-			cone.top_radius = 0.0
-			cone.bottom_radius = rng.randf_range(0.12, 0.3)
-			cone.height = rng.randf_range(0.3, 0.6)
-			var pos: Vector3 = rnd.call() + Vector3(0, cone.height * 0.5, 0)
-			_level.add_child(FX.mesh_instance(cone, grass, pos))
-
-
-func _dead_tree(pos: Vector3, bark: Material) -> void:
-	var tree := Node3D.new()
-	tree.position = pos
-	tree.rotation.y = rng.randf_range(0, TAU)
-	_level.add_child(tree)
-	var h := rng.randf_range(1.8, 3.0)
-	var trunk := CylinderMesh.new()
-	trunk.top_radius = 0.05
-	trunk.bottom_radius = 0.22
-	trunk.height = h
-	var t := FX.mesh_instance(trunk, bark, Vector3(0, h * 0.5, 0))
-	t.rotation.z = rng.randf_range(-0.15, 0.15)
-	tree.add_child(t)
-	for k in rng.randi_range(2, 4):
-		var len := rng.randf_range(0.6, 1.3)
-		var br := FX.mesh_instance(FX.box(Vector3(0.06, len, 0.06)), bark)
-		br.position = Vector3(0, h * rng.randf_range(0.45, 0.85), 0)
-		br.rotation = Vector3(0, rng.randf_range(0, TAU), rng.randf_range(0.6, 1.2))
-		br.translate_object_local(Vector3(0, len * 0.5, 0))
-		tree.add_child(br)
+		if not wet and rng.randf() < 0.22:
+			_prop("mushrooms", rnd.call(), Vector2(0.8, 1.5))
 
 
 func _bones(pos: Vector3, bone: Material) -> void:

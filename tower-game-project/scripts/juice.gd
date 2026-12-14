@@ -107,10 +107,11 @@ static func vibrate(ms: int) -> void:
 static func hurt(share: float) -> void:
 	if inst == null:
 		return
-	shake(clampf(0.25 + share * 2.0, 0.25, 0.7))
-	vibrate(int(clampf(40.0 + share * 300.0, 40.0, 120.0)))
+	# small stings barely register; big hits really hurt
+	shake(clampf(0.08 + share * 2.5, 0.08, 0.7))
+	vibrate(int(clampf(25.0 + share * 300.0, 25.0, 120.0)))
 	if inst.atmosphere and inst.atmosphere.has_method("hurt_flash"):
-		inst.atmosphere.hurt_flash(clampf(0.35 + share * 3.0, 0.35, 1.0))
+		inst.atmosphere.hurt_flash(clampf(0.12 + share * 3.5, 0.12, 1.0))
 
 
 ## One-shot burst of little cubes (blood drops, chitin bits, sparks, dust).

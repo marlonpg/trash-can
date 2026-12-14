@@ -108,6 +108,11 @@ func _process(_delta: float) -> bool:
 				elif x.def["type"] == "tityus":
 					tityus = x
 			check(ants >= 30, "floor 1 swarms with bullet ants (%d)" % ants)
+			var missing_props := []
+			for id in ["kapok", "dead_tree", "stump", "log", "rock", "roots", "fern", "mushrooms", "reeds", "skeleton"]:
+				if not ResourceLoader.exists("res://assets/models/props/%s.glb" % id):
+					missing_props.append(id)
+			check(missing_props.is_empty() and main._motes != null, "the floor is dressed with Blender props and floating motes (missing: %s)" % [missing_props])
 			check(tityus != null and tityus.rank == "boss" and tityus.level == 5, "Tityus obscurus is the floor 1 boss (level 5)")
 			check(pickups("key").is_empty() and main._guardian == tityus, "the key is carried by the floor boss")
 			check(enemies()[0]._anim != null and tityus._anim != null, "ants and the scorpion use their rigged models")
@@ -846,7 +851,7 @@ func test_animals() -> void:
 	check(Engine.time_scale == 1.0, "and the game resumes right after")
 	var hp_f: float = p.hp
 	p.take_damage(10.0)
-	check(p.hp < hp_f and j._trauma > 0.2, "getting hit shakes the screen")
+	check(p.hp < hp_f and j._trauma > 0.05, "getting hit shakes the screen")
 	p._attack_timer = atk_t
 	main.state.weapon = old_weapon
 	main.state.notify()

@@ -7,6 +7,8 @@ then call one of:
     make_hero()                        assets/models/hero.glb (+ art/hero.blend)
     make_items(["espada", ...])        assets/models/items/<id>.glb + assets/icons/items/<id>.png
     make_monsters(["ant", ...])        assets/models/monsters/<id>.glb (+ art/<id>.blend)
+    make_props(["kapok", ...])         assets/models/props/<id>.glb (static jungle props)
+    props_lineup()                     every prop side by side, for render_preview
     build_monster("ant")               build one monster in a fresh scene (for render_preview)
     preview(weapon="espada", helmet="helm_horned")   hero wearing items, for render_preview
 """
@@ -24,6 +26,7 @@ import build_items  # noqa: E402
 import creatures  # noqa: E402
 import fauna  # noqa: E402
 import curupira  # noqa: E402
+import props  # noqa: E402
 import icons  # noqa: E402
 
 importlib.reload(common)
@@ -31,6 +34,7 @@ importlib.reload(build_items)
 importlib.reload(creatures)
 importlib.reload(fauna)
 importlib.reload(curupira)
+importlib.reload(props)
 
 # every monster: floor 1 (creatures.py), the Amazon fauna of floors 2-4 (fauna.py), the floor 5 boss (curupira.py)
 MONSTERS = {**creatures.BUILDERS, **fauna.BUILDERS, **curupira.BUILDERS}
@@ -103,8 +107,31 @@ def make_monsters(ids=None):
     return out
 
 
+def build_prop(prop_id, seed=1):
+    import random
+    return props.BUILDERS[prop_id](random.Random(seed))
+
+
+def make_props(ids=None):
+    out = []
+    for prop_id in ids or list(props.BUILDERS):
+        common.new_scene()
+        ob = build_prop(prop_id)
+        out.append(common.export_glb(os.path.join(common.MODELS_DIR, "props", prop_id + ".glb"), [ob]))
+    return out
+
+
+def props_lineup(ids=None, spacing=2.6):
+    common.new_scene()
+    common.preview_lights()
+    for i, prop_id in enumerate(ids or list(props.BUILDERS)):
+        ob = build_prop(prop_id)
+        ob.location.x = (i % 5) * spacing
+        ob.location.y = (i // 5) * spacing
+
+
 def make_all():
-    return {"hero": make_hero(), "items": make_items(), "monsters": make_monsters()}
+    return {"hero": make_hero(), "items": make_items(), "monsters": make_monsters(), "props": make_props()}
 
 
 def preview(weapon=None, helmet=None, offhand=None, action="Idle", frame=0):

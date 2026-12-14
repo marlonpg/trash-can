@@ -13,6 +13,8 @@ art/scripts/icons.py        inventory icons: each item rendered to assets/icons/
 art/scripts/creatures.py    monsters: rigid-skinned bugs (ant, scorpion) with their actions + the Creature rig class
 art/scripts/fauna.py        Amazon fauna of floors 2-4: armadeira, coral, jararaca, sucuri, poraque, piranha,
                             abelha, jacare, onca (serpent / spider / fish / bee / quadruped builders)
+art/scripts/props.py        static jungle props (kapok, dead_tree, stump, log, rock, roots, fern, mushrooms,
+                            reeds, skeleton) -> make_props() -> assets/models/props/; kept low for the camera
 art/scripts/curupira.py     the floor 5 boss after the concept art: hunched, burning hair, rags, bone staff,
                             FEET TURNED BACKWARDS (toes behind him); actions Idle Walk Attack Dash Whistle Summon Die
 art/scripts/make_models.py  make_all() / make_hero() / make_items([...]) / make_monsters([...])
