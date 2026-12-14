@@ -15,6 +15,12 @@ const FX := preload("res://scripts/fx.gd")
 const PPM := 4.0          # mask pixels per metre
 const BLOB_STEP := 6      # collider blobs per wall segment
 const MAX_OFFSET := 0.6   # how far a blob may wander off the wall line (m)
+## Wilds floors: the blocking ring sits EDGE_IN..EDGE_OUT metres outside the walkable area.
+## A collider of COLLIDER_R centred there pokes at most COLLIDER_R - EDGE_IN into the path.
+const EDGE_IN := 0.55
+const EDGE_OUT := 1.15
+const COLLIDER_R := 0.75
+const COLLIDER_GAP := 0.6
 
 var level: Node3D
 var rng: RandomNumberGenerator
@@ -30,10 +36,13 @@ var water_tex: ImageTexture
 var occluders: Array = []
 ## Collider blobs: [Vector3 pos, float radius] (tests and spawners can query them)
 var blobs: Array = []
+## Where visible props stand (tests: no invisible blockers)
+var props_at: Array = []
 
 var _walls := {}  # Vector2i half-cell key -> true (see _key)
 ## Wilds floors: walkable mask (wilds_generator.gd) and the distance (m) from it per pixel.
 var walk_img: Image
+var walk_tex: ImageTexture
 var _walk_ppm := 2.0
 var _field: PackedFloat32Array
 var _noise := FastNoiseLite.new()
@@ -95,38 +104,47 @@ func build_wilds(layout: Dictionary, theme: Dictionary, water: Dictionary) -> vo
 	_body.collision_mask = 0
 	level.add_child(_body)
 	_distance_field()
-	var step := 1.1
-	var y := step * 0.5
-	var row := 0
-	while y < area.y:
-		var x := step * (0.5 + 0.5 * (row % 2))  # staggered rows: no gaps for the hero
-		while x < area.x:
-			var p := Vector3(x, 0, y)
-			var d := _dist_at(p)
-			if d > 0.25 and d <= 1.7:
-				var jp := p + _rand_flat(rng.randf_range(0.0, 0.2))
-				var r := rng.randf_range(0.7, 0.85)
-				_collider(jp, r)
-				if rng.randf() < (0.7 if d < 1.0 else 0.35):
-					var id := _pick(theme, rng.randf() < 0.12)
-					_place(id, jp, r * rng.randf_range(0.95, 1.3), id != "bush" and id != "boulders")
-				if d < 1.0 and rng.randf() < 0.25:
-					_place("fern", jp + _rand_flat(0.5), rng.randf_range(0.8, 1.2), false)
-			x += step
-		y += step * 0.866
-		row += 1
-	# deeper forest: no collision needed (it can't be reached), just depth in the dark
-	var deep := 2.4
-	y = deep * 0.5
-	while y < area.y:
-		var x := deep * 0.5
-		while x < area.x:
-			var p := Vector3(x, 0, y) + _rand_flat(rng.randf_range(0.0, 0.9))
-			var d := _dist_at(p)
-			if d > 2.4 and d < 7.5 and rng.randf() < 0.75:
-				_place(_pick(theme, rng.randf() < 0.45), p, rng.randf_range(0.9, 1.25), true)
-			x += deep
-		y += deep
+	var smooth := walk_img.duplicate()
+	smooth.resize(walk_img.get_width() * 2, walk_img.get_height() * 2, Image.INTERPOLATE_CUBIC)
+	walk_tex = ImageTexture.create_from_image(smooth)
+	# The edge: collision and plants come from the SAME thin ring just outside the walkable
+	# area, so what blocks you is always something you can see (and nothing else blocks you).
+	var ring: Array = []
+	var mid: Array = []
+	var deep_ring: Array = []
+	var w := walk_img.get_width()
+	for i in _field.size():
+		var d := _field[i]
+		if d <= 0.0 or d > 7.5:
+			continue
+		var p := Vector3(((i % w) + 0.5) / _walk_ppm, 0, ((i / w) + 0.5) / _walk_ppm)
+		if d >= EDGE_IN and d <= EDGE_OUT:
+			ring.append(p)
+		elif d <= 2.6:
+			mid.append(p)
+		elif d >= 3.0:
+			deep_ring.append(p)
+	_shuffle(ring)
+	_shuffle(mid)
+	_shuffle(deep_ring)
+	# colliders: every ring point is within COLLIDER_GAP of a centre -> no hole the hero fits through
+	for p in _thin(ring, COLLIDER_GAP):
+		_collider(p, COLLIDER_R)
+	# plants on the ring, dense enough that their leaves touch: the visible edge = the real edge
+	for p in _thin(ring, 1.0):
+		var x := rng.randf()
+		if x < theme.get("rocks", 0.1) * 0.8:
+			_place("boulders", p, rng.randf_range(0.75, 0.95), false)
+		elif x < 0.55:
+			_place("bush", p, rng.randf_range(0.8, 1.0), false)
+		else:
+			_place("thicket", p, rng.randf_range(0.65, 0.8), true)
+	# behind it: a thick wall of undergrowth and trunks (visual only, it can't be reached)
+	for p in _thin(mid, 1.5):
+		_place(_pick(theme, rng.randf() < 0.3), p, rng.randf_range(0.85, 1.15), true)
+	for p in _thin(deep_ring, 2.6):
+		if rng.randf() < 0.8:
+			_place(_pick(theme, rng.randf() < 0.45), p, rng.randf_range(0.9, 1.25), true)
 	# large glades get a landmark: a giant tree or a boulder pile, off-centre
 	var centers: Dictionary = layout["centers"]
 	var radius: Dictionary = layout["radius"]
@@ -137,6 +155,40 @@ func build_wilds(layout: Dictionary, theme: Dictionary, water: Dictionary) -> vo
 			_island(p, theme)
 	_paint_wild_trails(layout)
 	_paint_wild_water(layout, water)
+
+
+func _shuffle(a: Array) -> void:
+	for i in range(a.size() - 1, 0, -1):
+		var j := rng.randi_range(0, i)
+		var t = a[i]
+		a[i] = a[j]
+		a[j] = t
+
+
+## Greedy thinning: keep points at least `gap` apart (spatial hash). Every input point ends up
+## within `gap` of a kept one.
+func _thin(points: Array, gap: float) -> Array:
+	var kept: Array = []
+	var grid := {}
+	for p in points:
+		var k := Vector2i(floori(p.x / gap), floori(p.z / gap))
+		var ok := true
+		for dx in range(-1, 2):
+			for dz in range(-1, 2):
+				for q in grid.get(k + Vector2i(dx, dz), []):
+					if Vector2(q.x - p.x, q.z - p.z).length() < gap:
+						ok = false
+						break
+				if not ok:
+					break
+			if not ok:
+				break
+		if ok:
+			kept.append(p)
+			if not grid.has(k):
+				grid[k] = []
+			grid[k].append(p)
+	return kept
 
 
 ## Two-pass chamfer distance (m) from the walkable area, per mask pixel (0 = walkable).
@@ -376,7 +428,7 @@ func _dress(p: Vector3, r: float, corner: bool, theme: Dictionary) -> void:
 
 func _island(p: Vector3, theme: Dictionary) -> void:
 	var big := rng.randf() < 0.65
-	var r := 1.0 if big else 0.85
+	var r := 1.35 if big else 0.95  # as wide as the buttress roots / the boulder pile
 	_collider(p, r)
 	if big:
 		_place("kapok", p, 1.0, true)
@@ -394,6 +446,8 @@ func _rand_flat(dist: float) -> Vector3:
 
 func _place(id: String, p: Vector3, scale: float, tall: bool) -> void:
 	var n: Node3D = prop.call(id, p, Vector2(scale * 0.9, scale * 1.15))
+	if n and id != "fern" and id != "roots":
+		props_at.append(p)
 	if n and tall:
 		occluders.append({"node": n, "meshes": n.find_children("*", "GeometryInstance3D", true, false), "alpha": 0.0})
 

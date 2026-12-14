@@ -30,6 +30,8 @@ uniform sampler2D trail_mask : filter_linear, repeat_disable;
 uniform sampler2D water_mask : filter_linear, repeat_disable;
 uniform vec2 mask_size = vec2(1.0);
 uniform float use_masks = 0.0;
+uniform sampler2D walk_mask : filter_linear, repeat_disable;
+uniform float use_walk = 0.0;
 uniform vec3 trail_color : source_color = vec3(0.16, 0.11, 0.07);
 varying vec3 wpos;
 void vertex() {
@@ -51,6 +53,11 @@ void fragment() {
 	float wild = use_masks * (1.0 - tr);
 	c = mix(c, mix(dark_color, moss_color * 0.5, 0.5) * 0.8, wild * 0.55);
 	c = mix(c, c * 0.35, use_masks * (1.0 - inside));
+	// open-forest floors: everything you can't walk on is dense dark undergrowth
+	float walk = mix(1.0, smoothstep(0.4, 0.6, texture(walk_mask, muv).r + wobble * 0.15) * inside, use_walk);
+	vec3 under = mix(dark_color * 0.45, moss_color * 0.35, smoothstep(0.3, 0.7, m)) * (0.7 + 0.5 * d);
+	c = mix(under, c, walk);
+	tr *= walk;
 	// beaten earth on the trails: smoother, browner, no moss
 	vec3 earth = trail_color * (0.75 + 0.5 * n);
 	c = mix(c, earth, tr * 0.85);
@@ -246,7 +253,10 @@ static func water_material(mask: Texture2D = null, mask_size := Vector2.ONE) -> 
 
 
 ## Paths and pond banks painted by forest.gd on the ground.
-static func set_ground_masks(m: ShaderMaterial, trail: Texture2D, water: Texture2D, size: Vector2, theme: Dictionary) -> void:
+static func set_ground_masks(m: ShaderMaterial, trail: Texture2D, water: Texture2D, size: Vector2, theme: Dictionary, walk: Texture2D = null) -> void:
+	if walk:
+		m.set_shader_parameter("walk_mask", walk)
+		m.set_shader_parameter("use_walk", 1.0)
 	m.set_shader_parameter("trail_mask", trail)
 	m.set_shader_parameter("water_mask", water)
 	m.set_shader_parameter("mask_size", size)

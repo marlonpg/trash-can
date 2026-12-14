@@ -232,6 +232,21 @@ func _process(_delta: float) -> bool:
 					if not x.def.get("water", false) and f._dist_at(x.home) > 1.2:
 						stuck += 1
 				check(stuck == 0, "monsters spawn on walkable ground (%d inside the forest)" % stuck)
+				var hidden := 0
+				for bl in f.blobs:
+					var seen := false
+					for q in f.props_at:
+						if Vector2(q.x - bl[0].x, q.z - bl[0].z).length() < 1.05:
+							seen = true
+							break
+					if not seen:
+						hidden += 1
+				check(hidden == 0, "every blocker is a visible plant or rock (%d invisible of %d)" % [hidden, f.blobs.size()])
+				var intrude := 0
+				for bl in f.blobs:
+					if bl[1] <= f.COLLIDER_R and f._dist_at(bl[0]) < f.EDGE_IN - 0.3:  # landmarks in glades are on purpose
+						intrude += 1
+				check(intrude == 0, "blockers stay outside the painted path (%d inside)" % intrude)
 			if main.floor_num == 3:
 				var wet := 0
 				var dry_fish := 0

@@ -411,7 +411,7 @@ func _build_maze_floor(info: Dictionary) -> void:
 	if wild:
 		_forest = Forest.new(_level, rng, _prop)
 		_forest.build_wilds(maze, theme, _water)
-		LevelArt.set_ground_masks(_ground_mat, _forest.trail_tex, _forest.water_tex, _forest.area, theme)
+		LevelArt.set_ground_masks(_ground_mat, _forest.trail_tex, _forest.water_tex, _forest.area, theme, _forest.walk_tex)
 	else:
 		_build_forest(maze["walls"], info["cols"], info["rows"], theme, true, [maze["start"], maze["key"], maze["door"]])
 	_build_water()
