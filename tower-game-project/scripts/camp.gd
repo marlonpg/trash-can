@@ -12,15 +12,15 @@ const SPAWN := Vector3(0, 0, 6)
 const NPCS := {
 	"blacksmith": {
 		"name": "Raimundo", "title": "Old Prospector · Blacksmith",
-		"pos": Vector3(-7.5, 0, -2.5), "color": Color(0.35, 0.25, 0.18), "prompt": "TALK",
+		"pos": Vector3(-7.5, 0, -2.5), "color": Color(0.35, 0.25, 0.18), "prompt": "TALK", "model": "blacksmith",
 	},
 	"merchant": {
 		"name": "Zé do Barco", "title": "River Trader",
-		"pos": Vector3(7.5, 0, -2.5), "color": Color(0.2, 0.3, 0.35), "prompt": "TALK",
+		"pos": Vector3(7.5, 0, -2.5), "color": Color(0.2, 0.3, 0.35), "prompt": "TALK", "model": "trader",
 	},
 	"healer": {
 		"name": "Vó Benedita", "title": "Benzedeira · Healer",
-		"pos": Vector3(-5.5, 0, 6.5), "color": Color(0.4, 0.32, 0.4), "prompt": "TALK",
+		"pos": Vector3(-5.5, 0, 6.5), "color": Color(0.4, 0.32, 0.4), "prompt": "TALK", "model": "healer",
 	},
 	"vault": {
 		"name": "Baú dos Sobreviventes", "title": "Vault · safe from death",
@@ -36,7 +36,7 @@ const NPCS := {
 const SURVIVORS := [
 	{"pos": Vector3(3.2, 0, 2.2), "color": Color(0.3, 0.28, 0.2),
 		"lines": ["Three rainy seasons I've been in this cave...", "Every floor you climb, the forest gets angrier."]},
-	{"pos": Vector3(-2.8, 0, 2.8), "color": Color(0.25, 0.2, 0.2),
+	{"pos": Vector3(-2.8, 0, 2.8), "color": Color(0.25, 0.2, 0.2), "model": "survivor_b",
 		"lines": ["My brother climbed last moon. His torch never came back down.", "Don't follow the backwards footprints, friend."]},
 	{"pos": Vector3(1.5, 0, -3.2), "color": Color(0.22, 0.25, 0.3),
 		"lines": ["They say the top of the tower opens to the sky. Nobody has seen it.", "Hear that whistling? Pretend you didn't."]},
@@ -62,6 +62,20 @@ static func build(root: Node3D, rng: RandomNumberGenerator) -> Dictionary:
 	for s in SURVIVORS:
 		survivors.append(_survivor(root, s))
 	return {"fire_light": fire_light, "survivors": survivors}
+
+
+## Instances assets/models/camp/<id>.glb under parent (null when the model is missing).
+static func _model(parent: Node3D, id: String, pos: Vector3, scale: float, dir := "res://assets/models/camp/") -> Node3D:
+	if id == "":
+		return null
+	var path := dir + id + ".glb"
+	if not ResourceLoader.exists(path):
+		return null
+	var n: Node3D = (load(path) as PackedScene).instantiate()
+	n.position = pos
+	n.scale = Vector3.ONE * scale
+	parent.add_child(n)
+	return n
 
 
 static func _static_body(root: Node3D, pos: Vector3, shape: Shape3D, shape_offset := Vector3.ZERO) -> StaticBody3D:
@@ -106,9 +120,14 @@ static func _cave_walls(root: Node3D, rng: RandomNumberGenerator) -> void:
 		var sphere := SphereShape3D.new()
 		sphere.radius = r
 		var body := _static_body(root, pos, sphere, Vector3(0, r * 0.5, 0))
-		var m := FX.mesh_instance(FX.sphere(r), rock, Vector3(0, r * 0.5, 0))
-		m.scale = Vector3(1.0, rng.randf_range(0.8, 1.4), 1.0)
-		body.add_child(m)
+		body.rotation.y = atan2(-dir.x, -dir.z) + rng.randf_range(-0.4, 0.4)
+		var rock_node := _model(body, "cave_rock", Vector3(0, 0, 0), r * 0.85)
+		if rock_node:
+			rock_node.scale.y *= rng.randf_range(0.8, 1.3)
+		else:
+			var m := FX.mesh_instance(FX.sphere(r), rock, Vector3(0, r * 0.5, 0))
+			m.scale = Vector3(1.0, rng.randf_range(0.8, 1.4), 1.0)
+			body.add_child(m)
 	# stalagmites
 	for i in 18:
 		var a := rng.randf_range(0, TAU)
@@ -162,6 +181,8 @@ static func _tents(root: Node3D) -> void:
 		tent.position = t[0]
 		tent.rotation.y = t[1]
 		root.add_child(tent)
+		if _model(tent, "tent", Vector3.ZERO, 1.2):
+			continue
 		for side in [-1, 1]:
 			var panel := FX.mesh_instance(FX.box(Vector3(1.6, 0.05, 2.4)), cloth, Vector3(0.55 * side, 0.75, 0))
 			panel.rotation.z = -0.95 * side
@@ -174,9 +195,9 @@ static func _npc(root: Node3D, d: Dictionary) -> void:
 	cap.height = 1.8
 	var body := _static_body(root, d["pos"], cap, Vector3(0, 0.9, 0))
 	body.rotation.y = atan2(-d["pos"].x, -d["pos"].z)  # face the fire
-	body.add_child(FX.mesh_instance(FX.capsule(0.45, 1.6), FX.mat(d["color"]), Vector3(0, 0.8, 0)))
-	body.add_child(FX.mesh_instance(FX.sphere(0.3), FX.mat(Color(0.7, 0.55, 0.42)), Vector3(0, 1.8, 0)))
-	body.add_child(FX.mesh_instance(FX.box(Vector3(0.7, 0.08, 0.7)), FX.mat(Color(0.25, 0.2, 0.12)), Vector3(0, 2.05, 0)))  # hat
+	if not _model(body, d.get("model", ""), Vector3.ZERO, 1.05):
+		body.add_child(FX.mesh_instance(FX.capsule(0.45, 1.6), FX.mat(d["color"]), Vector3(0, 0.8, 0)))
+		body.add_child(FX.mesh_instance(FX.sphere(0.3), FX.mat(Color(0.7, 0.55, 0.42)), Vector3(0, 1.8, 0)))
 	var lantern := OmniLight3D.new()
 	lantern.light_color = Color(1.0, 0.7, 0.4)
 	lantern.omni_range = 4.0
@@ -184,7 +205,7 @@ static func _npc(root: Node3D, d: Dictionary) -> void:
 	lantern.position = Vector3(0.6, 1.4, 0.4)
 	body.add_child(lantern)
 	body.add_child(FX.mesh_instance(FX.box(Vector3(0.16, 0.22, 0.16)), FX.glow_mat(Color(1.0, 0.7, 0.3), 3.0), Vector3(0.6, 1.1, 0.4)))
-	_name_label(body, d["name"], d["title"], 2.7)
+	_name_label(body, d["name"], d["title"], 2.4)
 
 
 ## The vault: a heavy iron-bound chest under a lantern, away from the trader.
@@ -193,13 +214,10 @@ static func _vault_chest(root: Node3D, d: Dictionary) -> void:
 	box.size = Vector3(1.6, 1.0, 1.0)
 	var body := _static_body(root, d["pos"], box, Vector3(0, 0.5, 0))
 	body.rotation.y = atan2(-d["pos"].x, -d["pos"].z)
-	var wood := FX.mat(d["color"])
-	var iron := FX.mat(Color(0.12, 0.12, 0.13))
-	body.add_child(FX.mesh_instance(FX.box(Vector3(1.6, 0.8, 1.0)), wood, Vector3(0, 0.4, 0)))
-	body.add_child(FX.mesh_instance(FX.box(Vector3(1.65, 0.3, 1.05)), wood, Vector3(0, 0.95, 0)))
-	for x in [-0.6, 0.0, 0.6]:
-		body.add_child(FX.mesh_instance(FX.box(Vector3(0.1, 1.12, 1.08)), iron, Vector3(x, 0.56, 0)))
-	body.add_child(FX.mesh_instance(FX.box(Vector3(0.25, 0.25, 0.06)), FX.mat(Color(0.6, 0.45, 0.15)), Vector3(0, 0.75, 0.53)))
+	if not _model(body, "vault_chest", Vector3.ZERO, 1.0):
+		var wood := FX.mat(d["color"])
+		body.add_child(FX.mesh_instance(FX.box(Vector3(1.6, 0.8, 1.0)), wood, Vector3(0, 0.4, 0)))
+		body.add_child(FX.mesh_instance(FX.box(Vector3(1.65, 0.3, 1.05)), wood, Vector3(0, 0.95, 0)))
 	var lantern := OmniLight3D.new()
 	lantern.light_color = Color(1.0, 0.7, 0.4)
 	lantern.omni_range = 4.0
@@ -240,15 +258,27 @@ static func _props(root: Node3D) -> void:
 	var box := BoxShape3D.new()
 	box.size = Vector3(1.0, 0.8, 0.6)
 	var anvil := _static_body(root, b + Vector3(1.4, 0, 0.8), box, Vector3(0, 0.4, 0))
-	anvil.add_child(FX.mesh_instance(FX.box(Vector3(1.0, 0.8, 0.6)), iron, Vector3(0, 0.4, 0)))
-	anvil.add_child(FX.mesh_instance(FX.box(Vector3(0.4, 0.15, 0.35)), FX.glow_mat(Color(1.0, 0.3, 0.05), 4.0), Vector3(0, 0.85, 0)))
+	anvil.rotation.y = atan2(-b.x, -b.z)
+	if _model(anvil, "forge", Vector3.ZERO, 1.1):
+		var coals := OmniLight3D.new()  # the coal basin glows on the old man
+		coals.light_color = Color(1.0, 0.35, 0.08)
+		coals.light_energy = 1.2
+		coals.omni_range = 3.5
+		coals.position = Vector3(-1.0, 0.7, 0.15)
+		anvil.add_child(coals)
+	else:
+		anvil.add_child(FX.mesh_instance(FX.box(Vector3(1.0, 0.8, 0.6)), iron, Vector3(0, 0.4, 0)))
+		anvil.add_child(FX.mesh_instance(FX.box(Vector3(0.4, 0.15, 0.35)), FX.glow_mat(Color(1.0, 0.3, 0.05), 4.0), Vector3(0, 0.85, 0)))
 	var m: Vector3 = NPCS["merchant"]["pos"]
 	var crate := FX.mat(Color(0.35, 0.25, 0.14))
 	for o in [Vector3(-1.3, 0, 0.9), Vector3(-1.2, 0, -0.5), Vector3(-1.25, 0.8, 0.2)]:
 		root.add_child(FX.mesh_instance(FX.box(Vector3(0.75, 0.75, 0.75)), crate, m + o + Vector3(0, 0.38, 0)))
-	var canoe := FX.mesh_instance(FX.box(Vector3(0.8, 0.35, 3.5)), FX.mat(Color(0.3, 0.2, 0.1)), m + Vector3(1.6, 0.18, 1.5))
+	var canoe := Node3D.new()
+	canoe.position = m + Vector3(1.7, 0, 1.5)
 	canoe.rotation.y = 0.3
 	root.add_child(canoe)
+	if not _model(canoe, "canoe_wreck", Vector3.ZERO, 1.0, "res://assets/models/props/"):
+		canoe.add_child(FX.mesh_instance(FX.box(Vector3(0.8, 0.35, 3.5)), FX.mat(Color(0.3, 0.2, 0.1)), Vector3(0, 0.18, 0)))
 	var h: Vector3 = NPCS["healer"]["pos"]
 	var herb := FX.glow_mat(Color(0.4, 0.9, 0.4), 1.5)
 	for i in 4:
@@ -260,9 +290,10 @@ static func _survivor(root: Node3D, s: Dictionary) -> Node3D:
 	n.position = s["pos"]
 	n.rotation.y = atan2(-s["pos"].x, -s["pos"].z)
 	root.add_child(n)
-	# sitting: short body, hunched head
-	n.add_child(FX.mesh_instance(FX.capsule(0.4, 1.0), FX.mat(s["color"]), Vector3(0, 0.5, 0)))
-	n.add_child(FX.mesh_instance(FX.sphere(0.27), FX.mat(Color(0.6, 0.48, 0.38)), Vector3(0, 1.15, 0.12)))
+	# sitting on a log by the fire, two kinds of weary
+	if not _model(n, s.get("model", "survivor_a"), Vector3.ZERO, 1.0):
+		n.add_child(FX.mesh_instance(FX.capsule(0.4, 1.0), FX.mat(s["color"]), Vector3(0, 0.5, 0)))
+		n.add_child(FX.mesh_instance(FX.sphere(0.27), FX.mat(Color(0.6, 0.48, 0.38)), Vector3(0, 1.15, 0.12)))
 	var lbl := Label3D.new()
 	lbl.font_size = 34
 	lbl.outline_size = 10
@@ -271,7 +302,7 @@ static func _survivor(root: Node3D, s: Dictionary) -> Node3D:
 	lbl.no_depth_test = true
 	lbl.fixed_size = false
 	lbl.pixel_size = 0.0055
-	lbl.position = Vector3(0, 1.9, 0)
+	lbl.position = Vector3(0, 1.75, 0)
 	lbl.width = 520
 	lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	n.add_child(lbl)

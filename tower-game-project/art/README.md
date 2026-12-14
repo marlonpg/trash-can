@@ -18,6 +18,12 @@ art/scripts/props.py        static jungle props (kapok, dead_tree, stump, log, r
                             Barrier props bush, thicket, boulders line the paths: scripts/forest.gd turns
                             every maze wall into a wobbly row of them (round colliders, no walls in a jungle)
                             and fades the tall ones (kapok, thicket, dead_tree) when they hide the hero
+                            stairs_gate: the floor exit / Tower gate (scripts/stairs_gate.gd sets it into a wall).
+                            Landmark set pieces for floors 2-4: tapper_hut, spider_web, stilt_ruin, canoe_wreck,
+                            hive_tree, urns (main.gd LANDMARKS)
+art/scripts/camp_art.py     the survivors' cave: blacksmith, trader, healer, survivor_a/b (posed skin-modifier
+                            humanoids, no rig), vault_chest, tent, forge, cave_rock -> make_camp() ->
+                            assets/models/camp/; camp.gd falls back to primitives when one is missing
 art/scripts/curupira.py     the floor 5 boss after the concept art: hunched, burning hair, rags, bone staff,
                             FEET TURNED BACKWARDS (toes behind him); actions Idle Walk Attack Dash Whistle Summon Die
 art/scripts/make_models.py  make_all() / make_hero() / make_items([...]) / make_monsters([...])
