@@ -852,6 +852,23 @@ func test_animals() -> void:
 	var hp_f: float = p.hp
 	p.take_damage(10.0)
 	check(p.hp < hp_f and j._trauma > 0.05, "getting hit shakes the screen")
+	var hud = main.hud
+	check(hud._hp_bar._ghost > hud._hp_bar.value, "the life bar keeps a ghost of the damage taken")
+	check(hud._emblem.level == main.state.level, "level medallion shows the hero level")
+	var df = ThemeDB.get_default_theme().default_font
+	check(df is FontVariation and String(df.base_font.resource_path).contains("Cinzel"), "UI uses the Cinzel font")
+	hud.touch._feedback("skill")
+	check(hud.touch._ripples.size() > 0 and hud.touch._press.get("skill", 0.0) > 0.0, "touch buttons react to presses")
+	p._attack_timer = 0.0
+	p.attack()
+	check(p.trail.is_emitting() and p.trail.source != null, "swing starts a weapon trail on the blade")
+	p.trail._process(0.016)
+	p.trail._process(0.016)
+	check(p.trail._samples.size() >= 2 and p.trail.mesh.get_surface_count() > 0, "the trail draws a ribbon")
+	p.skill_timer = 0.0
+	check(p.skill_spin() and p.trail.heavy, "the spin uses the heavy trail")
+	OS.delay_msec(160)
+	j._process(0.016)
 	p._attack_timer = atk_t
 	main.state.weapon = old_weapon
 	main.state.notify()

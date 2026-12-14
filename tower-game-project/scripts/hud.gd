@@ -3,15 +3,20 @@ extends CanvasLayer
 ## toast messages, the touch controls and the death/victory overlay.
 
 const TouchControls := preload("res://scripts/touch_controls.gd")
+const UiBar := preload("res://scripts/ui_bar.gd")
+const UiTheme := preload("res://scripts/ui_theme.gd")
 
 signal overlay_button_pressed
 signal camp_button_pressed
 signal bag_button_pressed
 
 var touch: TouchControls
-var _hp_bar: ProgressBar
-var _hp_label: Label
-var _xp_bar: ProgressBar
+var _hp_bar: UiBar
+var _xp_bar: UiBar
+var _emblem: Emblem
+var _vitals: Control
+var _vitals_home := Vector2.ZERO
+var _last_hp := -1.0
 var _effects_label: Label
 var _level_label: Label
 var _floor_label: Label
@@ -20,7 +25,7 @@ var _inv_label: Label
 var _weapon_label: Label
 var _boss_box: VBoxContainer
 var _boss_name: Label
-var _boss_bar: ProgressBar
+var _boss_bar: UiBar
 var _toast: Label
 var _toast_tween: Tween
 var _overlay: ColorRect
@@ -35,25 +40,37 @@ func _ready() -> void:
 	touch = TouchControls.new()
 	add_child(touch)
 
-	# --- top-left: HP / XP ---
-	var tl := VBoxContainer.new()
-	tl.position = Vector2(20, 16)
-	tl.custom_minimum_size = Vector2(300, 0)
+	# --- top-left: level medallion + life / XP ---
+	var tl := HBoxContainer.new()
+	tl.position = Vector2(16, 12)
+	tl.add_theme_constant_override("separation", -10)
+	tl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(tl)
-	_level_label = _label("Lv 1", 20)
-	tl.add_child(_level_label)
-	_hp_bar = _bar(Color(0.8, 0.12, 0.12), Vector2(300, 26))
-	tl.add_child(_hp_bar)
-	_hp_label = _label("", 16)
-	_hp_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_hp_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_hp_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_hp_bar.add_child(_hp_label)
-	_xp_bar = _bar(Color(0.55, 0.35, 0.9), Vector2(300, 8))
-	tl.add_child(_xp_bar)
-	_effects_label = _label("", 17)
+	_vitals = tl
+	_vitals_home = tl.position
+	_emblem = Emblem.new()
+	_emblem.custom_minimum_size = Vector2(76, 76)
+	tl.add_child(_emblem)
+	var bars := VBoxContainer.new()
+	bars.add_theme_constant_override("separation", 3)
+	bars.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tl.add_child(bars)
+	_level_label = _label("Lv 1", 15)  # kept for screens/tests; the medallion shows the number
+	_level_label.visible = false
+	bars.add_child(_level_label)
+	var spacer := Control.new()
+	spacer.custom_minimum_size = Vector2(0, 14)
+	bars.add_child(spacer)
+	_hp_bar = _bar(Color(0.72, 0.07, 0.06), Vector2(310, 28))
+	_hp_bar.low_warning = 0.3
+	_hp_bar.font_size = 17
+	bars.add_child(_hp_bar)
+	_xp_bar = _bar(Color(0.55, 0.36, 0.92), Vector2(290, 9))
+	_xp_bar.thin = true
+	bars.add_child(_xp_bar)
+	_effects_label = _label("", 16)
 	_effects_label.add_theme_color_override("font_color", Color(0.55, 1.0, 0.4))
-	tl.add_child(_effects_label)
+	bars.add_child(_effects_label)
 
 	# --- top-center: floor / key / boss ---
 	var tc := VBoxContainer.new()
@@ -64,20 +81,25 @@ func _ready() -> void:
 	tc.custom_minimum_size = Vector2(520, 0)
 	tc.alignment = BoxContainer.ALIGNMENT_BEGIN
 	add_child(tc)
-	_floor_label = _label("", 24)
+	_floor_label = _label("", 26)
+	_floor_label.add_theme_font_override("font", UiTheme.font(700))
 	_floor_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	tc.add_child(_floor_label)
-	_key_label = _label("", 18)
+	_key_label = _label("", 16)
 	_key_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_key_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_key_label.custom_minimum_size = Vector2(440, 0)
+	_key_label.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	tc.add_child(_key_label)
 	_boss_box = VBoxContainer.new()
 	_boss_box.visible = false
 	tc.add_child(_boss_box)
-	_boss_name = _label("", 20)
+	_boss_name = _label("", 24)
+	_boss_name.add_theme_font_override("font", UiTheme.font(700))
 	_boss_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_boss_name.add_theme_color_override("font_color", Color(1, 0.55, 0.2))
 	_boss_box.add_child(_boss_name)
-	_boss_bar = _bar(Color(0.9, 0.35, 0.05), Vector2(520, 20))
+	_boss_bar = _bar(Color(0.85, 0.3, 0.04), Vector2(520, 22))
 	_boss_box.add_child(_boss_bar)
 
 	# --- top-right: inventory ---
@@ -100,6 +122,7 @@ func _ready() -> void:
 	_camp_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
 	_camp_btn.add_theme_font_size_override("font_size", 16)
 	_camp_btn.pressed.connect(func(): camp_button_pressed.emit())
+	UiTheme.juicy(_camp_btn)
 	tr.add_child(_camp_btn)
 	_bag_btn = Button.new()
 	_bag_btn.text = "CHARACTER / BAG  (I)"
@@ -107,6 +130,7 @@ func _ready() -> void:
 	_bag_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
 	_bag_btn.add_theme_font_size_override("font_size", 16)
 	_bag_btn.pressed.connect(func(): bag_button_pressed.emit())
+	UiTheme.juicy(_bag_btn)
 	tr.add_child(_bag_btn)
 
 	# --- toast ---
@@ -123,7 +147,7 @@ func _ready() -> void:
 
 	# --- overlay (death / victory) ---
 	_overlay = ColorRect.new()
-	_overlay.color = Color(0, 0, 0, 0.7)
+	_overlay.color = Color(0.02, 0.0, 0.0, 0.78)
 	_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_overlay.visible = false
 	add_child(_overlay)
@@ -133,7 +157,9 @@ func _ready() -> void:
 	var ov := VBoxContainer.new()
 	ov.add_theme_constant_override("separation", 18)
 	center.add_child(ov)
-	_overlay_title = _label("", 64)
+	_overlay_title = _label("", 72)
+	_overlay_title.add_theme_font_override("font", UiTheme.font(800))
+	_overlay_title.add_theme_constant_override("outline_size", 12)
 	_overlay_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	ov.add_child(_overlay_title)
 	_overlay_sub = _label("", 22)
@@ -143,6 +169,7 @@ func _ready() -> void:
 	_overlay_btn.custom_minimum_size = Vector2(260, 70)
 	_overlay_btn.add_theme_font_size_override("font_size", 26)
 	_overlay_btn.pressed.connect(func(): overlay_button_pressed.emit())
+	UiTheme.juicy(_overlay_btn)
 	ov.add_child(_overlay_btn)
 
 
@@ -157,26 +184,26 @@ func _label(text: String, font_size: int) -> Label:
 	return l
 
 
-func _bar(color: Color, min_size: Vector2) -> ProgressBar:
-	var b := ProgressBar.new()
+func _bar(color: Color, min_size: Vector2) -> UiBar:
+	var b := UiBar.new()
 	b.custom_minimum_size = min_size
-	b.show_percentage = false
-	b.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var bg := StyleBoxFlat.new()
-	bg.bg_color = Color(0, 0, 0, 0.6)
-	bg.set_corner_radius_all(4)
-	var fg := StyleBoxFlat.new()
-	fg.bg_color = color
-	fg.set_corner_radius_all(4)
-	b.add_theme_stylebox_override("background", bg)
-	b.add_theme_stylebox_override("fill", fg)
+	b.color = color
 	return b
 
 
 func set_hp(hp: float, max_hp: float) -> void:
 	_hp_bar.max_value = max_hp
 	_hp_bar.value = hp
-	_hp_label.text = "%d / %d" % [int(ceil(hp)), int(max_hp)]
+	_hp_bar.text = "%d / %d" % [int(ceil(hp)), int(max_hp)]
+	if _last_hp >= 0.0 and hp < _last_hp - 0.5 and _vitals:
+		# the life plate jolts with the blow, harder for bigger chunks
+		var kick: float = clampf((_last_hp - hp) / max_hp * 60.0, 3.0, 12.0)
+		var tw := create_tween()
+		tw.tween_property(_vitals, "position", _vitals_home + Vector2(kick, kick * 0.4), 0.04)
+		tw.tween_property(_vitals, "position", _vitals_home + Vector2(-kick * 0.5, 0), 0.05)
+		tw.tween_property(_vitals, "position", _vitals_home, 0.12)
+	_emblem.hp_ratio = hp / maxf(max_hp, 1.0)
+	_last_hp = hp
 
 
 ## Poison, stun... shown under the life bar.
@@ -189,6 +216,11 @@ func set_xp(xp: int, xp_to_next: int, level: int) -> void:
 	_xp_bar.max_value = xp_to_next
 	_xp_bar.value = xp
 	_level_label.text = "Lv %d" % level
+	if _emblem.level != level and _emblem.level > 0:
+		_emblem.flash = 1.0
+	_emblem.level = level
+	_emblem.xp_ratio = float(xp) / maxf(float(xp_to_next), 1.0)
+	_emblem.queue_redraw()
 
 
 func set_inventory(gold: int, jewels: Dictionary, potions: int, bag: int, bag_size: int) -> void:
@@ -256,3 +288,46 @@ func show_overlay(title: String, subtitle: String, button_text: String, title_co
 func hide_overlay() -> void:
 	_overlay.visible = false
 	touch.visible = true
+
+
+## Bronze medallion with the hero level, an XP ring around it and a red glow
+## that throbs when life is low. Flashes gold on level up.
+class Emblem extends Control:
+	var level := 0
+	var xp_ratio := 0.0
+	var hp_ratio := 1.0
+	var flash := 0.0
+	var _t := 0.0
+
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _process(delta: float) -> void:
+		_t += delta
+		flash = maxf(0.0, flash - delta * 0.8)
+		queue_redraw()
+
+	func _draw() -> void:
+		var c := size * 0.5
+		var r := minf(size.x, size.y) * 0.5 - 3.0
+		if hp_ratio < 0.3:
+			var a := 0.25 + 0.25 * sin(_t * 7.0)
+			draw_circle(c, r + 6.0, Color(0.9, 0.05, 0.02, a))
+		if flash > 0.0:
+			draw_circle(c, r + 10.0 * flash, Color(1.0, 0.8, 0.3, 0.5 * flash))
+		draw_circle(c, r + 2.0, Color(0, 0, 0, 0.9))
+		draw_circle(c, r, Color(0.36, 0.26, 0.13))
+		draw_circle(c, r - 3.0, Color(0.1, 0.07, 0.05))
+		# XP ring
+		draw_arc(c, r - 6.5, 0, TAU, 48, Color(0.2, 0.13, 0.3, 0.9), 4.0)
+		if xp_ratio > 0.0:
+			draw_arc(c, r - 6.5, -PI * 0.5, -PI * 0.5 + TAU * clampf(xp_ratio, 0.0, 1.0), 48, Color(0.65, 0.45, 1.0), 4.0)
+		draw_circle(c, r - 10.0, Color(0.06, 0.04, 0.03))
+		draw_arc(c, r - 10.0, 0, TAU, 40, Color(0.78, 0.62, 0.36, 0.7), 1.5)
+		var font := get_theme_default_font()
+		var txt := str(level)
+		var fs := 30 if level < 100 else 24
+		var ts := font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs)
+		var pos := c + Vector2(-ts.x * 0.5, (font.get_ascent(fs) - font.get_descent(fs)) * 0.5)
+		draw_string_outline(font, pos, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 5, Color.BLACK)
+		draw_string(font, pos, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1.0, 0.86, 0.55).lerp(Color.WHITE, flash))

@@ -2,6 +2,7 @@ extends CharacterBody3D
 ## The hero. Movement comes from the virtual joystick (or WASD on desktop).
 ## Attacks auto-aim at the nearest monster, which is essential on a touch screen.
 
+const WeaponTrail := preload("res://scripts/weapon_trail.gd")
 const FX := preload("res://scripts/fx.gd")
 const HERO_MODEL := preload("res://assets/models/hero.glb")
 const CharacterRig := preload("res://scripts/character_rig.gd")
@@ -60,6 +61,8 @@ var _visual: Node3D
 ## The hero model + everything he wears (see character_rig.gd).
 var rig
 var _torch: OmniLight3D
+## Ribbon behind the blade (weapon_trail.gd).
+var trail
 var _flicker_t := 0.0
 
 const TORCH_RANGE := 11.0
@@ -91,6 +94,8 @@ func _ready() -> void:
 	rig.render_layers = 2
 	rig.set_equipment(state.equipment)
 	rig.setup_animations()
+	trail = WeaponTrail.new()
+	add_child(trail)
 
 	# Diablo-style light radius: a flickering torch is the only real light in the forest.
 	_torch = OmniLight3D.new()
@@ -305,6 +310,7 @@ func attack() -> void:
 	if target:
 		_face((target.global_position - global_position).normalized())
 	_swing_anim()
+	_start_trail(attack_cooldown() * 0.75, false)
 	var fwd := facing()
 	var hit_any := false
 	Juice.sfx("swing", global_position, -6.0)
@@ -320,6 +326,7 @@ func attack() -> void:
 			hit_any = true
 	if hit_any:
 		Juice.shake(0.12)
+		Juice.hitstop(0.025)  # a sliver of freeze: the blade "bites"
 	if hit_any and state.wear_weapon(WEAR_PER_HIT):
 		weapon_broke.emit()
 
@@ -329,19 +336,62 @@ func skill_spin() -> bool:
 	if dead or skill_timer > 0.0 or has_effect("stun"):
 		return false
 	skill_timer = SKILL_COOLDOWN
+	var spin_col := Color(0.55, 0.85, 1.0)
+	# crouch, then whirl twice with a stretch: the body sells the weight
 	var tw := _visual.create_tween()
-	tw.tween_property(_visual, "rotation:y", _visual.rotation.y + TAU * 2.0, 0.4)
-	Juice.ring(get_parent(), global_position, Color(0.5, 0.8, 1.0), SKILL_RADIUS, 0.3)
-	Juice.slash(get_parent(), global_position, facing(), Color(0.55, 0.85, 1.0), SKILL_RADIUS, true)
-	Juice.sfx("swing", global_position, 0.0)
-	Juice.burst(get_parent(), global_position + Vector3(0, 0.2, 0), Color(0.45, 0.38, 0.28), 20, 5.0, 0.3)
-	Juice.shake(0.25)
+	tw.set_parallel(true)
+	tw.tween_property(_visual, "rotation:y", _visual.rotation.y + TAU * 2.0, 0.42).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tw.tween_property(_visual, "scale", Vector3(1.12, 0.86, 1.12), 0.06)
+	tw.chain().tween_property(_visual, "scale", Vector3(0.95, 1.06, 0.95), 0.14)
+	tw.chain().tween_property(_visual, "scale", Vector3.ONE, 0.2).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_start_trail(0.45, true, spin_col)
+	var parent := get_parent()
+	var p := global_position
+	Juice.ring(parent, p, spin_col, SKILL_RADIUS, 0.3)
+	Juice.slash(parent, p, facing(), spin_col, SKILL_RADIUS, true)
+	Juice.sfx("swing", p, 2.0, 0.05)
+	Juice.sfx("crit", p, -8.0)  # low thud under the whoosh
+	Juice.burst(parent, p + Vector3(0, 0.2, 0), Color(0.45, 0.38, 0.28), 32, 7.0, 0.25)
+	Juice.splat(parent, p, Color(0.04, 0.03, 0.02), SKILL_RADIUS * 0.55, 6.0)  # scorched scuff on the ground
+	Juice.shake(0.3)
+	_spin_flash(spin_col)
+	# a second, wider shock ring right after the first
+	get_tree().create_timer(0.12).timeout.connect(func():
+		if is_inside_tree():
+			Juice.ring(parent, global_position, spin_col.lerp(Color.WHITE, 0.4), SKILL_RADIUS * 1.25, 0.35))
+	var hits := 0
 	for e in get_tree().get_nodes_in_group("enemies"):
 		if e.dead:
 			continue
 		if global_position.distance_to(e.global_position) <= SKILL_RADIUS + e.radius:
 			_hit(e, damage() * 1.8)
+			hits += 1
+	if hits > 0:
+		Juice.hitstop(minf(0.04 + 0.015 * hits, 0.09))  # the more you catch, the heavier it lands
+		Juice.shake(minf(0.3 + 0.08 * hits, 0.55))
 	return true
+
+
+func _start_trail(seconds: float, heavy: bool, col = null) -> void:
+	if trail == null:
+		return
+	trail.source = rig.item_node("weapon")
+	trail.heavy = heavy
+	trail.color = slash_color() if col == null else col
+	trail.emit_for(seconds)
+
+
+## Short burst of blue-white light from the spin.
+func _spin_flash(col: Color) -> void:
+	var l := OmniLight3D.new()
+	l.light_color = col
+	l.light_energy = 4.0
+	l.omni_range = SKILL_RADIUS * 1.6
+	l.position = Vector3(0, 1.0, 0)
+	add_child(l)
+	var tw := l.create_tween()
+	tw.tween_property(l, "light_energy", 0.0, 0.35)
+	tw.tween_callback(l.queue_free)
 
 
 func _hit(enemy: Node, amount: float) -> void:

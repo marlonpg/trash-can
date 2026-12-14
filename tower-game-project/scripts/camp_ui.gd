@@ -9,6 +9,7 @@ const GameData := preload("res://scripts/game_data.gd")
 const Camp := preload("res://scripts/camp.gd")
 const GameState := preload("res://scripts/game_state.gd")
 const HeroPreview := preload("res://scripts/hero_preview.gd")
+const UiTheme := preload("res://scripts/ui_theme.gd")
 
 ## Mu Online style item slots: one item = one square with its icon.
 const SLOT_PX := 72
@@ -532,6 +533,8 @@ func _slot_button(item: Dictionary, where: String, key, empty_text := "") -> But
 		sb.set_border_width_all(4)
 	for st in ["normal", "hover", "pressed", "disabled"]:
 		b.add_theme_stylebox_override(st, sb)
+	if not item.is_empty():
+		b.button_down.connect(UiTheme._click)
 	if item.is_empty():
 		b.disabled = true
 		if empty_text != "":
@@ -675,22 +678,8 @@ func _button(text: String, cb: Callable) -> Button:
 	var b := Button.new()
 	b.text = text
 	b.custom_minimum_size = Vector2(170, 58)
-	b.add_theme_font_size_override("font_size", 20)
-	var normal := StyleBoxFlat.new()
-	normal.bg_color = Color(0.25, 0.15, 0.08)
-	normal.border_color = Color(0.55, 0.4, 0.2)
-	normal.set_border_width_all(2)
-	normal.set_corner_radius_all(4)
-	var hover := normal.duplicate()
-	hover.bg_color = Color(0.35, 0.21, 0.1)
-	var disabled := normal.duplicate()
-	disabled.bg_color = Color(0.12, 0.1, 0.08)
-	disabled.border_color = Color(0.25, 0.2, 0.15)
-	b.add_theme_stylebox_override("normal", normal)
-	b.add_theme_stylebox_override("hover", hover)
-	b.add_theme_stylebox_override("pressed", hover)
-	b.add_theme_stylebox_override("disabled", disabled)
-	b.add_theme_color_override("font_color", PARCHMENT)
-	b.add_theme_color_override("font_disabled_color", Color(0.45, 0.4, 0.35))
+	b.add_theme_font_size_override("font_size", 19)
+	b.focus_mode = Control.FOCUS_NONE
 	b.pressed.connect(cb)
+	UiTheme.juicy(b)  # styles come from the shared theme (ui_theme.gd)
 	return b

@@ -302,6 +302,8 @@ func _build_sounds() -> void:
 		return (sin(TAU * f * t) * 0.45 + n * 0.06) * sin(PI * minf(t / 1.0, 1.0)))
 	_sounds["potion"] = _make(0.35, func(t: float, _n: float) -> float:
 		return sin(TAU * (300.0 + 200.0 * sin(t * 60.0)) * t) * exp(-t * 6.0) * 0.35)
+	_sounds["click"] = _make(0.07, func(t: float, n: float) -> float:
+		return (sin(TAU * 420.0 * t) * 0.6 + n * 0.4) * exp(-t * 70.0) * 0.5)  # wooden UI tick
 	_sounds["break"] = _make(0.3, func(t: float, n: float) -> float:
 		return (n + sin(TAU * 900.0 * t) * 0.5) * exp(-t * 15.0) * 0.8)
 

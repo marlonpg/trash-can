@@ -18,6 +18,7 @@ const Atmosphere := preload("res://scripts/atmosphere.gd")
 const Ambience := preload("res://scripts/ambience.gd")
 const Juice := preload("res://scripts/juice.gd")
 const LevelArt := preload("res://scripts/level_art.gd")
+const UiTheme := preload("res://scripts/ui_theme.gd")
 const GameState := preload("res://scripts/game_state.gd")
 const Camp := preload("res://scripts/camp.gd")
 const CampUI := preload("res://scripts/camp_ui.gd")
@@ -132,6 +133,7 @@ var _lightning_timer := 12.0
 
 
 func _ready() -> void:
+	UiTheme.apply()  # shared font + leather/bronze widgets, before any UI exists
 	rng.randomize()
 	_setup_input()
 	_setup_environment()
