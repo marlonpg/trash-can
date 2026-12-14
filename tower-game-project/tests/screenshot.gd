@@ -38,7 +38,14 @@ func _process(_delta: float) -> bool:
 			main.state.equip_item(axe)
 			main.state.notify()
 			main._snap_camera()
-		130:
+		120:
+			main.player.global_position = main.Camp.NPCS["gate"]["pos"] + Vector3(0.5, 0, 3.0)
+			main._snap_camera()
+		128:
+			_shot("camp_gate.png")
+			main.player.global_position = Vector3(-2, 0, 1)
+			main._snap_camera()
+		136:
 			_shot("camp.png")
 			# give the player things to upgrade
 			main.state.gold = 1500
@@ -119,10 +126,12 @@ func _process(_delta: float) -> bool:
 							main.player.global_position = q
 							mm._last_cell = Vector2i(-9, -9)
 							mm._process(0.0)
-			main.player.global_position = main._door.global_position + Vector3(2, 0, 2)
+			main.player.global_position = main._door.global_position + main._door.global_transform.basis.z * 2.5
 			main._snap_camera()
-			mm.set_full(true)
-		446:
+		444:
+			_shot("door.png")
+			main.hud.minimap.set_full(true)
+		448:
 			_shot("map.png")
 			main.hud.minimap.set_full(false)
 		450:

@@ -44,6 +44,8 @@ var occluders: Array = []
 var blobs: Array = []
 ## Where visible props stand (tests: no invisible blockers)
 var props_at: Array = []
+## [node, position] of every placed plant/rock (so a spot can be cleared later, e.g. the stairs).
+var _placed: Array = []
 
 var _nav_w := 0
 var _nav_h := 0
@@ -384,6 +386,74 @@ func _blob(p: Vector3, r: float, theme: Dictionary) -> void:
 
 
 ## A spot near `center` at least `need` metres from any barrier (for altars and such).
+## Where the forest wall is closest to `center`: {"pos": a doorway spot on walkable ground
+## right against the wall, "facing": unit vector from the wall back toward `center`}.
+## The stairs up are set into the forest edge there, like a door in a wall.
+func edge_spot(center: Vector3, prefer := Vector3.ZERO, max_r := 16.0) -> Dictionary:
+	var best_score := INF
+	var best_d := 0.0
+	var best_dir := Vector3.FORWARD
+	var dirs := 32
+	for k in dirs:
+		var a := TAU * k / dirs
+		var dir := Vector3(cos(a), 0, sin(a))
+		var d := 0.5
+		while d < max_r:
+			if _nav_blocked(center + dir * d):
+				break
+			d += 0.25
+		if d >= max_r:
+			continue
+		var score := d
+		# the doorway needs ~3 m of wall: both sides must be blocked a little further out too
+		var side := Vector3(-dir.z, 0, dir.x)
+		if not (_nav_blocked(center + dir * (d + 1.0) + side * 1.4) and _nav_blocked(center + dir * (d + 1.0) - side * 1.4)):
+			score += 3.0
+		if prefer != Vector3.ZERO:
+			score += maxf(0.0, 0.5 - dir.dot(prefer)) * 10.0  # walls facing the camera hide the doorway
+		if score < best_score:
+			best_score = score
+			best_d = d
+			best_dir = dir
+	if best_score == INF:
+		return {"pos": center, "facing": Vector3.BACK}
+	var pos := center + best_dir * maxf(best_d - 0.45, 0.0)
+	# step back until the spot is open ground the hero can stand on
+	var guard := 0
+	while _nav_blocked(pos) and guard < 12:
+		pos -= best_dir * 0.25
+		guard += 1
+	return {"pos": pos, "facing": -best_dir}
+
+
+func _nav_blocked(p: Vector3) -> bool:
+	var x := int(p.x * NAV_PPM)
+	var y := int(p.z * NAV_PPM)
+	if x < 0 or y < 0 or x >= _nav_w or y >= _nav_h:
+		return true
+	return _blocked[y * _nav_w + x] == 1
+
+
+## Remove plants in front of a doorway (half-disc of radius r on the `facing` side) and those
+## standing where its rock mass goes.
+func clear_props(pos: Vector3, facing: Vector3, r: float) -> void:
+	var keep: Array = []
+	for e in _placed:
+		var n: Node3D = e[0]
+		var p: Vector3 = e[1]
+		var off := Vector3(p.x - pos.x, 0, p.z - pos.z)
+		var front := off.dot(facing)
+		var side := absf(off.dot(Vector3(-facing.z, 0, facing.x)))
+		var in_front := front > -0.3 and off.length() < r
+		var in_rock := front <= -0.3 and front > -4.0 and side < 3.6
+		if is_instance_valid(n) and (in_front or in_rock):
+			n.queue_free()
+		else:
+			keep.append(e)
+	_placed = keep
+	occluders = occluders.filter(func(o): return is_instance_valid(o["node"]) and not o["node"].is_queued_for_deletion())
+
+
 func free_spot(center: Vector3, need := 1.2) -> Vector3:
 	for off in [Vector3(1.5, 0, 1.5), Vector3(-1.5, 0, 1.5), Vector3(1.5, 0, -1.5), Vector3(-1.5, 0, -1.5), Vector3(1.2, 0, 0), Vector3(0, 0, 1.2)]:
 		if is_clear(center + off, need):
@@ -459,6 +529,8 @@ func _rand_flat(dist: float) -> Vector3:
 
 func _place(id: String, p: Vector3, scale: float, tall: bool) -> void:
 	var n: Node3D = prop.call(id, p, Vector2(scale * 0.9, scale * 1.15))
+	if n:
+		_placed.append([n, p])
 	if n and id != "fern" and id != "roots":
 		props_at.append(p)
 	if n and tall:

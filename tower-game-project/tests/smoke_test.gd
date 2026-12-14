@@ -850,6 +850,12 @@ func test_balance() -> void:
 ## The Amazon animals' special mechanics (GDD: fauna_amazonia).
 ## Map: fog of war fills in where the hero walks; markers; full overlay toggles.
 func test_minimap() -> void:
+	print("Stairs gate")
+	var door: Node3D = main._door
+	var fwd: Vector3 = door.global_transform.basis.z
+	var f0 = main._forest
+	check(not f0._nav_blocked(door.global_position) and f0._nav_blocked(door.global_position - fwd * 1.6), "the stairs are set into the forest wall, on open ground")
+	check(fwd.dot(Vector3(1, 0, 1).normalized()) > -0.2, "the doorway faces the camera side (the rock never hides the hero)")
 	print("Minimap")
 	var mm = main.hud.minimap
 	check(mm.visible and mm._forest == main._forest, "the minimap is on in the tower")

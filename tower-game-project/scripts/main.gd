@@ -18,6 +18,7 @@ const Atmosphere := preload("res://scripts/atmosphere.gd")
 const Ambience := preload("res://scripts/ambience.gd")
 const Juice := preload("res://scripts/juice.gd")
 const LevelArt := preload("res://scripts/level_art.gd")
+const StairsGate := preload("res://scripts/stairs_gate.gd")
 const UiTheme := preload("res://scripts/ui_theme.gd")
 const Forest := preload("res://scripts/forest.gd")
 const WildsGenerator := preload("res://scripts/wilds_generator.gd")
@@ -116,7 +117,6 @@ const NAME_SHOW_DIST := 5.5  # camp NPC name labels fade in inside this radius
 
 var _level: Node3D
 var _door: Node3D
-var _door_portal_mat: StandardMaterial3D
 var _door_open := false
 var _cells: Array = []
 var _secret_found := false
@@ -702,39 +702,25 @@ func _level_up_fx() -> void:
 	Juice.shake(0.3)
 
 
+## The stairs up: a black passage in a rock outcrop, set into the forest wall nearest `pos`.
 func _build_door(pos: Vector3) -> void:
-	_door = Node3D.new()
-	_door.position = pos
-	_level.add_child(_door)
-	var stone := FX.mat(Color(0.25, 0.23, 0.2))
-	# two braziers: the only other light on the floor, a beacon in the dark
-	for side in [-1.6, 1.6]:
-		_door.add_child(FX.mesh_instance(FX.box(Vector3(0.5, 0.9, 0.5)), stone, Vector3(side, 0.45, 0.6)))
-		_door.add_child(FX.mesh_instance(FX.sphere(0.22), FX.glow_mat(Color(1.0, 0.45, 0.1), 5.0), Vector3(side, 1.05, 0.6)))
-	var fire := OmniLight3D.new()
-	fire.light_color = Color(1.0, 0.5, 0.2)
-	fire.omni_range = 6.0
-	fire.light_energy = 1.6
-	fire.position = Vector3(0, 1.6, 0.8)
-	_door.add_child(fire)
-	_door.add_child(FX.mesh_instance(FX.box(Vector3(0.4, 3.0, 0.4)), stone, Vector3(-1.1, 1.5, 0)))
-	_door.add_child(FX.mesh_instance(FX.box(Vector3(0.4, 3.0, 0.4)), stone, Vector3(1.1, 1.5, 0)))
-	_door.add_child(FX.mesh_instance(FX.box(Vector3(2.8, 0.4, 0.5)), stone, Vector3(0, 3.1, 0)))
-	_door_portal_mat = FX.mat(Color(0.6, 0.05, 0.05, 0.6), true)
-	_door.add_child(FX.mesh_instance(FX.box(Vector3(1.8, 2.8, 0.1)), _door_portal_mat, Vector3(0, 1.4, 0)))
-	var lbl := Label3D.new()
-	lbl.text = "STAIRS UP"
-	lbl.modulate = Color(0.75, 0.7, 0.6)
-	lbl.font_size = 48
-	lbl.outline_size = 10
-	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	lbl.position = Vector3(0, 3.8, 0)
-	_door.add_child(lbl)
+	var facing := Vector3.BACK
+	if _forest:
+		# prefer a wall on the far side of the clearing: the outcrop must never hide the hero
+		var cam_fwd := Vector3(-sin(FX.CAM_YAW), 0, -cos(FX.CAM_YAW))
+		var spot: Dictionary = _forest.edge_spot(pos, cam_fwd)
+		pos = spot["pos"]
+		facing = spot["facing"]
+		_forest.clear_props(pos, facing, 3.2)
+	_door = StairsGate.build(_level, pos, facing, DOOR_LOCKED, "STAIRS UP")
+
+
+const DOOR_LOCKED := Color(0.9, 0.12, 0.06)
+const DOOR_OPEN := Color(0.35, 0.65, 1.0)
 
 
 func _set_door_unlocked() -> void:
-	if _door_portal_mat:
-		_door_portal_mat.albedo_color = Color(0.35, 0.6, 0.9, 0.55)
+	StairsGate.set_runes(_door, DOOR_OPEN)
 
 
 # ---------------------------------------------------------------- spawning

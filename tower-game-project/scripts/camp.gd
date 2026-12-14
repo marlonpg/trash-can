@@ -3,6 +3,7 @@ extends RefCounted
 ## Amazon gathered after finding the tower. The only way out is to climb it.
 
 const FX := preload("res://scripts/fx.gd")
+const StairsGate := preload("res://scripts/stairs_gate.gd")
 
 const RADIUS := 15.0
 const SPAWN := Vector3(0, 0, 6)
@@ -27,7 +28,7 @@ const NPCS := {
 	},
 	"gate": {
 		"name": "The Tower", "title": "",
-		"pos": Vector3(0, 0, -12.0), "color": Color(0.3, 0.8, 0.7), "prompt": "CLIMB",
+		"pos": Vector3(0, 0, -12.6), "color": Color(0.3, 0.8, 0.7), "prompt": "CLIMB",
 	},
 }
 
@@ -223,30 +224,14 @@ static func _name_label(parent: Node3D, n: String, title: String, height: float)
 	parent.add_child(l)
 
 
+## The Tower gate: the same carved arch as the stairs, set into the cave wall at the north.
 static func _tower_gate(root: Node3D, pos: Vector3) -> void:
-	var gate := Node3D.new()
-	gate.position = pos
-	root.add_child(gate)
-	var stone := FX.mat(Color(0.28, 0.27, 0.3))
-	for side in [-1.8, 1.8]:
-		var box := BoxShape3D.new()
-		box.size = Vector3(0.9, 5.0, 0.9)
-		_static_body(root, pos + Vector3(side, 0, 0), box, Vector3(0, 2.5, 0))
-		gate.add_child(FX.mesh_instance(FX.box(Vector3(0.9, 5.0, 0.9)), stone, Vector3(side, 2.5, 0)))
-	gate.add_child(FX.mesh_instance(FX.box(Vector3(4.6, 0.8, 1.0)), stone, Vector3(0, 5.2, 0)))
-	# carved runes and an eerie glow from inside
-	var rune := FX.glow_mat(Color(0.3, 0.9, 0.8), 3.0)
-	for y in [1.2, 2.4, 3.6]:
-		for side in [-1.8, 1.8]:
-			gate.add_child(FX.mesh_instance(FX.box(Vector3(0.3, 0.3, 0.05)), rune, Vector3(side, y, 0.47)))
-	gate.add_child(FX.mesh_instance(FX.box(Vector3(2.7, 4.8, 0.1)), FX.mat(Color(0.05, 0.25, 0.22, 0.7), true), Vector3(0, 2.4, 0)))
-	var light := OmniLight3D.new()
-	light.light_color = Color(0.3, 0.9, 0.8)
-	light.omni_range = 7.0
-	light.light_energy = 2.0
-	light.position = Vector3(0, 2.0, 1.5)
-	gate.add_child(light)
-	_name_label(gate, "THE TOWER", "The only way out", 6.3)
+	var gate := StairsGate.build(root, pos, Vector3.BACK, Color(0.3, 0.9, 0.8))
+	# the rock behind the arch closes the gap in the cave wall
+	var box := BoxShape3D.new()
+	box.size = Vector3(7.0, 4.0, 3.0)
+	_static_body(root, pos + Vector3(0, 0, -2.4), box, Vector3(0, 2.0, 0))
+	_name_label(gate, "THE TOWER", "The only way out", 4.3)
 
 
 static func _props(root: Node3D) -> void:

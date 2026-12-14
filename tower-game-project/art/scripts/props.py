@@ -20,13 +20,19 @@ Barrier props (main.gd / forest.gd line the edges of the paths with them instead
     bush       dense undergrowth clump with big drooping tropical leaves (~1.4 m)
     thicket    tangle of saplings, lianas and undergrowth: the "wall" of the forest (~2.8 m)
     boulders   cluster of mossy boulders
+
+Floor exit:
+    stairs_gate  rock outcrop at the forest edge with a carved stone arch and steps climbing into
+                 a pitch-black passage (the stairs to the next floor). Faces -Y (Godot +Z, toward
+                 the clearing); the doorway is at x=0, y=0. ~6 m wide, ~4 m tall. main.gd adds the
+                 rune glow (locked red / open blue) and the braziers.
 """
 import math
 import random
 
 import bmesh
 
-from common import ellipsoid, join, mat, new_obj, prism, tube
+from common import box, ellipsoid, join, mat, new_obj, prism, tube
 from mathutils import Vector
 
 
@@ -376,9 +382,65 @@ def build_boulders(rnd):
     return join(obs, "boulders")
 
 
+def _rock(name, center, radii, material, rnd, jag=0.16, segs=9, rings=7):
+    r = ellipsoid(name, center, radii, material, segs, rings, smooth=False)
+    for v in r.data.vertices:
+        v.co += Vector((rnd.uniform(-1, 1), rnd.uniform(-1, 1), rnd.uniform(-0.7, 0.7))) * min(radii) * jag
+        v.co.z = max(v.co.z, -0.1)
+    return r
+
+
+def build_stairs_gate(rnd):
+    M = _mats()
+    stone = mat("CarvedStone", (0.075, 0.068, 0.058), 0.0, 0.9)
+    void = mat("Void", (0.0, 0.0, 0.0), 0.0, 1.0)
+    obs = []
+    # the outcrop: big jagged masses around a tunnel
+    for side in (-1, 1):
+        obs.append(_rock(f"Mass{side}", (side * 2.25, 1.0, 1.5), (1.45, 1.6, 1.75), M["rock"], rnd))
+        obs.append(_rock(f"Shoulder{side}", (side * 3.2, 0.5, 0.6), (0.9, 1.0, 0.8), M["rock"], rnd))
+        obs.append(_rock(f"Rubble{side}", (side * 1.55, -0.75, 0.2), (0.35, 0.3, 0.25), M["rock"], rnd))
+    obs.append(_rock("Crown", (0.0, 1.1, 3.35), (2.7, 1.7, 1.0), M["rock"], rnd))
+    obs.append(_rock("Back", (0.0, 2.9, 1.8), (2.8, 1.3, 2.0), M["rock"], rnd))
+    # the tunnel: walls, ceiling, and blackness at the end
+    for side in (-1, 1):
+        obs.append(box(f"TunnelWall{side}", (side * 0.95, 0.65, 1.3), (0.35, 1.3, 2.6), M["rock"]))
+    obs.append(box("TunnelRoof", (0.0, 0.65, 2.55), (2.2, 1.3, 0.3), M["rock"]))
+    obs.append(box("Void", (0.0, 1.25, 1.3), (1.7, 0.1, 2.7), void))
+    # three worn steps, then the stairs vanish into the dark
+    for k in range(3):
+        h = 0.14 + k * 0.2
+        obs.append(box(f"Step{k}", (0.0, -0.5 + k * 0.32, h * 0.5), (1.5, 0.34, h), stone, bevel=0.02))
+    obs.append(box("StepsInDark", (0.0, 0.85, 0.55), (1.5, 0.7, 1.1), void))
+    # carved frame
+    for side in (-1, 1):
+        obs.append(box(f"Pillar{side}", (side * 0.98, -0.12, 1.3), (0.42, 0.5, 2.6), stone, bevel=0.05))
+        obs.append(box(f"PillarBase{side}", (side * 0.98, -0.12, 0.12), (0.56, 0.62, 0.24), stone, bevel=0.04))
+    obs.append(box("Lintel", (0.0, -0.14, 2.78), (2.6, 0.62, 0.42), stone, bevel=0.05))
+    obs.append(box("Keystone", (0.0, -0.2, 3.08), (0.6, 0.5, 0.36), stone, bevel=0.04))
+    # the jungle taking it back: moss, lianas, roots, leaves
+    obs.append(ellipsoid("MossCrown", (0.2, 0.9, 4.1), (2.2, 1.4, 0.35), M["moss"], 10, 6, z_min=0.0))
+    for side in (-1, 1):
+        obs.append(ellipsoid(f"MossMass{side}", (side * 2.2, 0.8, 3.05), (1.0, 1.1, 0.3), M["moss"], 8, 5, z_min=0.0))
+    for k in range(9):
+        x = rnd.uniform(-2.2, 2.2)
+        top = (x, -0.35 if abs(x) < 1.3 else rnd.uniform(-0.6, 0.0), rnd.uniform(3.0, 3.9))
+        obs.append(_liana(f"Liana{k}", top, rnd.uniform(0.7, 2.2) if abs(x) > 0.7 else rnd.uniform(0.4, 0.9), M["liana"], rnd))
+    for k in range(4):
+        side = -1 if k % 2 == 0 else 1
+        a = (side * rnd.uniform(1.6, 2.6), rnd.uniform(-0.2, 0.3), rnd.uniform(1.8, 3.0))
+        obs.append(tube(f"Root{k}", [a, (a[0] * 0.9, a[1] - 0.5, a[2] * 0.5), (a[0] * 0.85, a[1] - 0.9, 0.0)], [0.12, 0.08, 0.05], M["bark_dark"], segs=6))
+    for k in range(8):
+        side = -1 if k % 2 == 0 else 1
+        base = (side * rnd.uniform(1.4, 3.2), rnd.uniform(-0.9, -0.3), 0.05)
+        obs.append(_leaf(f"Leaf{k}", base, (side * 0.4, -1.0, 0.8), rnd.uniform(0.5, 0.8), 0.14, M["leaf"], rnd, droop=0.6))
+    return join(obs, "stairs_gate")
+
+
 BUILDERS = {
     "kapok": build_kapok, "dead_tree": build_dead_tree, "stump": build_stump, "log": build_log,
     "rock": build_rock, "roots": build_roots, "fern": build_fern, "mushrooms": build_mushrooms,
     "reeds": build_reeds, "skeleton": build_skeleton,
     "bush": build_bush, "thicket": build_thicket, "boulders": build_boulders,
+    "stairs_gate": build_stairs_gate,
 }
