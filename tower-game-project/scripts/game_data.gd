@@ -74,8 +74,37 @@ const RARITY_COLORS := {
 	"rare": Color(1.0, 0.85, 0.25),
 }
 
-const WEAPON_BASES := ["Facão", "Lança", "Machado", "Espada", "Clava"]
-const RARE_NAMES := ["Presa de Jaguar", "Raiz Ancestral", "Fúria do Igapó", "Lâmina da Lua"]
+## Equipment slots (Mu Online style: everything you wear shows on the character).
+##   socket: where the item's model attaches on the character (see art/scripts/rig_hero.py)
+##   hides:  body parts hidden while something is worn there (a helmet replaces the hood)
+## To add a slot (chest, gloves, boots, shield...): add it here, add a socket in the rig if it
+## needs one, and give some ITEM_BASES that slot. Everything else follows automatically.
+const SLOTS := {
+	"weapon": {"name": "Weapon", "socket": "socket_hand_R", "hides": []},
+	"helmet": {"name": "Helmet", "socket": "socket_head", "hides": ["Hood"]},
+}
+
+## Item bases: what can drop or be sold.
+##   model: res://assets/models/items/<model>.glb (built by art/scripts/build_items.py)
+##   damage: weapon damage multiplier; armor: helmet base armor
+##   min_floor: only drops from this floor up; hides: overrides the slot's "hides"
+## To add an item: model it in build_items.py, export it (make_models.py), add a line here.
+const ITEM_BASES := {
+	"facao": {"slot": "weapon", "name": "Facão", "model": "facao", "damage": 1.0},
+	"adaga": {"slot": "weapon", "name": "Adaga", "model": "adaga", "damage": 0.85},
+	"clava": {"slot": "weapon", "name": "Clava", "model": "clava", "damage": 1.05},
+	"lanca": {"slot": "weapon", "name": "Lança", "model": "lanca", "damage": 1.1},
+	"espada": {"slot": "weapon", "name": "Espada", "model": "espada", "damage": 1.15},
+	"machado": {"slot": "weapon", "name": "Machado", "model": "machado", "damage": 1.25, "min_floor": 2},
+	"capuz": {"slot": "helmet", "name": "Capuz de Couro", "model": "helm_leather", "armor": 3},
+	"elmo": {"slot": "helmet", "name": "Elmo de Ferro", "model": "helm_iron", "armor": 6},
+	"elmo_cornudo": {"slot": "helmet", "name": "Elmo Cornudo", "model": "helm_horned", "armor": 9, "min_floor": 2},
+}
+const HELMET_CHANCE := 0.3
+const RARE_NAMES := {
+	"weapon": ["Presa de Jaguar", "Raiz Ancestral", "Fúria do Igapó", "Lâmina da Lua"],
+	"helmet": ["Coroa de Espinhos", "Elmo do Afogado", "Máscara do Pajé", "Crânio do Caçador"],
+}
 
 
 ## Scales a monster definition to the given tower floor.
@@ -119,10 +148,60 @@ const AFFIXES := {
 }
 
 
-static func make_weapon(wname: String, dmg: float, rarity: String, affixes: Array = []) -> Dictionary:
+static func make_weapon(wname: String, dmg: float, rarity: String, affixes: Array = [], base := "facao") -> Dictionary:
 	var dur: float = MAX_DURABILITY[rarity]
-	return {"name": wname, "damage": snappedf(dmg, 0.1), "rarity": rarity, "plus": 0,
-		"durability": dur, "max_durability": dur, "affixes": affixes}
+	return {"base": base, "slot": "weapon", "name": wname, "damage": snappedf(dmg, 0.1), "rarity": rarity,
+		"plus": 0, "durability": dur, "max_durability": dur, "affixes": affixes}
+
+
+static func make_armor(base: String, aname: String, armor: float, rarity: String, affixes: Array = []) -> Dictionary:
+	var dur: float = MAX_DURABILITY[rarity]
+	return {"base": base, "slot": ITEM_BASES[base]["slot"], "name": aname, "armor": snappedf(armor, 0.1),
+		"rarity": rarity, "plus": 0, "durability": dur, "max_durability": dur, "affixes": affixes}
+
+
+static func item_slot(item: Dictionary) -> String:
+	return item.get("slot", "weapon")
+
+
+## Model id of an item ("" when it has none): res://assets/models/items/<id>.glb
+static func item_model(item: Dictionary) -> String:
+	return ITEM_BASES.get(item.get("base", ""), {}).get("model", "")
+
+
+## Body parts hidden while this item is worn.
+static func item_hides(item: Dictionary) -> Array:
+	var base: Dictionary = ITEM_BASES.get(item.get("base", ""), {})
+	return base.get("hides", SLOTS[item_slot(item)]["hides"])
+
+
+## Mu-style upgrade glow: 0 none, 1 at +7, 2 at +9, 3 at +12.
+static func glow_tier(plus: int) -> int:
+	if plus >= 12:
+		return 3
+	if plus >= 9:
+		return 2
+	if plus >= 7:
+		return 1
+	return 0
+
+
+static func bases_for(slot: String, floor_num: int) -> Array:
+	var out: Array = []
+	for id in ITEM_BASES:
+		var b: Dictionary = ITEM_BASES[id]
+		if b["slot"] == slot and floor_num >= b.get("min_floor", 1):
+			out.append(id)
+	return out
+
+
+## Old saves have weapons without a base: guess it from the name.
+static func guess_base(item: Dictionary) -> String:
+	var item_name: String = item.get("name", "")
+	for id in ITEM_BASES:
+		if ITEM_BASES[id]["slot"] == item_slot(item) and item_name.begins_with(ITEM_BASES[id]["name"]):
+			return id
+	return "facao" if item_slot(item) == "weapon" else "capuz"
 
 
 static func roll_affix(id: String, floor_num: int, rng: RandomNumberGenerator) -> Dictionary:
@@ -159,7 +238,15 @@ static func affix_lines(w: Dictionary) -> Array:
 	return out
 
 
-## Rough "how good is it" number used to decide auto-equip.
+## Rough "how good is it" number used to decide auto-equip (compare items of the same slot).
+static func item_power(item: Dictionary) -> float:
+	if item.is_empty():
+		return 0.0
+	if item_slot(item) == "weapon":
+		return weapon_power(item)
+	return armor_value(item) * (1.0 + 0.15 * item.get("affixes", []).size())
+
+
 static func weapon_power(w: Dictionary) -> float:
 	var p := weapon_damage(w)
 	p *= 1.0 + affix_value(w, "dmg_pct") / 100.0
@@ -172,38 +259,73 @@ static func starter_weapon() -> Dictionary:
 	return make_weapon("Facão Enferrujado", 8.0, "common")
 
 
-## Magic items: 1-2 affixes (and named after them). Rare items: 3-4 affixes and a rare name.
-## `magic_find` (percent) raises the chance of magic and rare drops.
-static func random_weapon(floor_num: int, rng: RandomNumberGenerator, magic_find := 0.0) -> Dictionary:
-	var base: String = WEAPON_BASES[rng.randi() % WEAPON_BASES.size()]
-	var dmg := 6.0 + floor_num * 2.0 + rng.randf_range(0.0, 3.0)
+## Any random item: mostly weapons, sometimes helmets.
+static func random_item(floor_num: int, rng: RandomNumberGenerator, magic_find := 0.0) -> Dictionary:
+	if rng.randf() < HELMET_CHANCE:
+		return random_armor("helmet", floor_num, rng, magic_find)
+	return random_weapon(floor_num, rng, magic_find)
+
+
+## Rolls rarity, affixes and name. Magic: 1-2 affixes (named after them).
+## Rare: 3-4 affixes and a rare name. `magic_find` (percent) raises magic/rare chances.
+static func _roll_quality(slot: String, base_name: String, floor_num: int, rng: RandomNumberGenerator, magic_find: float) -> Dictionary:
 	var roll := rng.randf()
 	var mf := 1.0 + magic_find / 100.0
 	var rarity := "common"
-	var wname := base
+	var item_name := base_name
 	var ids: Array = []
 	if roll < 0.07 * mf:
 		rarity = "rare"
-		dmg += rng.randf_range(4.0, 7.0)
-		wname = RARE_NAMES[rng.randi() % RARE_NAMES.size()]
+		var names: Array = RARE_NAMES[slot]
+		item_name = names[rng.randi() % names.size()]
 		var n_pre := rng.randi_range(1, 2)
 		ids = _pick_affixes("prefix", n_pre, rng)
 		ids.append_array(_pick_affixes("suffix", rng.randi_range(3, 4) - n_pre, rng))
 	elif roll < 0.07 * mf + 0.3 * mf:
 		rarity = "magic"
-		dmg += rng.randf_range(2.0, 4.0)
 		var r2 := rng.randf()
 		var pre: Array = _pick_affixes("prefix", 1, rng) if r2 < 0.7 else []
 		var suf: Array = _pick_affixes("suffix", 1, rng) if (r2 > 0.4 or pre.is_empty()) else []
 		ids = pre + suf
 		if not pre.is_empty():
-			wname += " " + AFFIXES[pre[0]]["name"]
+			item_name += " " + AFFIXES[pre[0]]["name"]
 		if not suf.is_empty():
-			wname += " " + AFFIXES[suf[0]]["name"]
+			item_name += " " + AFFIXES[suf[0]]["name"]
 	var affixes: Array = []
 	for id in ids:
 		affixes.append(roll_affix(id, floor_num, rng))
-	return make_weapon(wname, dmg, rarity, affixes)
+	return {"rarity": rarity, "name": item_name, "affixes": affixes}
+
+
+static func random_weapon(floor_num: int, rng: RandomNumberGenerator, magic_find := 0.0) -> Dictionary:
+	var bases := bases_for("weapon", floor_num)
+	var base: String = bases[rng.randi() % bases.size()]
+	var q := _roll_quality("weapon", ITEM_BASES[base]["name"], floor_num, rng, magic_find)
+	var dmg: float = (6.0 + floor_num * 2.0 + rng.randf_range(0.0, 3.0)) * ITEM_BASES[base]["damage"]
+	dmg += {"common": 0.0, "magic": rng.randf_range(2.0, 4.0), "rare": rng.randf_range(4.0, 7.0)}[q["rarity"]]
+	return make_weapon(q["name"], dmg, q["rarity"], q["affixes"], base)
+
+
+static func random_armor(slot: String, floor_num: int, rng: RandomNumberGenerator, magic_find := 0.0) -> Dictionary:
+	var bases := bases_for(slot, floor_num)
+	var base: String = bases[rng.randi() % bases.size()]
+	var q := _roll_quality(slot, ITEM_BASES[base]["name"], floor_num, rng, magic_find)
+	var armor: float = ITEM_BASES[base]["armor"] + floor_num + rng.randf_range(0.0, 2.0)
+	armor += {"common": 0.0, "magic": 1.5, "rare": 3.0}[q["rarity"]]
+	return make_armor(base, q["name"], armor, q["rarity"], q["affixes"])
+
+
+## Armor of one item: +10% per upgrade level, halved when broken.
+static func armor_value(item: Dictionary) -> float:
+	var a: float = item.get("armor", 0.0) * (1.0 + 0.1 * item.get("plus", 0))
+	if item.get("durability", 1.0) <= 0.0:
+		a *= 0.5
+	return a
+
+
+## Share of incoming damage blocked by armor (diminishing returns).
+static func armor_reduction(armor: float) -> float:
+	return armor / (armor + 40.0)
 
 
 ## Effective damage: +10% per upgrade level, halved when the weapon is broken.
@@ -212,6 +334,13 @@ static func weapon_damage(w: Dictionary) -> float:
 	if w.get("durability", 1.0) <= 0.0:
 		d *= 0.5
 	return d
+
+
+static func item_label(item: Dictionary) -> String:
+	if item_slot(item) == "weapon":
+		return weapon_label(item)
+	var plus: String = " +%d" % item["plus"] if item["plus"] > 0 else ""
+	return "%s%s [armor %d]" % [item["name"], plus, int(armor_value(item))]
 
 
 static func weapon_label(w: Dictionary) -> String:
@@ -223,7 +352,8 @@ static func weapon_label(w: Dictionary) -> String:
 ## Gold the merchant pays for an item. Buying from him costs 3x this.
 static func item_value(w: Dictionary) -> int:
 	var affix_bonus: float = 1.0 + 0.2 * w.get("affixes", []).size()
-	return int(w["damage"] * 2.0 * (1.0 + 0.5 * w["plus"]) * RARITY_VALUE[w["rarity"]] * affix_bonus)
+	var power: float = w.get("damage", 0.0) * 2.0 + w.get("armor", 0.0) * 3.0
+	return int(power * (1.0 + 0.5 * w["plus"]) * RARITY_VALUE[w["rarity"]] * affix_bonus)
 
 
 ## Upgrade table, Mu Online style:
@@ -264,7 +394,7 @@ static func roll_loot(floor_num: int, rng: RandomNumberGenerator, is_boss := fal
 		elif r < 0.82:
 			drops.append({"type": "jewel", "jewel": roll_jewel(floor_num, rng, is_boss)})
 		elif r < 0.94 or is_boss:
-			drops.append({"type": "weapon", "weapon": random_weapon(floor_num + (2 if is_boss else 0), rng, magic_find + (100.0 if is_boss else 0.0))})
+			drops.append({"type": "item", "item": random_item(floor_num + (2 if is_boss else 0), rng, magic_find + (100.0 if is_boss else 0.0))})
 	if is_boss:
 		drops.append({"type": "jewel", "jewel": roll_jewel(floor_num, rng, true)})
 	return drops

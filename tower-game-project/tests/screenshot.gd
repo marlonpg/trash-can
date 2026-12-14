@@ -30,6 +30,13 @@ func _process(_delta: float) -> bool:
 	match frame:
 		5:
 			main.player.global_position = Vector3(-2, 0, 1)
+			# dress the hero to show equipment on the model: horned helm and a +9 (gold glow) axe
+			var GameData = load("res://scripts/game_data.gd")
+			main.state.equip_item(GameData.make_armor("elmo_cornudo", "Elmo Cornudo", 9.0, "rare"))
+			var axe: Dictionary = GameData.make_weapon("Machado", 14.0, "magic", [], "machado")
+			axe["plus"] = 9
+			main.state.equip_item(axe)
+			main.state.notify()
 			main._snap_camera()
 		130:
 			_shot("camp.png")

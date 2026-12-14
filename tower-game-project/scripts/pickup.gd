@@ -4,13 +4,14 @@ extends Node3D
 
 const FX := preload("res://scripts/fx.gd")
 const GameData := preload("res://scripts/game_data.gd")
+const CharacterRig := preload("res://scripts/character_rig.gd")
 
 signal collected(pickup: Node)
 
 const COLLECT_DIST := 1.1
 const MAGNET_DIST := 3.0
 
-## gold | potion | jewel | weapon | key | chest
+## gold | potion | jewel | item | key | chest
 var kind := "gold"
 var data: Dictionary = {}
 var _t := 0.0
@@ -33,9 +34,18 @@ func _ready() -> void:
 			var j := FX.mesh_instance(FX.box(Vector3(0.28, 0.28, 0.28)), FX.glow_mat(jc, 3.0))
 			j.rotation = Vector3(PI / 4, 0, PI / 4)
 			_visual.add_child(j)
-		"weapon":
-			var c: Color = GameData.RARITY_COLORS[data["weapon"]["rarity"]]
-			_visual.add_child(FX.mesh_instance(FX.box(Vector3(0.12, 0.12, 1.1)), FX.mat(c)))
+		"item":
+			var item: Dictionary = data["item"]
+			var c: Color = GameData.RARITY_COLORS[item["rarity"]]
+			# the real item model when there is one (same as what the hero will wear)
+			var scene := CharacterRig.item_scene(GameData.item_model(item))
+			if scene:
+				var model: Node3D = scene.instantiate()
+				model.scale = Vector3.ONE * (1.4 if GameData.item_slot(item) == "weapon" else 1.8)
+				model.position.y = -0.3 if GameData.item_slot(item) == "weapon" else 0.0
+				_visual.add_child(model)
+			else:
+				_visual.add_child(FX.mesh_instance(FX.box(Vector3(0.12, 0.12, 1.1)), FX.mat(c)))
 			var beam := FX.mesh_instance(FX.box(Vector3(0.05, 3.0, 0.05)), FX.mat(Color(c.r, c.g, c.b, 0.35), true), Vector3(0, 1.5, 0))
 			add_child(beam)
 		"key":

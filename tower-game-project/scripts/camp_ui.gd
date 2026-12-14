@@ -203,12 +203,23 @@ func _build_merchant() -> void:
 			_row(_item_text(w), GameData.RARITY_COLORS[w["rarity"]],
 				[["BUY (%d)" % price, _do_buy.bind(i), state.gold < price or state.bag_full()]])
 	else:
-		_content.add_child(_label("Equipped: " + _item_text(state.weapon), 20, GameData.RARITY_COLORS[state.weapon["rarity"]]))
+		_section("WEARING")
+		for slot in GameData.SLOTS:
+			var worn: Dictionary = state.equipment.get(slot, {})
+			if worn.is_empty():
+				_content.add_child(_label("%s: —" % GameData.SLOTS[slot]["name"], 18, Color(0.6, 0.55, 0.5)))
+			elif slot == "weapon":
+				_content.add_child(_label("%s: %s" % [GameData.SLOTS[slot]["name"], _item_text(worn)], 20, GameData.RARITY_COLORS[worn["rarity"]]))
+			else:
+				_row("%s: %s" % [GameData.SLOTS[slot]["name"], _item_text(worn)], GameData.RARITY_COLORS[worn["rarity"]],
+					[["TAKE OFF", _do_unequip.bind(slot), state.bag_full()]])
+		_section("BAG")
 		if state.bag.is_empty():
-			_content.add_child(_label("Your bag is empty. Weapons you find in the tower go here.", 18, PARCHMENT))
+			_content.add_child(_label("Your bag is empty. Weapons and helmets you find in the tower go here.", 18, PARCHMENT))
 		for i in state.bag.size():
 			var w: Dictionary = state.bag[i]
-			var better: bool = GameData.weapon_power(w) > GameData.weapon_power(state.weapon)
+			var worn_now: Dictionary = state.equipment.get(GameData.item_slot(w), {})
+			var better: bool = GameData.item_power(w) > GameData.item_power(worn_now)
 			_row(_item_text(w) + ("  ▲ better" if better else ""), GameData.RARITY_COLORS[w["rarity"]],
 				[["EQUIP", _do_equip.bind(i), false], ["SELL (%d)" % GameData.item_value(w), _do_sell.bind(i), false]])
 
@@ -232,8 +243,15 @@ func _do_sell(i: int) -> void:
 
 
 func _do_equip(i: int) -> void:
+	var slot := GameData.item_slot(state.bag[i])
 	state.equip(i)
-	_set_result("Equipped " + GameData.weapon_label(state.weapon), GOOD)
+	_set_result("Equipped " + GameData.item_label(state.equipment[slot]), GOOD)
+	_save()
+
+
+func _do_unequip(slot: String) -> void:
+	var err: String = state.unequip(slot)
+	_set_result("Put away in your bag." if err == "" else err, GOOD if err == "" else BAD)
 	_save()
 
 
@@ -283,8 +301,8 @@ func _save() -> void:
 func _item_text(w: Dictionary) -> String:
 	var lines := GameData.affix_lines(w)
 	if lines.is_empty():
-		return GameData.weapon_label(w)
-	return "%s   · %s" % [GameData.weapon_label(w), "  · ".join(lines)]
+		return GameData.item_label(w)
+	return "%s   · %s" % [GameData.item_label(w), "  · ".join(lines)]
 
 
 func _affixes(w: Dictionary) -> void:

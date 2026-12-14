@@ -17,7 +17,11 @@
   then `export_glb` to `assets/models/<name>.glb` and `save_blend` to `art/<name>.blend`.
 - Style: low-poly, dark Amazon jungle, Diablo-1 mood; 1 Blender unit = 1 m, hero ~1.8 m.
 - Models are built by scripts in `tower-game-project/art/scripts/` (edit the script, re-run it,
-  re-export), e.g. the hero: `build_hero.py` then `rig_hero.py` -> `assets/models/hero.glb`
-  with actions Idle, Run, Attack, Hit, Die. Blender faces -Y = Godot +Z (the `_visual` forward).
+  re-export) through `make_models.py` (`make_all`, `make_items`, `preview`, `lineup`).
+  Read `tower-game-project/art/README.md` first: item/socket conventions and how to add items
+  and equipment slots. Blender faces -Y = Godot +Z (the `_visual` forward).
+- Equipment must show on the character (Mu Online style): every item base in
+  `GameData.ITEM_BASES` needs a model; the smoke test fails if one is missing.
+- Camera is Diablo 3 style (no yaw, ~55 degrees down, perspective); keep it that way.
 - If `bridge.py` changes, re-copy it to
   `%APPDATA%\Blender Foundation\Blender\5.3\scripts\addons\tower_bridge.py`.

@@ -1,0 +1,54 @@
+# Art pipeline
+
+Every model is **built by a Python script in Blender** (driven by Claude through the Blender MCP,
+see `tools/blender_mcp/`). To change a model, edit its script and re-run it. Nothing is hand-made
+in the `.blend` files, they are just saved for inspection.
+
+```
+art/scripts/common.py       shared helpers + the dark-medieval palette
+art/scripts/build_hero.py   the hero mesh ("O Andarilho")
+art/scripts/rig_hero.py     skeleton, skinning, sockets, animations (Idle, Run, Attack, Hit, Die)
+art/scripts/build_items.py  one function per item model (weapons, helmets, ...)
+art/scripts/make_models.py  make_all() / make_hero() / make_items([...]) / preview(...) / lineup()
+```
+
+In Blender (through the MCP):
+
+```python
+MM = r".../art/scripts/make_models.py"
+mm = {"__file__": MM}
+exec(open(MM).read(), mm)
+mm["make_all"]()                                    # exports assets/models/hero.glb + items/*.glb
+mm["preview"](weapon="machado", helmet="helm_horned")   # then render_preview
+```
+
+## Conventions
+
+- Blender +Z up, models face **-Y**, 1 unit = 1 m. In Godot that becomes +Y up, facing **+Z**.
+- The hero is ~1.87 m tall.
+- **Items** have their origin at the attachment point:
+  - weapons: where the hand grips, blade/head along **+Z** (an axe's edge faces -Y);
+  - helmets: the center of the head (the head is an ellipsoid of radii 0.085 × 0.1 × 0.11).
+- **Sockets** on the hero (empties parented to bones → `BoneAttachment3D/socket_*` in Godot):
+  `socket_hand_R`, `socket_hand_L`, `socket_head`, `socket_back`.
+- **Parts** that equipment can hide are separate meshes in `hero.glb` (now: `Hood`).
+
+## Equipment shows on the character (Mu Online style)
+
+`scripts/character_rig.gd` puts each equipped item's model on its slot's socket and hides
+the parts the slot covers. Upgraded items glow: +7 blue, +9 gold, +12 red.
+
+**Add a new item** (e.g. a scimitar):
+1. Write `def cimitarra(P): ...` in `build_items.py` and add it to `ITEMS`.
+2. Run `make_items(["cimitarra"])` → `assets/models/items/cimitarra.glb`.
+3. Add `"cimitarra": {"slot": "weapon", "name": "Cimitarra", "model": "cimitarra", "damage": 1.1}`
+   to `ITEM_BASES` in `scripts/game_data.gd`. It now drops, sells and shows in the hand.
+
+**Add a new slot** (e.g. a shield):
+1. Add `"offhand": {"name": "Shield", "socket": "socket_hand_L", "hides": []}` to `SLOTS`
+   in `game_data.gd` (add a socket in `rig_hero.py` if none fits).
+2. Model the items and add bases with `"slot": "offhand"` (and `"armor"`).
+   Equip/unequip, saving, the trader's bag, auto-equip and the visuals all follow `SLOTS`.
+
+Body armor that has to bend with the body (chest, gloves, boots) needs skinned meshes on the
+hero's skeleton instead of a socket; that is the next step for `character_rig.gd`.

@@ -10,12 +10,17 @@ signal changed
 const BAG_SIZE := 16
 const POTION_PRICE := 25
 const MAX_POTIONS := 10
-const SAVE_VERSION := 1
+const SAVE_VERSION := 2
 
 var gold := 0
 var potions := 3
 var jewels := {"lapis": 0, "carnelian": 0, "obsidian": 0}
-var weapon: Dictionary = {}
+## What the hero is wearing: slot -> item ({} or missing = nothing). See GameData.SLOTS.
+var equipment: Dictionary = {}
+## Shortcut to the equipped weapon (there is always one).
+var weapon: Dictionary:
+	get: return equipment.get("weapon", {})
+	set(value): equipment["weapon"] = value
 var bag: Array = []
 var level := 1
 var xp := 0
@@ -37,7 +42,7 @@ func new_game() -> void:
 	gold = 0
 	potions = 3
 	jewels = {"lapis": 0, "carnelian": 0, "obsidian": 0}
-	weapon = GameData.starter_weapon()
+	equipment = {"weapon": GameData.starter_weapon()}
 	bag = []
 	level = 1
 	xp = 0
@@ -103,14 +108,48 @@ func buy(stock: Array, index: int) -> String:
 	return ""
 
 
-## Swaps the equipped weapon with one from the bag.
+## Equips an item from the bag in its slot; whatever was there goes back to the bag.
 func equip(index: int) -> void:
 	if index < 0 or index >= bag.size():
 		return
-	var w: Dictionary = bag[index]
-	bag[index] = weapon
-	weapon = w
+	var item: Dictionary = bag[index]
+	var old := equip_item(item)
+	if old.is_empty():
+		bag.remove_at(index)
+	else:
+		bag[index] = old
 	notify()
+
+
+## Puts an item in its slot and returns what was there before ({} if nothing).
+func equip_item(item: Dictionary) -> Dictionary:
+	var slot := GameData.item_slot(item)
+	var old: Dictionary = equipment.get(slot, {})
+	equipment[slot] = item
+	notify()
+	return old
+
+
+## Takes an item off into the bag. The weapon can't be removed. Returns "" or the reason.
+func unequip(slot: String) -> String:
+	if slot == "weapon":
+		return "You can't fight with bare hands in the tower."
+	if equipment.get(slot, {}).is_empty():
+		return "Nothing to take off."
+	if bag_full():
+		return "Your bag is full."
+	bag.append(equipment[slot])
+	equipment.erase(slot)
+	notify()
+	return ""
+
+
+## Total armor of everything worn.
+func armor() -> float:
+	var total := 0.0
+	for slot in equipment:
+		total += GameData.armor_value(equipment[slot])
+	return total
 
 
 func buy_potion() -> String:
@@ -222,7 +261,7 @@ func death_penalty() -> int:
 func to_dict() -> Dictionary:
 	return {
 		"version": SAVE_VERSION, "gold": gold, "potions": potions, "jewels": jewels,
-		"weapon": weapon, "bag": bag, "level": level, "xp": xp, "xp_to_next": xp_to_next,
+		"equipment": equipment, "bag": bag, "level": level, "xp": xp, "xp_to_next": xp_to_next,
 		"best_floor": best_floor, "curupira_defeated": curupira_defeated,
 	}
 
@@ -233,10 +272,16 @@ func from_dict(d: Dictionary) -> void:
 	potions = int(d.get("potions", 3))
 	for k in jewels.keys():
 		jewels[k] = int(d.get("jewels", {}).get(k, 0))
-	weapon = _fix_weapon(d.get("weapon", GameData.starter_weapon()))
+	equipment = {}
+	var saved: Dictionary = d.get("equipment", {"weapon": d.get("weapon", GameData.starter_weapon())})
+	for slot in saved:
+		if GameData.SLOTS.has(slot) and not saved[slot].is_empty():
+			equipment[slot] = _fix_item(saved[slot])
+	if weapon.is_empty():
+		weapon = GameData.starter_weapon()
 	bag = []
 	for w in d.get("bag", []):
-		bag.append(_fix_weapon(w))
+		bag.append(_fix_item(w))
 	level = int(d.get("level", 1))
 	xp = int(d.get("xp", 0))
 	xp_to_next = int(d.get("xp_to_next", 50))
@@ -244,19 +289,28 @@ func from_dict(d: Dictionary) -> void:
 	curupira_defeated = bool(d.get("curupira_defeated", false))
 
 
-## JSON turns ints into floats and older saves may miss fields.
-func _fix_weapon(w: Dictionary) -> Dictionary:
+## JSON turns ints into floats and older saves may miss fields (v1 weapons had no base/slot).
+func _fix_item(w: Dictionary) -> Dictionary:
 	var rarity: String = w.get("rarity", "common")
+	var slot: String = w.get("slot", "weapon")
+	var base: String = w.get("base", "")
+	if not GameData.ITEM_BASES.has(base):
+		base = GameData.guess_base({"name": w.get("name", ""), "slot": slot})
 	var max_dur: float = float(w.get("max_durability", GameData.MAX_DURABILITY[rarity]))
 	var affixes: Array = []
 	for a in w.get("affixes", []):
 		if GameData.AFFIXES.has(a.get("id", "")):
 			affixes.append({"id": a["id"], "value": int(a.get("value", 0))})
-	return {
-		"name": str(w.get("name", "?")), "damage": float(w.get("damage", 8.0)), "rarity": rarity,
+	var item := {
+		"base": base, "slot": slot, "name": str(w.get("name", "?")), "rarity": rarity,
 		"plus": int(w.get("plus", 0)), "durability": float(w.get("durability", max_dur)), "max_durability": max_dur,
 		"affixes": affixes,
 	}
+	if slot == "weapon":
+		item["damage"] = float(w.get("damage", 8.0))
+	else:
+		item["armor"] = float(w.get("armor", 3.0))
+	return item
 
 
 func save() -> void:

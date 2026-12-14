@@ -4,6 +4,7 @@ extends CharacterBody3D
 
 const FX := preload("res://scripts/fx.gd")
 const HERO_MODEL := preload("res://assets/models/hero.glb")
+const CharacterRig := preload("res://scripts/character_rig.gd")
 const GameData := preload("res://scripts/game_data.gd")
 
 signal health_changed(hp: float, max_hp: float)
@@ -43,8 +44,8 @@ var _attack_timer := 0.0
 var skill_timer := 0.0
 var _visual: Node3D
 var _anim: AnimationPlayer
-var _meshes: Array[MeshInstance3D] = []
-var _flash_mat: StandardMaterial3D
+## The hero model + everything he wears (see character_rig.gd).
+var rig
 var _torch: OmniLight3D
 var _flicker_t := 0.0
 
@@ -69,19 +70,17 @@ func _ready() -> void:
 	# "O Andarilho": rigged model made in Blender (art/scripts/build_hero.py + rig_hero.py)
 	_visual = Node3D.new()
 	add_child(_visual)
-	var model: Node3D = HERO_MODEL.instantiate()
-	_visual.add_child(model)
-	_anim = model.find_children("*", "AnimationPlayer", true, false)[0]
+	rig = CharacterRig.new()
+	_visual.add_child(rig)
+	rig.setup(HERO_MODEL)
+	# the hero lives on render layer 2 and is excluded from casting torch shadows
+	# (otherwise the overhead torch draws a black blob under the hero)
+	rig.render_layers = 2
+	rig.set_equipment(state.equipment)
+	_anim = rig.anim
 	for loop_name in ["Idle", "Run"]:
 		_anim.get_animation(loop_name).loop_mode = Animation.LOOP_LINEAR
 	_anim.play("Idle")
-	for m in model.find_children("*", "MeshInstance3D", true, false):
-		_meshes.append(m)
-	# red flash when hit, drawn on top of the real materials
-	_flash_mat = StandardMaterial3D.new()
-	_flash_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_flash_mat.albedo_color = Color(1, 0.15, 0.1, 0.45)
-	_flash_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 
 	# Diablo-style light radius: a flickering torch is the only real light in the forest.
 	_torch = OmniLight3D.new()
@@ -91,11 +90,8 @@ func _ready() -> void:
 	_torch.light_energy = TORCH_ENERGY
 	_torch.shadow_enabled = true
 	_torch.position = Vector3(0, 2.6, 0)
-	# the hero lives on render layer 2 and is excluded from casting torch shadows
-	# (otherwise the overhead torch draws a black blob under the hero)
 	_torch.shadow_caster_mask = 1
 	add_child(_torch)
-	_set_render_layer(_visual, 2)
 
 	max_hp = full_max_hp()
 	hp = max_hp
@@ -103,17 +99,21 @@ func _ready() -> void:
 	xp_changed.emit(state.xp, state.xp_to_next, state.level)
 
 
-## Total of one affix stat on the equipped gear (see GameData.AFFIXES).
+## Total of one affix stat on everything equipped (see GameData.AFFIXES).
 func stat(id: String) -> int:
-	return GameData.affix_value(state.weapon, id)
+	var total := 0
+	for slot in state.equipment:
+		total += GameData.affix_value(state.equipment[slot], id)
+	return total
 
 
 func full_max_hp() -> float:
 	return state.max_hp() + stat("life")
 
 
-## Call when gear changes: keeps the same HP percentage with the new max.
+## Call when gear changes: shows the new gear and keeps the same HP percentage with the new max.
 func refresh_stats() -> void:
+	rig.set_equipment(state.equipment)
 	var new_max := full_max_hp()
 	if absf(new_max - max_hp) > 0.01:
 		var ratio := hp / max_hp if max_hp > 0.0 else 1.0
@@ -130,13 +130,6 @@ func reset_floor_buffs() -> void:
 
 func light_radius() -> float:
 	return TORCH_RANGE + stat("light") + buff_light
-
-
-func _set_render_layer(node: Node, layer_bits: int) -> void:
-	if node is VisualInstance3D:
-		node.layers = layer_bits
-	for c in node.get_children():
-		_set_render_layer(c, layer_bits)
 
 
 func _process(delta: float) -> void:
@@ -279,6 +272,7 @@ func take_damage(amount: float, source: Node = null) -> void:
 	var thorns := stat("thorns")
 	if thorns > 0 and source != null and is_instance_valid(source) and not source.dead:
 		source.take_damage(float(thorns), global_position)
+	amount *= 1.0 - GameData.armor_reduction(state.armor())
 	hp = max(0.0, hp - amount)
 	FX.floating_text(get_parent(), global_position + Vector3(0, 2.2, 0), str(int(amount)), Color(1, 0.3, 0.3))
 	_set_flash(true)
@@ -295,8 +289,7 @@ func take_damage(amount: float, source: Node = null) -> void:
 
 
 func _set_flash(on: bool) -> void:
-	for m in _meshes:
-		m.material_overlay = _flash_mat if on else null
+	rig.flash(on)
 
 
 func heal(amount: float) -> void:

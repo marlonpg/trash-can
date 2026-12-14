@@ -78,8 +78,9 @@ func _process(_delta: float) -> bool:
 				main.camp_ui.open(id)
 				check(main.camp_ui.is_open(), "%s panel opens" % id)
 				main.camp_ui.close_panel()
-			check(main.camp_ui.stock.size() == 4, "river trader has 4 weapons for sale")
+			check(main.camp_ui.stock.size() == 4, "river trader has 4 items for sale")
 			test_state_rules()
+			test_equipment_visuals()
 			step = 3
 			wait = 3
 		3:
@@ -117,7 +118,7 @@ func _process(_delta: float) -> bool:
 			wait = 5
 		7:
 			var jewels_before: int = main.state.jewels["lapis"] + main.state.jewels["carnelian"] + main.state.jewels["obsidian"]
-			for kind in ["gold", "potion", "jewel", "weapon"]:
+			for kind in ["gold", "potion", "jewel", "item"]:
 				for p in pickups(kind):
 					tp(p.global_position)
 					p._process(0.016)
@@ -432,6 +433,99 @@ func test_state_rules() -> void:
 	check(t.load_save() and t.gold == 777 and t.weapon["plus"] == 4 and typeof(t.weapon["plus"]) == TYPE_INT and t.bag.size() == GameState.BAG_SIZE, "save/load round trip")
 	check(t.bag[0]["affixes"].size() == rare["affixes"].size() and typeof(t.bag[0]["affixes"][0]["value"]) == TYPE_INT, "affixes survive save/load")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(s.save_path))
+
+	# equipment slots
+	print("Equipment")
+	var e := GameState.new()
+	e.save_path = "user://test_equip.json"
+	check(e.equipment.keys() == ["weapon"], "a new game starts with only a weapon equipped")
+	var helm := GameData.random_armor("helmet", 2, e.rng)
+	check(GameData.item_slot(helm) == "helmet" and helm["armor"] > 0 and GameData.item_model(helm) != "", "helmets drop with armor and a model")
+	e.add_to_bag(helm)
+	e.equip(0)
+	check(e.equipment["helmet"] == helm and e.bag.is_empty(), "equipping a helmet fills the empty slot")
+	check(e.armor() > 0.0, "worn helmet gives armor (%.1f)" % e.armor())
+	var helm2 := GameData.make_armor("capuz", "Capuz de Couro", 3.0, "common")
+	e.add_to_bag(helm2)
+	e.equip(0)
+	check(e.equipment["helmet"] == helm2 and e.bag[0] == helm, "equipping swaps with the item in the same slot")
+	check(e.equipment["weapon"]["name"] == "Facão Enferrujado", "the weapon slot is not touched by a helmet")
+	check(e.unequip("weapon") != "", "the weapon can't be taken off")
+	check(e.unequip("helmet") == "" and not e.equipment.has("helmet") and e.bag.size() == 2, "helmet can be taken off into the bag")
+	e.equip(0)
+	e.save()
+	var e2 := GameState.new()
+	e2.save_path = e.save_path
+	check(e2.load_save() and e2.equipment.get("helmet", {}).get("base", "") == helm["base"] and typeof(e2.equipment["helmet"]["plus"]) == TYPE_INT, "equipment survives save/load")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(e.save_path))
+	# old (v1) saves: a single weapon without base/slot
+	var legacy := GameState.new()
+	legacy.from_dict({"version": 1, "gold": 5, "weapon": {"name": "Machado Cruel", "damage": 12.0, "rarity": "magic", "plus": 2.0},
+		"bag": [{"name": "Presa de Jaguar", "damage": 20.0, "rarity": "rare"}]})
+	check(legacy.weapon["base"] == "machado" and legacy.weapon["slot"] == "weapon" and legacy.weapon["plus"] == 2, "v1 saves load: weapon base guessed from its name")
+	check(GameData.item_model(legacy.bag[0]) != "", "v1 rare weapons get a model")
+	var slots_seen := {}
+	for i in 200:
+		slots_seen[GameData.item_slot(GameData.random_item(3, e.rng))] = true
+	check(slots_seen.has("weapon") and slots_seen.has("helmet"), "drops include weapons and helmets")
+	var missing: Array = []
+	for id in GameData.ITEM_BASES:
+		if not ResourceLoader.exists("res://assets/models/items/%s.glb" % GameData.ITEM_BASES[id]["model"]):
+			missing.append(id)
+	check(missing.is_empty(), "every item base has a 3D model %s" % str(missing))
+	check(GameData.armor_reduction(40.0) == 0.5 and GameData.armor_reduction(0.0) == 0.0, "armor reduction formula")
+
+
+## What the hero wears is shown on the model (Mu Online style).
+func test_equipment_visuals() -> void:
+	print("Equipment on the character")
+	var p = main.player
+	var rig = p.rig
+	var st = main.state
+	for socket in ["socket_hand_R", "socket_hand_L", "socket_head", "socket_back"]:
+		check(rig.has_socket(socket), "hero model has %s" % socket)
+	var wn = rig.item_node("weapon")
+	check(wn != null and wn.get_parent().name == "socket_hand_R", "the equipped facão is in the right hand")
+	check(rig.part_visible("Hood"), "the hood shows when no helmet is worn")
+	check(rig.item_node("helmet") == null, "no helmet node without a helmet")
+
+	var sword := GameData.make_weapon("Espada Teste", 12.0, "common", [], "espada")
+	st.equip_item(sword)
+	st.notify()
+	check(rig._equipped["weapon"]["key"].begins_with("espada/"), "equipping a sword swaps the model in the hand")
+	check(rig.item_node("weapon") != wn, "the old weapon model is removed")
+
+	var hp_before: float = p.hp
+	p.take_damage(20.0)
+	var loss_bare: float = hp_before - p.hp
+	var helm := GameData.make_armor("elmo_cornudo", "Elmo Cornudo", 9.0, "common")
+	st.equip_item(helm)
+	st.notify()
+	var hn = rig.item_node("helmet")
+	check(hn != null and hn.get_parent().name == "socket_head", "a helmet appears on the head")
+	check(not rig.part_visible("Hood"), "the helmet hides the hood")
+	check(hn.find_children("*", "MeshInstance3D", true, false)[0].layers == 2, "worn items use the hero's render layer")
+	hp_before = p.hp
+	p.take_damage(20.0)
+	check(hp_before - p.hp < loss_bare - 0.5, "armor reduces damage (%.1f -> %.1f)" % [loss_bare, hp_before - p.hp])
+	rig.flash(false)  # end the hit flash so the glow checks see the real overlay
+
+	st.weapon["plus"] = 9
+	st.notify()
+	var mesh = rig.item_node("weapon").find_children("*", "MeshInstance3D", true, false)[0]
+	check(mesh.material_overlay != null and mesh.material_overlay.blend_mode == BaseMaterial3D.BLEND_MODE_ADD, "a +9 weapon glows (Mu style)")
+	st.weapon["plus"] = 3
+	st.notify()
+	mesh = rig.item_node("weapon").find_children("*", "MeshInstance3D", true, false)[0]
+	check(mesh.material_overlay == null, "a +3 weapon does not glow")
+
+	st.unequip("helmet")
+	st.notify()
+	check(rig.item_node("helmet") == null and rig.part_visible("Hood"), "taking off the helmet shows the hood again")
+	st.bag.clear()
+	st.weapon = GameData.starter_weapon()
+	p.hp = p.max_hp
+	st.notify()
 
 
 func _finish() -> bool:

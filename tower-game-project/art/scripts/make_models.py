@@ -1,0 +1,95 @@
+"""Builds and exports every model of the game. Run inside Blender (through the MCP):
+
+    exec(open(r"<...>/art/scripts/make_models.py").read(), {"__file__": r"<...>/art/scripts/make_models.py"})
+
+then call one of:
+    make_all()                         hero + every item
+    make_hero()                        assets/models/hero.glb (+ art/hero.blend)
+    make_items(["espada", ...])        assets/models/items/<id>.glb
+    preview(weapon="espada", helmet="helm_horned")   hero wearing items, for render_preview
+"""
+import importlib
+import os
+import sys
+
+import bpy
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+import common  # noqa: E402
+import build_items  # noqa: E402
+
+importlib.reload(common)
+importlib.reload(build_items)
+
+
+def _run(name, ns):
+    path = os.path.join(HERE, name)
+    ns["__file__"] = path
+    exec(compile(open(path, encoding="utf-8").read(), path, "exec"), ns)
+    return ns
+
+
+def build_hero():
+    """Builds the rigged, animated hero in a fresh scene. Returns the script namespace."""
+    ns = _run("build_hero.py", {"__name__": "build_hero"})
+    return _run("rig_hero.py", ns)
+
+
+def make_hero():
+    build_hero()
+    path = common.export_glb(os.path.join(common.MODELS_DIR, "hero.glb"))
+    bpy.ops.wm.save_as_mainfile(filepath=os.path.join(common.PROJECT_DIR, "art", "hero.blend"))
+    return path
+
+
+def build_item(item_id):
+    """Builds one item at the origin and returns the joined object."""
+    builder, _slot = build_items.ITEMS[item_id]
+    parts = builder(common.palette())
+    return common.join(parts, item_id)
+
+
+def make_items(ids=None):
+    out = []
+    for item_id in ids or list(build_items.ITEMS):
+        common.new_scene()
+        ob = build_item(item_id)
+        out.append(common.export_glb(os.path.join(common.MODELS_DIR, "items", item_id + ".glb"), [ob]))
+    return out
+
+
+def make_all():
+    return {"hero": make_hero(), "items": make_items()}
+
+
+def preview(weapon=None, helmet=None, offhand=None, action="Idle", frame=0):
+    """Hero wearing items on his sockets (like the game does), posed at action/frame."""
+    ns = build_hero()
+    for item_id, socket, hides in ((weapon, "socket_hand_R", []), (offhand, "socket_hand_L", []),
+                                   (helmet, "socket_head", ["Hood"])):
+        if not item_id:
+            continue
+        ob = build_item(item_id)
+        ob.parent = bpy.data.objects[socket]
+        ob.matrix_parent_inverse.identity()
+        ob.matrix_basis.identity()
+        for part in hides:
+            bpy.data.objects[part].hide_render = True
+            bpy.data.objects[part].hide_set(True)
+    rig = ns["rig"]
+    rig.animation_data.action = bpy.data.actions[action]
+    bpy.context.scene.frame_set(frame)
+    return ns
+
+
+def lineup(ids=None, spacing=0.45):
+    """Every item side by side (weapons upright), for a quick look."""
+    common.new_scene()
+    common.preview_lights()
+    for i, item_id in enumerate(ids or list(build_items.ITEMS)):
+        ob = build_item(item_id)
+        ob.location.x = i * spacing
+        if build_items.ITEMS[item_id][1] == "helmet":
+            ob.location.z = 0.6

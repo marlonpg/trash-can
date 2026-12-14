@@ -1,0 +1,165 @@
+"""Equipment models. Each entry of ITEMS builds one item around the world origin.
+
+Item conventions (the hero's sockets expect them):
+  * weapons ("hand" sockets): origin = where the hand grips, blade/head along +Z,
+    flat side facing Y. An axe's edge faces -Y.
+  * helmets ("head" socket): origin = center of the head, face towards -Y.
+    The hero's head is an ellipsoid of radii (0.085, 0.1, 0.11): helmets must enclose it.
+
+To add an item: write a function here, add it to ITEMS, run make_models.py, then add the
+base to ITEM_BASES in scripts/game_data.gd with "model": "<id>".
+"""
+import math
+
+from common import (box, bezier, ellipsoid, lathe, place_along, prism, solidify, tube)
+
+
+# ----------------------------------------------------------------------------- weapons
+
+def facao(P):
+    """Machete: the first weapon everyone in the cave has."""
+    return [
+        lathe("grip", [(-0.09, 0.017, 0.015), (0.0, 0.019, 0.016), (0.08, 0.017, 0.015)], P["WOOD"], segs=8),
+        box("bolster", (0, 0, 0.088), (0.05, 0.022, 0.016), P["IRON"]),
+        prism("blade", [(-0.02, 0.095), (0.022, 0.095), (0.032, 0.34), (0.042, 0.5), (0.026, 0.57),
+                        (-0.006, 0.59), (-0.02, 0.5)], 0.006, P["RUST"]),
+    ]
+
+
+def adaga(P):
+    """Dagger / hunting knife."""
+    return [
+        lathe("grip", [(-0.06, 0.014, 0.013), (0.06, 0.015, 0.014)], P["LEATHER_DARK"], segs=8),
+        ellipsoid("pommel", (0, 0, -0.07), (0.02, 0.02, 0.018), P["BRONZE"], segs=8, rings=6),
+        box("guard", (0, 0, 0.066), (0.08, 0.016, 0.012), P["BRONZE"], bevel=0.003),
+        prism("blade", [(-0.017, 0.072), (0.017, 0.072), (0.013, 0.22), (0.0, 0.3), (-0.013, 0.22)],
+              0.007, P["STEEL"]),
+    ]
+
+
+def espada(P):
+    """Longsword."""
+    return [
+        lathe("grip", [(-0.1, 0.016, 0.016), (0.08, 0.018, 0.018)], P["LEATHER_DARK"], segs=8),
+        ellipsoid("pommel", (0, 0, -0.12), (0.028, 0.028, 0.03), P["BRONZE"], segs=8, rings=6),
+        box("guard", (0, 0, 0.095), (0.2, 0.03, 0.025), P["IRON_EDGE"], bevel=0.006),
+        lathe("blade", [(0.105, 0.022, 0.005), (0.82, 0.019, 0.005), (0.91, 0.001, 0.001)], P["STEEL"], segs=4),
+    ]
+
+
+def lanca(P):
+    """Spear: long wooden shaft, leaf-shaped iron head."""
+    return [
+        lathe("shaft", [(-0.75, 0.014, 0.014), (0.86, 0.016, 0.016)], P["WOOD"], segs=8),
+        lathe("binding", [(0.8, 0.021, 0.021), (0.88, 0.019, 0.019)], P["LEATHER"], segs=8),
+        prism("head", [(0.0, 0.86), (0.036, 0.96), (0.022, 1.08), (0.0, 1.16), (-0.022, 1.08), (-0.036, 0.96)],
+              0.012, P["STEEL"]),
+        lathe("butt", [(-0.8, 0.012, 0.012), (-0.74, 0.017, 0.017)], P["IRON"], segs=8),
+    ]
+
+
+def machado(P):
+    """Bearded war axe; the edge faces -Y."""
+    head = prism("head", [(0.0, 0.4), (0.05, 0.43), (0.12, 0.34), (0.15, 0.47), (0.13, 0.61), (0.05, 0.53),
+                          (0.0, 0.55)], 0.014, P["IRON_EDGE"])
+    head.rotation_euler.z = math.radians(-90)  # blade sticks out towards -Y
+    spike = prism("spike", [(0.0, 0.45), (0.0, 0.52), (0.07, 0.485)], 0.012, P["IRON"])
+    spike.rotation_euler.z = math.radians(90)  # back spike towards +Y
+    return [
+        lathe("haft", [(-0.13, 0.018, 0.016), (0.58, 0.017, 0.015)], P["WOOD"], segs=8),
+        box("socket", (0, 0, 0.48), (0.045, 0.05, 0.12), P["IRON"], bevel=0.005),
+        head, spike,
+    ]
+
+
+def clava(P):
+    """Hardwood club with iron studs."""
+    parts = [lathe("club", [(-0.13, 0.02, 0.02), (0.05, 0.022, 0.022), (0.3, 0.04, 0.04), (0.48, 0.055, 0.055),
+                            (0.55, 0.045, 0.045), (0.58, 0.0, 0.0)], P["WOOD"], segs=10, smooth=True),
+             lathe("wrap", [(-0.1, 0.024, 0.024), (0.04, 0.025, 0.025)], P["LEATHER"], segs=8)]
+    for ring, z, r in ((0, 0.36, 0.045), (1, 0.47, 0.055)):
+        for k in range(6):
+            a = 2 * math.pi * (k + 0.5 * ring) / 6
+            d = (math.cos(a), math.sin(a), 0.0)
+            stud = lathe(f"stud{ring}{k}", [(0.0, 0.012, 0.012), (0.035, 0.001, 0.001)], P["IRON_EDGE"], segs=5)
+            place_along(stud, (d[0] * r * 0.85, d[1] * r * 0.85, z), (d[0], d[1], z))
+            parts.append(stud)
+    return parts
+
+
+# ----------------------------------------------------------------------------- helmets
+
+def helm_leather(P):
+    """Capuz de Couro: leather coif with a riveted skullcap."""
+    coif = ellipsoid("coif", (0, 0.01, 0.0), (0.118, 0.132, 0.142), P["LEATHER"], segs=16, rings=12, z_min=-0.8)
+    import bmesh
+    bm = bmesh.new()
+    bm.from_mesh(coif.data)
+    hole = [f for f in bm.faces if f.calc_center_median().y < -0.05
+            and -0.075 < f.calc_center_median().z < 0.07 and abs(f.calc_center_median().x) < 0.072]
+    bmesh.ops.delete(bm, geom=hole, context="FACES")
+    bm.to_mesh(coif.data)
+    bm.free()
+    solidify(coif, 0.012)
+    cap = ellipsoid("cap", (0, 0.01, 0.005), (0.124, 0.138, 0.148), P["LEATHER_DARK"], segs=16, rings=12, z_min=0.15)
+    band = lathe("band", [(0.02, 0.123, 0.137, 0.01), (0.04, 0.12, 0.134, 0.01)], P["BRONZE"], segs=16,
+                 cap_top=False, cap_bottom=False)
+    solidify(band, 0.006)
+    neck = lathe("neck", [(-0.1, 0.105, 0.12, 0.01), (-0.17, 0.15, 0.16, 0.015)], P["LEATHER"], segs=16,
+                 cap_top=False, cap_bottom=False, smooth=True)
+    solidify(neck, 0.01)
+    return [coif, cap, band, neck]
+
+
+def helm_iron(P):
+    """Elmo de Ferro: conical nasal helm with a mail aventail."""
+    dome = lathe("dome", [(-0.025, 0.12, 0.135), (0.04, 0.122, 0.137), (0.1, 0.1, 0.112), (0.15, 0.055, 0.062),
+                          (0.19, 0.004, 0.004)], P["IRON"], segs=16, cap_bottom=False, smooth=True)
+    solidify(dome, 0.008)
+    rim = lathe("rim", [(-0.035, 0.125, 0.14), (-0.005, 0.126, 0.141)], P["BRONZE"], segs=16,
+                cap_top=False, cap_bottom=False)
+    solidify(rim, 0.008)
+    ribs = []
+    for k, a in enumerate((0, math.pi / 2, math.pi, 3 * math.pi / 2)):
+        x, y = math.sin(a), -math.cos(a)
+        rib = box(f"rib{k}", (0, 0, 0), (0.014, 0.008, 0.15), P["IRON_EDGE"])
+        place_along(rib, (x * 0.125, y * 0.139, 0.01), (x * 0.01, y * 0.01, 0.19))
+        rib.location = (x * 0.09, y * 0.1, 0.1)
+        ribs.append(rib)
+    nasal = box("nasal", (0, -0.147, -0.05), (0.022, 0.012, 0.1), P["IRON_EDGE"], bevel=0.003)
+    mail = lathe("aventail", [(-0.02, 0.123, 0.137), (-0.15, 0.145, 0.155)], P["MAIL"], segs=14,
+                 cap_top=False, cap_bottom=False, start=math.radians(40), sweep=math.radians(280), smooth=True)
+    solidify(mail, 0.008)
+    return [dome, rim, nasal, mail] + ribs
+
+
+def helm_horned(P):
+    """Elmo Cornudo: a great helm with bull horns and embers behind the eye slit."""
+    shell = lathe("shell", [(-0.15, 0.13, 0.145), (0.04, 0.132, 0.147), (0.1, 0.122, 0.135), (0.145, 0.08, 0.09),
+                            (0.16, 0.0, 0.0)], P["IRON"], segs=12, cap_bottom=False)
+    solidify(shell, 0.01)
+    parts = [shell,
+             box("brow", (0, -0.152, 0.05), (0.2, 0.022, 0.022), P["IRON_EDGE"], bevel=0.004),
+             box("cheek", (0, -0.152, 0.005), (0.2, 0.02, 0.02), P["IRON_EDGE"], bevel=0.004),
+             box("cross", (0, -0.158, -0.03), (0.022, 0.018, 0.22), P["IRON_EDGE"], bevel=0.004),
+             box("embers", (0, -0.14, 0.028), (0.13, 0.006, 0.012), P["EYES"]),
+             lathe("trim", [(-0.155, 0.134, 0.149), (-0.13, 0.134, 0.149)], P["BRONZE"], segs=12,
+                   cap_top=False, cap_bottom=False)]
+    for s in (-1, 1):
+        pts = bezier((0.11 * s, 0.0, 0.07), (0.27 * s, 0.0, 0.06), (0.25 * s, -0.08, 0.27), 8)
+        parts.append(tube(f"horn{s}", pts, [0.032 - 0.0042 * i for i in range(8)], P["BONE"], segs=8))
+    return parts
+
+
+ITEMS = {
+    # id: (builder, slot)   slot is informational; the game decides the socket from the item base
+    "facao": (facao, "weapon"),
+    "adaga": (adaga, "weapon"),
+    "espada": (espada, "weapon"),
+    "lanca": (lanca, "weapon"),
+    "machado": (machado, "weapon"),
+    "clava": (clava, "weapon"),
+    "helm_leather": (helm_leather, "helmet"),
+    "helm_iron": (helm_iron, "helmet"),
+    "helm_horned": (helm_horned, "helmet"),
+}

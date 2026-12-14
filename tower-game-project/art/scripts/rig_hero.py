@@ -1,12 +1,18 @@
 """Rigs and animates the hero built by build_hero.py (run that first, in the same Blender).
 
-Creates the armature, skins every piece into one mesh "Hero", attaches the sword to hand.R
-and makes the actions Idle, Run, Attack, Hit and Die (24 fps).
+Creates the armature, skins the body into one mesh "Hero" plus separate PARTS that equipment
+can hide (e.g. the hood under a helmet), adds equipment SOCKETS and makes the actions
+Idle, Run, Attack, Hit and Die (24 fps).
+
+Sockets are empties parented to bones; in Godot they become BoneAttachment3D/socket_* nodes.
+Equipped item models (assets/models/items/*.glb) are added as children of a socket with an
+identity transform, so every item only has to follow the item conventions in common.py.
 """
 import math
 
 import bpy
-from mathutils import Euler, Quaternion, Vector
+from common import apply_modifiers
+from mathutils import Euler, Matrix, Quaternion, Vector
 
 FPS = 24
 scene = bpy.context.scene
@@ -46,12 +52,6 @@ for name, (_h, _t, parent) in BONES.items():
 bpy.ops.object.mode_set(mode="OBJECT")
 
 # ----------------------------------------------------------------------------- skinning
-
-
-def apply_modifiers(ob):
-    bpy.context.view_layer.objects.active = ob
-    for m in list(ob.modifiers):
-        bpy.ops.object.modifier_apply(modifier=m.name)
 
 
 def rigid(ob, bone):
@@ -96,7 +96,10 @@ RIGID = [  # (name prefix, bone; "{s}" = side)
 ]
 TORSO = [(1.42, "chest"), (1.22, "spine"), (1.02, "hips")]
 
-meshes = [o for o in COL.objects if o.type == "MESH" and o.name != "Sword"]
+# Parts that stay separate meshes so equipment can hide them (Godot node name = object name).
+PARTS = ["Hood"]
+
+meshes = [o for o in COL.objects if o.type == "MESH"]
 for ob in meshes:
     apply_modifiers(ob)
     if ob.name == "Body":
@@ -121,9 +124,15 @@ bpy.context.view_layer.objects.active = rig
 bpy.ops.object.parent_set(type="ARMATURE_AUTO")
 assert len(body.vertex_groups) > 5, "automatic weights failed"
 
+for name in PARTS:
+    part = bpy.data.objects[name]
+    part.parent = rig
+    part.modifiers.new("Armature", "ARMATURE").object = rig
+
 bpy.ops.object.select_all(action="DESELECT")
 for ob in meshes:
-    ob.select_set(True)
+    if ob.name not in PARTS:
+        ob.select_set(True)
 bpy.context.view_layer.objects.active = body
 bpy.ops.object.join()
 hero = bpy.context.object
@@ -132,14 +141,27 @@ hero.data.name = "Hero"
 # merge duplicate materials left by the per-object material slots
 hero.data.materials.update()
 
-# sword follows the right hand
-sword = bpy.data.objects["Sword"]
-mw = sword.matrix_world.copy()
-sword.parent = rig
-sword.parent_type = "BONE"
-sword.parent_bone = "hand.R"
+# ----------------------------------------------------------------------------- sockets
+# (name, bone, world position, world rotation in degrees). The item's +Z axis points along the
+# socket's +Z: for hands that is the blade direction (down and a bit forward at rest).
+hand_r, hand_l = Vector(J["handR"][0]), Vector(J["handL"][0])
+SOCKETS = [
+    ("socket_hand_R", "hand.R", hand_r + Vector((0, -0.01, 0.0)), (160, 0, 8)),
+    ("socket_hand_L", "hand.L", hand_l + Vector((0, -0.01, 0.0)), (160, 0, -8)),
+    ("socket_head", "head", Vector((0, 0.0, 1.64)), (0, 0, 0)),
+    ("socket_back", "chest", Vector((0, 0.2, 1.25)), (0, 0, 0)),
+]
 bpy.context.view_layer.update()
-sword.matrix_world = mw
+for name, bone, pos, rot in SOCKETS:
+    empty = bpy.data.objects.new(name, None)
+    empty.empty_display_type = "ARROWS"
+    empty.empty_display_size = 0.08
+    COL.objects.link(empty)
+    empty.parent = rig
+    empty.parent_type = "BONE"
+    empty.parent_bone = bone
+    bpy.context.view_layer.update()
+    empty.matrix_world = Matrix.Translation(pos) @ Euler([math.radians(a) for a in rot]).to_matrix().to_4x4()
 
 # ----------------------------------------------------------------------------- animation helpers
 

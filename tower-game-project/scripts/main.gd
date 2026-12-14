@@ -33,8 +33,11 @@ const FLOOR_SPAWNS := {
 	2: ["jaguar", "monkey", "boa", "boa", "jaguar", "monkey"],
 	3: ["jaguar", "monkey", "boa"],
 }
-const CAM_PITCH := -62.0
-const CAM_DIST := 19.0
+## Diablo 3-style camera: looks "north" (no yaw, see FX.CAM_YAW), about 55 degrees down,
+## close enough to read the hero's gear.
+const CAM_PITCH := -55.0
+const CAM_DIST := 12.5
+const CAM_FOV := 50.0
 
 var rng := RandomNumberGenerator.new()
 var player: Player
@@ -125,7 +128,7 @@ func _ready() -> void:
 	hud.set_xp(state.xp, state.xp_to_next, state.level)
 
 	camera = Camera3D.new()
-	camera.fov = 45.0
+	camera.fov = CAM_FOV
 	camera.rotation = Vector3(deg_to_rad(CAM_PITCH), FX.CAM_YAW, 0)
 	add_child(camera)
 	camera.current = true
@@ -178,8 +181,8 @@ func _setup_environment() -> void:
 	_env.fog_enabled = true
 	_env.fog_mode = Environment.FOG_MODE_DEPTH
 	_env.fog_light_color = Color(0.01, 0.015, 0.012)
-	_env.fog_depth_begin = 21.0
-	_env.fog_depth_end = 32.0
+	_env.fog_depth_begin = CAM_DIST + 2.0
+	_env.fog_depth_end = CAM_DIST + 13.0
 	_env.fog_depth_curve = 1.2
 	var we := WorldEnvironment.new()
 	we.environment = _env
@@ -213,7 +216,7 @@ func enter_camp() -> void:
 	# the river trader restocks after every climb
 	camp_ui.stock = []
 	for i in 4:
-		camp_ui.stock.append(GameData.random_weapon(state.best_floor + 1, rng))
+		camp_ui.stock.append(GameData.random_item(state.best_floor + 1, rng))
 	player.global_position = Camp.SPAWN
 	player.velocity = Vector3.ZERO
 	_snap_camera()
@@ -687,7 +690,8 @@ func _refresh_inventory() -> void:
 	var color: Color = GameData.RARITY_COLORS[w["rarity"]]
 	if w["durability"] <= w["max_durability"] * 0.2:
 		color = Color(1, 0.35, 0.3)
-	hud.set_weapon(GameData.weapon_label(w) + dur, color)
+	var armor: float = state.armor()
+	hud.set_weapon(GameData.weapon_label(w) + dur + ("   armor %d" % int(armor) if armor > 0.0 else ""), color)
 
 
 # ---------------------------------------------------------------- events
@@ -755,8 +759,8 @@ func _on_pickup_collected(p) -> void:
 			state.add_jewel(kind)
 			var j: Dictionary = GameData.JEWELS[kind]
 			hud.toast("%s!  Take it to Raimundo, the blacksmith." % j["name"], j["color"])
-		"weapon":
-			_on_weapon_found(p.data["weapon"])
+		"item":
+			_on_item_found(p.data["item"])
 		"key":
 			has_key = true
 			_set_door_unlocked()
@@ -771,18 +775,18 @@ func _on_pickup_collected(p) -> void:
 	state.notify()
 
 
-## Better weapons are equipped right away (the old one goes to the bag); others go to the bag.
-## When the bag is full the weapon is sold on the spot.
-func _on_weapon_found(w: Dictionary) -> void:
+## Better items are equipped right away (the old one goes to the bag); others go to the bag.
+## When the bag is full the item is sold on the spot.
+func _on_item_found(w: Dictionary) -> void:
 	var color: Color = GameData.RARITY_COLORS[w["rarity"]]
-	if GameData.weapon_power(w) > GameData.weapon_power(state.weapon):
-		var old: Dictionary = state.weapon
-		state.weapon = w
-		if old["name"] != "Facão Enferrujado" or old["plus"] > 0:
+	var current: Dictionary = state.equipment.get(GameData.item_slot(w), {})
+	if GameData.item_power(w) > GameData.item_power(current):
+		var old: Dictionary = state.equip_item(w)
+		if not old.is_empty() and (old["name"] != "Facão Enferrujado" or old["plus"] > 0):
 			if not state.add_to_bag(old):
 				state.gold += GameData.item_value(old)
 		var lines := GameData.affix_lines(w)
-		hud.toast("Equipped: %s%s" % [GameData.weapon_label(w), ("\n" + ", ".join(lines)) if not lines.is_empty() else ""], color, 3.0)
+		hud.toast("Equipped: %s%s" % [GameData.item_label(w), ("\n" + ", ".join(lines)) if not lines.is_empty() else ""], color, 3.0)
 	elif state.add_to_bag(w):
 		hud.toast("%s → bag (%d/%d)" % [w["name"], state.bag.size(), GameState.BAG_SIZE], color.darkened(0.2), 1.6)
 	else:
