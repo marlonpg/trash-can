@@ -81,6 +81,7 @@ func _process(_delta: float) -> bool:
 				check(main.camp_ui.is_open(), "%s panel opens" % id)
 				main.camp_ui.close_panel()
 			check(main.camp_ui.stock.size() == 4, "river trader has 4 items for sale")
+			test_inventory_ui()
 			test_state_rules()
 			test_balance()
 			test_hardcore_and_vault()
@@ -390,6 +391,22 @@ func test_floor_features() -> void:
 			"chest": chest = atk.track_get_path(i)
 	check(shot.filter_enabled and shot.is_path_filtered(chest) and not shot.is_path_filtered(thigh),
 		"attack animation drives the upper body only (legs keep running)")
+	# the animation really plays (regression: a Transition with no state froze the hero)
+	var rig = main.player.rig
+	var sk: Skeleton3D = rig.find_children("*", "Skeleton3D", true, false)[0]
+	var thigh_i := sk.find_bone("thigh.L")
+	var arm_i := sk.find_bone("upper_arm.R")
+	rig.tree.set("parameters/loco/blend_amount", 1.0)
+	var leg_poses := {}
+	for i in 4:
+		rig.tree.advance(0.09)
+		leg_poses[str(sk.get_bone_pose_rotation(thigh_i))] = true
+	check(leg_poses.size() >= 3, "the legs move while running (%d poses)" % leg_poses.size())
+	var arm_before := sk.get_bone_pose_rotation(arm_i)
+	rig.play_attack(1.0)
+	rig.tree.advance(0.2)
+	check(rig.is_attacking() and not sk.get_bone_pose_rotation(arm_i).is_equal_approx(arm_before), "the attack swing moves the arm")
+	rig.tree.set("parameters/loco/blend_amount", 0.0)
 
 	# --- altars: every one has a fixed, known effect
 	check(main._altar != null, "every maze floor has an altar")
@@ -583,6 +600,45 @@ func test_state_rules() -> void:
 			missing.append(id)
 	check(missing.is_empty(), "every item base has a 3D model %s" % str(missing))
 
+
+
+## Mu Online style inventory: every item is one square with its icon, gear around the hero.
+func test_inventory_ui() -> void:
+	print("Inventory UI")
+	var ui = main.camp_ui
+	var st = main.state
+	st.bag.clear()
+	var helm := GameData.make_armor("elmo", "Elmo Teste", 6.0, "magic")
+	st.add_to_bag(helm)
+	ui.open("inventory")
+	var squares := 0
+	var with_icon := 0
+	var live: Array = []
+	for c in ui._content.get_children():
+		if not c.is_queued_for_deletion():
+			live.append_array(c.find_children("*", "Button", true, false))
+	for b in live:
+		if b.custom_minimum_size == Vector2(ui.SLOT_PX, ui.SLOT_PX):
+			squares += 1
+			if not b.find_children("*", "TextureRect", true, false).is_empty():
+				with_icon += 1
+	check(squares == GameState.BAG_SIZE + GameData.SLOTS.size(), "bag squares + equipment slots shown (%d)" % squares)
+	check(with_icon == 2, "worn weapon and bag helmet show their icons (%d)" % with_icon)
+	check(ui._preview != null and ui._preview.rig.item_node("weapon") != null, "the paper doll shows the hero holding his weapon")
+	ui._select("bag", 0)
+	check(ui._selected_item() == helm, "tapping a square selects the item")
+	ui._do_equip(0)
+	check(st.equipment.get("helmet", {}) == helm and ui._preview.rig.item_node("helmet") != null, "equip from the square: the doll wears it")
+	ui._select("worn", "helmet")
+	ui._do_unequip("helmet")
+	check(st.bag.size() == 1 and not st.equipment.has("helmet"), "take off from the doll slot")
+	ui.close_panel()
+	st.bag.clear()
+	var no_icon: Array = []
+	for id in GameData.ITEM_BASES:
+		if not ResourceLoader.exists("res://assets/icons/items/%s.png" % GameData.ITEM_BASES[id]["model"]):
+			no_icon.append(id)
+	check(no_icon.is_empty(), "every item base has an inventory icon %s" % str(no_icon))
 
 
 ## XP curve, attributes, monster levels and loot (the numbers in BALANCE.md).

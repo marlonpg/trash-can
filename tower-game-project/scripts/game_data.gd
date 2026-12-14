@@ -163,11 +163,14 @@ const RARITY_COLORS := {
 ## Equipment slots (Mu Online style: everything you wear shows on the character).
 ##   socket: where the item's model attaches on the character (see art/scripts/rig_hero.py)
 ##   hides:  body parts hidden while something is worn there (a helmet replaces the hood)
+##   ui:     where the slot sits around the hero in the inventory (fraction of the doll box);
+##           free spots for future slots: armor (0.5, 0.42) offhand (1, 0.38) gloves (0, 0.7)
+##           boots (1, 0.7) pants (0.5, 0.85) amulet (0.8, 0.08) ring (0.2, 0.08)
 ## To add a slot (chest, gloves, boots, shield...): add it here, add a socket in the rig if it
 ## needs one, and give some ITEM_BASES that slot. Everything else follows automatically.
 const SLOTS := {
-	"weapon": {"name": "Weapon", "socket": "socket_hand_R", "hides": []},
-	"helmet": {"name": "Helmet", "socket": "socket_head", "hides": ["Hood"]},
+	"weapon": {"name": "Weapon", "socket": "socket_hand_R", "hides": [], "ui": Vector2(0.0, 0.38)},
+	"helmet": {"name": "Helmet", "socket": "socket_head", "hides": ["Hood"], "ui": Vector2(0.5, 0.0)},
 }
 
 ## Item bases: what can drop or be sold.
@@ -243,6 +246,19 @@ static func item_slot(item: Dictionary) -> String:
 ## Model id of an item ("" when it has none): res://assets/models/items/<id>.glb
 static func item_model(item: Dictionary) -> String:
 	return ITEM_BASES.get(item.get("base", ""), {}).get("model", "")
+
+
+## Inventory icon (rendered in Blender next to the model, see art/scripts/icons.py).
+static func item_icon(item: Dictionary) -> Texture2D:
+	var path := "res://assets/icons/items/%s.png" % item_model(item)
+	return load(path) if ResourceLoader.exists(path) else null
+
+
+## One line describing the item kind: "Weapon · Espada · 14 damage".
+static func item_kind_line(item: Dictionary) -> String:
+	var base: Dictionary = ITEM_BASES.get(item.get("base", ""), {})
+	var stat := "%d damage" % int(weapon_damage(item)) if item_slot(item) == "weapon" else "%d armor" % int(armor_value(item))
+	return "%s · %s · %s" % [SLOTS[item_slot(item)]["name"], base.get("name", "?"), stat]
 
 
 ## Body parts hidden while this item is worn.

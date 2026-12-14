@@ -51,8 +51,19 @@ func _process(_delta: float) -> bool:
 		160:
 			_shot("blacksmith.png")
 			main.camp_ui.close_panel()
+			var GD = load("res://scripts/game_data.gd")
+			for i in 7:
+				main.state.vault.append(GD.random_item(3 + i, main.rng, 150.0))
+			for i in 5:
+				main.state.bag.append(GD.random_item(2 + i, main.rng, 150.0))
+			main.state.bag[0]["plus"] = 7
+			main.camp_ui.open("vault")
+			main.camp_ui._select("vault", 1)
+		178:
+			_shot("vault.png")
+			main.camp_ui.close_panel()
 			main.camp_ui.enter_tower.emit(1)
-		170:
+		190:
 			var p = main.player
 			var best = null
 			for x in get_nodes_in_group("enemies"):
@@ -62,9 +73,9 @@ func _process(_delta: float) -> bool:
 			main._snap_camera()
 			p.max_hp = 9999.0
 			p.hp = 9999.0
-		240:
+		260:
 			main.camp_ui.close_panel()
-		266:
+		286:
 			# show a telegraphed bite and the hero attacking while running
 			var p = main.player
 			for x in get_nodes_in_group("enemies"):
@@ -73,24 +84,25 @@ func _process(_delta: float) -> bool:
 					x._melee_windup(p)
 					break
 			p.move_input = Vector2(0.6, 0.0)
-		276:
+		296:
 			main.player.attack()
-		282:
+		302:
 			_shot("floor1.png")
 			main.player.move_input = Vector2.ZERO
 			var el = main._elite
 			main.player.global_position = el.global_position - Vector3(2.5, 0, 2.5)
 			el._aggro = true
 			main._snap_camera()
-		330:
+		350:
 			var el = main._elite
 			el._attack_timer = 0.0
 			el._sting_cd = 0.0
-		352:
+		372:
 			_shot("scorpion.png")
 			main.state.points = 10
 			main.open_inventory()
-		362:
+			main.camp_ui._select("bag", 0)
+		382:
 			_shot("character.png")
 			main.camp_ui.close_panel()
 			main.start_floor(3)
@@ -99,7 +111,7 @@ func _process(_delta: float) -> bool:
 			main.player.max_hp = 99999.0
 			main.player.hp = 99999.0
 			main._on_hp_changed(12.0, 100.0)
-		520:
+		540:
 			_shot("boss.png")
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_SAVE))
 			quit()

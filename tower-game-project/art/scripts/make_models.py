@@ -5,7 +5,7 @@
 then call one of:
     make_all()                         hero + every item
     make_hero()                        assets/models/hero.glb (+ art/hero.blend)
-    make_items(["espada", ...])        assets/models/items/<id>.glb
+    make_items(["espada", ...])        assets/models/items/<id>.glb + assets/icons/items/<id>.png
     make_monsters(["ant", ...])        assets/models/monsters/<id>.glb (+ art/<id>.blend)
     build_monster("ant")               build one monster in a fresh scene (for render_preview)
     preview(weapon="espada", helmet="helm_horned")   hero wearing items, for render_preview
@@ -22,10 +22,12 @@ if HERE not in sys.path:
 import common  # noqa: E402
 import build_items  # noqa: E402
 import creatures  # noqa: E402
+import icons  # noqa: E402
 
 importlib.reload(common)
 importlib.reload(build_items)
 importlib.reload(creatures)
+importlib.reload(icons)
 
 
 def _run(name, ns):
@@ -56,12 +58,23 @@ def build_item(item_id):
 
 
 def make_items(ids=None):
+    """Exports assets/models/items/<id>.glb and its inventory icon assets/icons/items/<id>.png."""
     out = []
     for item_id in ids or list(build_items.ITEMS):
         common.new_scene()
         ob = build_item(item_id)
         out.append(common.export_glb(os.path.join(common.MODELS_DIR, "items", item_id + ".glb"), [ob]))
+        make_icon(item_id)
     return out
+
+
+def make_icon(item_id):
+    common.new_scene()
+    common.preview_lights()
+    ob = build_item(item_id)
+    path = os.path.join(common.PROJECT_DIR, "assets", "icons", "items", item_id + ".png")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    return icons.render_icon(ob, path, build_items.ITEMS[item_id][1])
 
 
 def build_monster(monster_id, action="Idle", frame=0):

@@ -22,7 +22,7 @@ const NPCS := {
 		"pos": Vector3(-5.5, 0, 6.5), "color": Color(0.4, 0.32, 0.4), "prompt": "TALK",
 	},
 	"vault": {
-		"name": "Baú dos Sobreviventes", "title": "Vault · what you leave here is safe from death",
+		"name": "Baú dos Sobreviventes", "title": "Vault · safe from death",
 		"pos": Vector3(6.5, 0, 6.5), "color": Color(0.35, 0.22, 0.1), "prompt": "OPEN",
 	},
 	"gate": {

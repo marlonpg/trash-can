@@ -178,6 +178,8 @@ func setup_animations(idle := "Idle", run := "Run", attack := "Attack", hit := "
 	tree.anim_player = tree.get_path_to(anim)
 	tree.tree_root = bt
 	tree.active = true
+	# a Transition starts with NO state selected and then outputs nothing (frozen hero)
+	tree.set("parameters/state/transition_request", "alive")
 
 
 func _anim_node(anim_name: String) -> AnimationNodeAnimation:

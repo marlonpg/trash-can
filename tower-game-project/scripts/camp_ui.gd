@@ -8,6 +8,13 @@ extends CanvasLayer
 const GameData := preload("res://scripts/game_data.gd")
 const Camp := preload("res://scripts/camp.gd")
 const GameState := preload("res://scripts/game_state.gd")
+const HeroPreview := preload("res://scripts/hero_preview.gd")
+
+## Mu Online style item slots: one item = one square with its icon.
+const SLOT_PX := 72
+const DOLL_SIZE := Vector2(340, 400)
+const BAG_COLUMNS := 4
+const VAULT_COLUMNS := 8
 
 signal closed
 signal enter_tower(floor_num: int)
@@ -40,6 +47,10 @@ var _content: VBoxContainer
 var _current := ""
 var _merchant_tab := "buy"
 var _inv_tab := "character"
+## Selected item slot: {} or {"where": "bag"|"vault"|"worn", "key": index or slot name}.
+var _sel: Dictionary = {}
+## The hero wearing his gear (kept between refreshes; re-parented into each new layout).
+var _preview: HeroPreview
 var _result_text := ""
 var _result_color := PARCHMENT
 
@@ -77,6 +88,8 @@ func _ready() -> void:
 	titles.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(titles)
 	_title = _label("", 30, GOLD)
+	_title.clip_text = true
+	_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	titles.add_child(_title)
 	_subtitle = _label("", 18, PARCHMENT)
 	_subtitle.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -106,6 +119,7 @@ func open(id: String) -> void:
 	_result_text = ""
 	_merchant_tab = "buy"
 	_inv_tab = "character"
+	_sel = {}
 	_root.visible = true
 	refresh()
 
@@ -124,6 +138,8 @@ func close_panel() -> void:
 func refresh() -> void:
 	if not _root.visible:
 		return
+	if _preview and _preview.get_parent():
+		_preview.get_parent().remove_child(_preview)
 	for c in _content.get_children():
 		c.queue_free()
 	_gold.text = "Gold %d   " % state.gold
@@ -221,30 +237,13 @@ func _build_merchant() -> void:
 			_row(_item_text(w), GameData.RARITY_COLORS[w["rarity"]],
 				[["BUY (%d)" % price, _do_buy.bind(i), state.gold < price or state.bag_full()]])
 	else:
-		_section("WEARING")
-		for slot in GameData.SLOTS:
-			var worn: Dictionary = state.equipment.get(slot, {})
-			if worn.is_empty():
-				_content.add_child(_label("%s: —" % GameData.SLOTS[slot]["name"], 18, Color(0.6, 0.55, 0.5)))
-			elif slot == "weapon":
-				_content.add_child(_label("%s: %s" % [GameData.SLOTS[slot]["name"], _item_text(worn)], 20, GameData.RARITY_COLORS[worn["rarity"]]))
-			else:
-				_row("%s: %s" % [GameData.SLOTS[slot]["name"], _item_text(worn)], GameData.RARITY_COLORS[worn["rarity"]],
-					[["TAKE OFF", _do_unequip.bind(slot), state.bag_full()]])
-		_section("BAG")
-		if state.bag.is_empty():
-			_content.add_child(_label("Your bag is empty. Weapons and helmets you find in the tower go here.", 18, PARCHMENT))
-		for i in state.bag.size():
-			var w: Dictionary = state.bag[i]
-			var worn_now: Dictionary = state.equipment.get(GameData.item_slot(w), {})
-			var better: bool = GameData.item_power(w) > GameData.item_power(worn_now)
-			_row(_item_text(w) + ("  ▲ better" if better else ""), GameData.RARITY_COLORS[w["rarity"]],
-				[["EQUIP", _do_equip.bind(i), false], ["SELL (%d)" % GameData.item_value(w), _do_sell.bind(i), false]])
+		_gear_area(true)
 
 
 func _set_tab(tab: String) -> void:
 	_merchant_tab = tab
 	_result_text = ""
+	_sel = {}
 	refresh()
 
 
@@ -255,12 +254,14 @@ func _do_buy(i: int) -> void:
 
 
 func _do_sell(i: int) -> void:
+	_sel = {}
 	var value: int = state.sell(i)
 	_set_result("Sold for %d gold." % value, GOLD)
 	_save()
 
 
 func _do_equip(i: int) -> void:
+	_sel = {}
 	var slot := GameData.item_slot(state.bag[i])
 	state.equip(i)
 	_set_result("Equipped " + GameData.item_label(state.equipment[slot]), GOOD)
@@ -268,6 +269,7 @@ func _do_equip(i: int) -> void:
 
 
 func _do_unequip(slot: String) -> void:
+	_sel = {}
 	var err: String = state.unequip(slot)
 	_set_result("Put away in your bag." if err == "" else err, GOOD if err == "" else BAD)
 	_save()
@@ -319,23 +321,24 @@ func _build_vault() -> void:
 	_row("Jewels — carried %d/%d/%d  ·  vault %d/%d/%d" % [state.jewels["lapis"], state.jewels["carnelian"], state.jewels["obsidian"],
 		vj["lapis"], vj["carnelian"], vj["obsidian"]], Color(0.55, 0.7, 1.0),
 		[["STORE ALL", _do_jewels.bind(true), false], ["TAKE ALL", _do_jewels.bind(false), false]])
-	_section("YOU CARRY  (bag %d/%d)" % [state.bag.size(), GameState.BAG_SIZE])
+	_detail()
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 24)
+	_content.add_child(hb)
+	var left := VBoxContainer.new()
+	hb.add_child(left)
+	left.add_child(_label("YOUR BAG  %d/%d" % [state.bag.size(), GameState.BAG_SIZE], 18, Color(0.6, 0.5, 0.35)))
+	left.add_child(_grid(state.bag, GameState.BAG_SIZE, BAG_COLUMNS, "bag"))
+	var worn_row := HBoxContainer.new()
 	for slot in GameData.SLOTS:
-		var worn: Dictionary = state.equipment.get(slot, {})
-		if slot != "weapon" and not worn.is_empty():
-			_row("Worn: " + _item_text(worn), GameData.RARITY_COLORS[worn["rarity"]],
-				[["STORE", _do_store_worn.bind(slot), state.vault_full()]])
-	if state.bag.is_empty():
-		_content.add_child(_label("Your bag is empty.", 18, PARCHMENT))
-	for i in state.bag.size():
-		var w: Dictionary = state.bag[i]
-		_row(_item_text(w), GameData.RARITY_COLORS[w["rarity"]], [["STORE", _do_store.bind(i), state.vault_full()]])
-	_section("VAULT  (%d/%d)" % [state.vault.size(), GameState.VAULT_SIZE])
-	if state.vault.is_empty():
-		_content.add_child(_label("Nothing stored yet. Remember: dying drops everything you CARRY.", 18, PARCHMENT))
-	for i in state.vault.size():
-		var w: Dictionary = state.vault[i]
-		_row(_item_text(w), GameData.RARITY_COLORS[w["rarity"]], [["TAKE", _do_take.bind(i), state.bag_full()]])
+		if slot != "weapon":
+			worn_row.add_child(_slot_button(state.equipment.get(slot, {}), "worn", slot, GameData.SLOTS[slot]["name"]))
+	left.add_child(_label("WORN", 18, Color(0.6, 0.5, 0.35)))
+	left.add_child(worn_row)
+	var right := VBoxContainer.new()
+	hb.add_child(right)
+	right.add_child(_label("VAULT  %d/%d   (safe from death)" % [state.vault.size(), GameState.VAULT_SIZE], 18, Color(0.6, 0.5, 0.35)))
+	right.add_child(_grid(state.vault, GameState.VAULT_SIZE, VAULT_COLUMNS, "vault"))
 
 
 func _do_gold(direction: int) -> void:
@@ -351,18 +354,21 @@ func _do_jewels(deposit: bool) -> void:
 
 
 func _do_store(i: int) -> void:
+	_sel = {}
 	var err: String = state.store(i)
 	_set_result("Stored in the vault." if err == "" else err, GOOD if err == "" else BAD)
 	_save()
 
 
 func _do_store_worn(slot: String) -> void:
+	_sel = {}
 	var err: String = state.store_worn(slot)
 	_set_result("Stored in the vault." if err == "" else err, GOOD if err == "" else BAD)
 	_save()
 
 
 func _do_take(i: int) -> void:
+	_sel = {}
 	var err: String = state.take(i)
 	_set_result("Taken to your bag." if err == "" else err, GOOD if err == "" else BAD)
 	_save()
@@ -390,46 +396,27 @@ func _build_inventory() -> void:
 func _set_inv_tab(tab: String) -> void:
 	_inv_tab = tab
 	_result_text = ""
+	_sel = {}
 	refresh()
 
 
 func _build_character() -> void:
-	_section("LEVEL %d   ·   XP %d / %d   (%d to the next level)" % [state.level, state.xp, state.xp_to_next, state.xp_to_next - state.xp])
+	_gear_area(false)
+	var stats := VBoxContainer.new()
+	_content.add_child(stats)
+	stats.add_child(_label("LEVEL %d   ·   XP %d / %d   (%d to the next level)" % [state.level, state.xp, state.xp_to_next, state.xp_to_next - state.xp], 18, Color(0.6, 0.5, 0.35)))
 	if player != null:
-		var dmg: float = player.damage()
-		var aps: float = 1.0 / player.attack_cooldown()
 		var red: float = GameData.defense_reduction(state.defense(), state.level)
-		_content.add_child(_label("Life %d / %d     Damage %d     Attacks/s %.2f     Crit %d%%" % [
-			int(ceil(player.hp)), int(player.max_hp), roundi(dmg), aps, roundi(player.crit_chance() * 100.0)], 20, PARCHMENT))
-		_content.add_child(_label("Defense %d  (blocks %d%% of a level %d monster's hit)" % [
-			int(state.defense()), roundi(red * 100.0), state.level], 20, PARCHMENT))
+		stats.add_child(_label("Life %d / %d     Damage %d     Attacks/s %.2f     Crit %d%%     Defense %d (blocks %d%% vs level %d)" % [
+			int(ceil(player.hp)), int(player.max_hp), roundi(player.damage()), 1.0 / player.attack_cooldown(),
+			roundi(player.crit_chance() * 100.0), int(state.defense()), roundi(red * 100.0), state.level], 19, PARCHMENT))
+	stats.add_child(_label("Gold %d     Potions %d     Jewels %d/%d/%d" % [state.gold, state.potions,
+		state.jewels["lapis"], state.jewels["carnelian"], state.jewels["obsidian"]], 19, GOLD))
 	_section("ATTRIBUTES  —  %d point%s to spend" % [state.points, "" if state.points == 1 else "s"])
 	for id in GameData.STATS:
 		var st: Dictionary = GameData.STATS[id]
 		_row("%s %d   · %s" % [st["name"], state.stats[id], st["desc"]], GOLD if state.points > 0 else PARCHMENT,
 			[["+1", _do_stat.bind(id, 1), state.points <= 0], ["+5", _do_stat.bind(id, 5), state.points < 5]])
-	_section("WEARING")
-	for slot in GameData.SLOTS:
-		var worn: Dictionary = state.equipment.get(slot, {})
-		if worn.is_empty():
-			_content.add_child(_label("%s: —" % GameData.SLOTS[slot]["name"], 18, Color(0.6, 0.55, 0.5)))
-		elif slot == "weapon":
-			_content.add_child(_label("%s: %s" % [GameData.SLOTS[slot]["name"], _item_text(worn)], 20, GameData.RARITY_COLORS[worn["rarity"]]))
-		else:
-			_row("%s: %s" % [GameData.SLOTS[slot]["name"], _item_text(worn)], GameData.RARITY_COLORS[worn["rarity"]],
-				[["TAKE OFF", _do_unequip.bind(slot), state.bag_full()]])
-	_section("BAG  (%d/%d)   ·   Gold %d   ·   Potions %d   ·   Jewels %d/%d/%d" % [state.bag.size(), GameState.BAG_SIZE,
-		state.gold, state.potions, state.jewels["lapis"], state.jewels["carnelian"], state.jewels["obsidian"]])
-	if state.bag.is_empty():
-		_content.add_child(_label("Empty.", 18, PARCHMENT))
-	for i in state.bag.size():
-		var w: Dictionary = state.bag[i]
-		var worn_now: Dictionary = state.equipment.get(GameData.item_slot(w), {})
-		var buttons: Array = [["EQUIP", _do_equip.bind(i), false]]
-		if in_tower:
-			buttons.append(["DROP", _do_drop.bind(i), false])
-		_row(_item_text(w) + ("  ▲ better" if GameData.item_power(w) > GameData.item_power(worn_now) else ""),
-			GameData.RARITY_COLORS[w["rarity"]], buttons)
 	if state.has_corpse():
 		_section("YOUR REMAINS")
 		_content.add_child(_label("On Floor %d: %d items and %d gold. Die again before you recover them and they are lost forever." % [
@@ -440,10 +427,8 @@ func _build_vault_view() -> void:
 	_content.add_child(_label("Look only — open the Baú dos Sobreviventes in the camp to move things.", 18, Color(0.6, 0.55, 0.5)))
 	var vj: Dictionary = state.vault_jewels
 	_content.add_child(_label("Gold %d     Jewels %d/%d/%d" % [state.vault_gold, vj["lapis"], vj["carnelian"], vj["obsidian"]], 20, GOLD))
-	if state.vault.is_empty():
-		_content.add_child(_label("The vault is empty.", 18, PARCHMENT))
-	for w in state.vault:
-		_content.add_child(_label(_item_text(w), 20, GameData.RARITY_COLORS[w["rarity"]]))
+	_content.add_child(_grid(state.vault, GameState.VAULT_SIZE, VAULT_COLUMNS, "vault"))
+	_detail()
 
 
 func _do_stat(id: String, amount: int) -> void:
@@ -453,6 +438,7 @@ func _do_stat(id: String, amount: int) -> void:
 
 
 func _do_drop(i: int) -> void:
+	_sel = {}
 	var item: Dictionary = state.take_from_bag(i)
 	if item.is_empty():
 		return
@@ -464,6 +450,173 @@ func _unhandled_input(event: InputEvent) -> void:
 	if _root.visible and _current == "inventory" and event.is_action_pressed("inventory"):
 		get_viewport().set_input_as_handled()
 		close_panel()
+
+
+# ------------------------------------------------------------------ item slots (Mu style)
+
+## Equipment around the hero + the bag grid + the selected item's details, side by side.
+func _gear_area(_shop: bool) -> void:
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 20)
+	_content.add_child(hb)
+	hb.add_child(_doll())
+	var bag := VBoxContainer.new()
+	bag.add_child(_label("BAG  %d/%d" % [state.bag.size(), GameState.BAG_SIZE], 18, Color(0.6, 0.5, 0.35)))
+	bag.add_child(_grid(state.bag, GameState.BAG_SIZE, BAG_COLUMNS, "bag"))
+	hb.add_child(bag)
+	var info := VBoxContainer.new()
+	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hb.add_child(info)
+	_detail(info)
+
+
+## The hero (live 3D, wearing everything) with his equipment slots around him.
+func _doll() -> Control:
+	var doll := Panel.new()
+	doll.custom_minimum_size = DOLL_SIZE
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.03, 0.025, 0.02)
+	sb.border_color = Color(0.3, 0.22, 0.1)
+	sb.set_border_width_all(2)
+	doll.add_theme_stylebox_override("panel", sb)
+	if _preview == null:
+		_preview = HeroPreview.new()
+	_preview.show_equipment(state.equipment)
+	_preview.position = Vector2(50, 20)
+	_preview.size = DOLL_SIZE - Vector2(100, 30)
+	doll.add_child(_preview)
+	for slot in GameData.SLOTS:
+		var b := _slot_button(state.equipment.get(slot, {}), "worn", slot, GameData.SLOTS[slot]["name"])
+		var at: Vector2 = GameData.SLOTS[slot]["ui"]
+		b.position = Vector2(at.x * (DOLL_SIZE.x - SLOT_PX - 8) + 4, at.y * (DOLL_SIZE.y - SLOT_PX - 8) + 4)
+		doll.add_child(b)
+	return doll
+
+
+## `count` squares, `columns` wide; the first ones hold `items`.
+func _grid(items: Array, count: int, columns: int, where: String) -> GridContainer:
+	var g := GridContainer.new()
+	g.columns = columns
+	g.add_theme_constant_override("h_separation", 4)
+	g.add_theme_constant_override("v_separation", 4)
+	for i in count:
+		g.add_child(_slot_button(items[i] if i < items.size() else {}, where, i))
+	return g
+
+
+## One square: the item's icon on a frame in its rarity color, "+N" in the corner.
+func _slot_button(item: Dictionary, where: String, key, empty_text := "") -> Button:
+	var b := Button.new()
+	b.custom_minimum_size = Vector2(SLOT_PX, SLOT_PX)
+	b.size = b.custom_minimum_size
+	b.focus_mode = Control.FOCUS_NONE
+	var selected: bool = not item.is_empty() and _sel.get("where", "") == where and _sel.get("key") == key
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.06, 0.05, 0.045)
+	sb.border_color = Color(0.22, 0.18, 0.13)
+	sb.set_border_width_all(2)
+	if not item.is_empty():
+		var c: Color = GameData.RARITY_COLORS[item["rarity"]]
+		sb.border_color = c.darkened(0.35)
+		sb.bg_color = Color(c.r * 0.12, c.g * 0.12, c.b * 0.12) + Color(0.04, 0.035, 0.03)
+		if item.get("durability", 1.0) <= 0.0:
+			sb.bg_color = Color(0.25, 0.04, 0.03)
+	if selected:
+		sb.border_color = GOLD
+		sb.set_border_width_all(4)
+	for st in ["normal", "hover", "pressed", "disabled"]:
+		b.add_theme_stylebox_override(st, sb)
+	if item.is_empty():
+		b.disabled = true
+		if empty_text != "":
+			b.text = empty_text
+			b.add_theme_font_size_override("font_size", 13)
+			b.add_theme_color_override("font_disabled_color", Color(0.4, 0.35, 0.28))
+		return b
+	var icon := TextureRect.new()
+	icon.texture = GameData.item_icon(item)
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icon.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	icon.offset_left = 4
+	icon.offset_top = 4
+	icon.offset_right = -4
+	icon.offset_bottom = -4
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(icon)
+	if int(item.get("plus", 0)) > 0:
+		var l := _label("+%d" % item["plus"], 15, GOLD)
+		l.position = Vector2(4, 2)
+		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.add_child(l)
+	b.tooltip_text = GameData.item_label(item)
+	b.pressed.connect(_select.bind(where, key))
+	return b
+
+
+func _select(where: String, key) -> void:
+	_sel = {} if (_sel.get("where", "") == where and _sel.get("key") == key) else {"where": where, "key": key}
+	_result_text = ""
+	refresh()
+
+
+func _selected_item() -> Dictionary:
+	match _sel.get("where", ""):
+		"bag":
+			return state.bag[_sel["key"]] if _sel["key"] < state.bag.size() else {}
+		"vault":
+			return state.vault[_sel["key"]] if _sel["key"] < state.vault.size() else {}
+		"worn":
+			return state.equipment.get(_sel["key"], {})
+	return {}
+
+
+## Details of the selected item and what you can do with it here.
+func _detail(box: VBoxContainer = null) -> void:
+	if box == null:
+		box = VBoxContainer.new()
+		_content.add_child(box)
+	var item := _selected_item()
+	if item.is_empty():
+		box.add_child(_label("Tap an item to see it.", 18, Color(0.6, 0.55, 0.5)))
+		return
+	var where: String = _sel["where"]
+	box.add_child(_label(item["name"] + (" +%d" % item["plus"] if item["plus"] > 0 else ""), 24, GameData.RARITY_COLORS[item["rarity"]]))
+	box.add_child(_label(GameData.item_kind_line(item), 18, PARCHMENT))
+	var dur_color := BAD if item["durability"] <= item["max_durability"] * 0.2 else PARCHMENT
+	box.add_child(_label("Durability %d / %d%s" % [ceil(item["durability"]), item["max_durability"], "  BROKEN" if item["durability"] <= 0.0 else ""], 16, dur_color))
+	for line in GameData.affix_lines(item):
+		box.add_child(_label("  " + line, 17, Color(0.55, 0.7, 1.0)))
+	if where != "worn":
+		var worn_now: Dictionary = state.equipment.get(GameData.item_slot(item), {})
+		if GameData.item_power(item) > GameData.item_power(worn_now):
+			box.add_child(_label("▲ better than what you wear", 17, GOOD))
+	var buttons: Array = []
+	match [_current, where]:
+		["merchant", "bag"]:
+			buttons = [["EQUIP", _do_equip.bind(_sel["key"]), false], ["SELL (%d)" % GameData.item_value(item), _do_sell.bind(_sel["key"]), false]]
+		["inventory", "bag"]:
+			buttons = [["EQUIP", _do_equip.bind(_sel["key"]), false]]
+			if in_tower:
+				buttons.append(["DROP", _do_drop.bind(_sel["key"]), false])
+		["merchant", "worn"], ["inventory", "worn"]:
+			if _sel["key"] != "weapon":
+				buttons = [["TAKE OFF", _do_unequip.bind(_sel["key"]), state.bag_full()]]
+		["vault", "bag"]:
+			buttons = [["STORE", _do_store.bind(_sel["key"]), state.vault_full()]]
+		["vault", "worn"]:
+			if _sel["key"] != "weapon":
+				buttons = [["STORE", _do_store_worn.bind(_sel["key"]), state.vault_full()]]
+		["vault", "vault"]:
+			buttons = [["TAKE", _do_take.bind(_sel["key"]), state.bag_full()]]
+	if not buttons.is_empty():
+		var hb := HBoxContainer.new()
+		hb.add_theme_constant_override("separation", 8)
+		for bt in buttons:
+			var btn := _button(bt[0], bt[1])
+			btn.disabled = bt[2]
+			hb.add_child(btn)
+		box.add_child(hb)
 
 
 # ------------------------------------------------------------------ helpers

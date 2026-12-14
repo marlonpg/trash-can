@@ -9,6 +9,7 @@ art/scripts/common.py       shared helpers + the dark-medieval palette
 art/scripts/build_hero.py   the hero mesh ("O Andarilho")
 art/scripts/rig_hero.py     skeleton, skinning, sockets, animations (Idle, Run, Attack, Hit, Die)
 art/scripts/build_items.py  one function per item model (weapons, helmets, ...)
+art/scripts/icons.py        inventory icons: each item rendered to assets/icons/items/<id>.png
 art/scripts/creatures.py    monsters: rigid-skinned bugs (ant, scorpion) with their actions
 art/scripts/make_models.py  make_all() / make_hero() / make_items([...]) / make_monsters([...])
                             / build_monster(id, action, frame) / preview(...) / lineup()
@@ -23,6 +24,12 @@ exec(open(MM).read(), mm)
 mm["make_all"]()                                    # exports assets/models/hero.glb + items/*.glb
 mm["preview"](weapon="machado", helmet="helm_horned")   # then render_preview
 ```
+
+## Inventory icons
+
+The inventory is Mu Online style: every item is one square showing its icon. `make_items()` also
+renders each item's icon (`make_icon(id)`: 128 px, transparent, weapons diagonal or upright with
+the widest side to the camera, helmets in 3/4 view). The smoke test fails if a base has no icon.
 
 ## Monsters
 
