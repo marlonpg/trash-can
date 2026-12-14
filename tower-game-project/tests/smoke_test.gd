@@ -299,6 +299,25 @@ func _process(_delta: float) -> bool:
 					if bl[1] <= f.COLLIDER_R and f._dist_at(bl[0]) < f.EDGE_IN - 0.3:  # landmarks in glades are on purpose
 						intrude += 1
 				check(intrude == 0, "blockers stay outside the painted path (%d inside)" % intrude)
+				# landmark clearings: set piece + guarded chest + a story when you step in
+				var lm_ok := 0
+				for l in main.landmarks:
+					var chest := false
+					for q in pickups("chest"):
+						if q.global_position.distance_to(l["pos"]) < 1.5:
+							chest = true
+					var champ := false
+					for x in enemies():
+						if x.champion != "" and x.home.distance_to(l["pos"]) < 4.0:
+							champ = true
+					if chest and champ and l["def"]["wet"] == main._water.has(l["cell"]):
+						lm_ok += 1
+				check(main.landmarks.size() == 2 and lm_ok == 2, "floor %d has 2 landmark clearings with a guarded chest (%s)" % [main.floor_num, main.landmarks.map(func(l): return l["def"]["id"])])
+				if not main.landmarks.is_empty():
+					var l0: Dictionary = main.landmarks[0]
+					tp(l0["pos"])
+					main._check_landmarks()
+					check(l0["found"] and main.hud._toast.text == l0["def"]["text"], "stepping into a landmark tells its story")
 			if main.floor_num == 3:
 				var wet := 0
 				var dry_fish := 0

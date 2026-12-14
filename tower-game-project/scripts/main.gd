@@ -69,6 +69,35 @@ const FLOORS := {
 			"trees": 0.45, "logs": 0.1, "leaves": 0.3, "ferns": 0.1,
 			"fog": Color(0.04, 0.012, 0.005), "mist": Color(0.4, 0.2, 0.12, 0.35), "shafts": 0.0, "motes": "embers", "mote_color": Color(1.0, 0.45, 0.1, 0.9), "wet": 0.2, "kapok": 0.3, "roots": 0.3, "rocks": 0.1}},
 }
+## Landmark clearings: two hand-made set pieces per floor (2-4), each with a guarded chest.
+##   props: [model id, offset from the clearing centre (x, z, turned to face the camera), scale]
+##   guards: [monster, how many] (one of them is always a champion); wet: needs a flooded clearing
+const LANDMARKS := {
+	2: [
+		{"id": "tapper_camp", "name": "Rubber tappers' camp", "wet": false, "light": Color(1.0, 0.6, 0.25), "guards": ["coral", 2],
+			"props": [["tapper_hut", Vector2(0.0, -1.2), 1.0]],
+			"text": "An abandoned rubber tappers' camp. Whoever lived here left in a hurry..."},
+		{"id": "spider_nest", "name": "Armadeira nest", "wet": false, "light": Color(0.7, 0.8, 0.9), "guards": ["armadeira", 4],
+			"props": [["spider_web", Vector2(-2.0, -1.6), 1.1], ["spider_web", Vector2(2.1, -0.8), 0.9], ["spider_web", Vector2(0.2, -2.6), 1.2], ["skeleton", Vector2(0.9, 0.9), 1.0]],
+			"text": "Webs everywhere, and egg sacs... you walked into the armadeiras' nest."},
+	],
+	3: [
+		{"id": "stilt_house", "name": "Sunken stilt house", "wet": true, "light": Color(0.5, 0.8, 0.85), "guards": ["piranha", 4],
+			"props": [["stilt_ruin", Vector2(0.0, -1.0), 1.0]],
+			"text": "A stilt house, half swallowed by the flood. Something glints under the planks."},
+		{"id": "canoe", "name": "Wrecked canoe", "wet": true, "light": Color(0.45, 0.75, 0.9), "guards": ["poraque", 1],
+			"props": [["canoe_wreck", Vector2(-0.6, -0.6), 1.0], ["reeds", Vector2(1.4, -1.2), 1.2], ["reeds", Vector2(-1.8, 0.6), 1.0]],
+			"text": "A dugout canoe, holed and half sunk. Its owner never made it out of the water."},
+	],
+	4: [
+		{"id": "hive", "name": "Hive tree", "wet": false, "light": Color(1.0, 0.65, 0.15), "guards": ["abelha", 6],
+			"props": [["hive_tree", Vector2(0.0, -1.6), 1.1]],
+			"text": "A dead giant full of honeycomb. The buzzing gets louder..."},
+		{"id": "urns", "name": "Marajoara urns", "wet": false, "light": Color(0.9, 0.45, 0.3), "guards": ["abelha", 4],
+			"props": [["urns", Vector2(0.0, -1.2), 1.1], ["skeleton", Vector2(1.5, 0.2), 1.0]],
+			"text": "Painted funeral urns of an ancient people. Some have been broken open..."},
+	],
+}
 ## Which monsters appear on each floor (weighted by repetition). Water animals only spawn
 ## in flooded cells. Floor 5 = the animals the Curupira calls.
 const FLOOR_SPAWNS := {
@@ -106,6 +135,8 @@ var _intro_shown := false
 var _altar: Node3D
 var _altar_id := ""
 var _altar_used := false
+## This floor's landmark clearings: [{"def", "cell", "pos", "found"}]
+var landmarks: Array = []
 var _altar_rune_mat: StandardMaterial3D
 ## Extra gold-find % for this floor (Altar de Sangue).
 var _floor_gold_bonus := 0.0
@@ -339,6 +370,7 @@ func start_floor(n: int) -> void:
 	_floor_gold_bonus = 0.0
 	_altar = null
 	_altar_used = false
+	landmarks.clear()
 	_fires.clear()
 	has_key = false
 	_door_open = false
@@ -425,7 +457,9 @@ func _build_maze_floor(info: Dictionary) -> void:
 	else:
 		_build_forest(maze["walls"], info["cols"], info["rows"], theme, true, [maze["start"], maze["key"], maze["door"]])
 	_build_water()
-	_decorate(maze["cells"], theme)
+	_pick_landmarks(maze)
+	var plain: Array = maze["cells"].filter(func(c): return not landmarks.any(func(l): return l["cell"] == c))
+	_decorate(plain, theme)
 
 	player.global_position = _center(maze["start"])
 	player.velocity = Vector3.ZERO
@@ -440,6 +474,8 @@ func _build_maze_floor(info: Dictionary) -> void:
 		_guardian = _spawn_enemy(info["boss"], _center(maze["key"]), "", info["boss_level"])
 	else:
 		_spawn_pickup("key", {}, _center(maze["key"]))
+
+	_build_landmarks()
 
 	# Monsters in packs: never in the starting cell or right next to it, nor in the boss's lair.
 	var spawn_cells: Array = []
@@ -488,7 +524,7 @@ func _build_maze_floor(info: Dictionary) -> void:
 	# one mysterious altar per floor, away from the start, key and door
 	var altar_cells: Array = []
 	for c in _cells:
-		if c != maze["start"] and c != maze["key"] and c != maze["door"]:
+		if c != maze["start"] and c != maze["key"] and c != maze["door"] and not landmarks.any(func(l): return l["cell"] == c):
 			altar_cells.append(c)
 	var ids := GameData.ALTARS.keys()
 	_build_altar(_forest.free_spot(_center(altar_cells[rng.randi() % altar_cells.size()])), ids[rng.randi() % ids.size()])
@@ -629,6 +665,69 @@ func _prop(id: String, pos: Vector3, scale_range := Vector2(0.85, 1.2)) -> Node3
 	n.scale = Vector3.ONE * rng.randf_range(scale_range.x, scale_range.y)
 	_level.add_child(n)
 	return n
+
+
+## Two landmark clearings: roomy, no big rock/tree island in them, not the start/key/door.
+func _pick_landmarks(maze: Dictionary) -> void:
+	var defs: Array = LANDMARKS.get(floor_num, [])
+	var dist: Dictionary = maze["dist_from_start"]
+	var used: Array = [maze["start"], maze["key"], maze["door"]]
+	for d in defs:
+		var best := Vector2i(-1, -1)
+		var best_score := -INF
+		for c in _cells:
+			if c in used or dist.get(c, 0) < 2 or _water.has(c) != d["wet"]:
+				continue
+			if not d["wet"] and _forest and not _forest.is_clear(_center(c), 2.6):
+				continue
+			var score := _radius(c) + rng.randf() * 1.5
+			for l in landmarks:  # spread them out
+				score -= 6.0 if absi(l["cell"].x - c.x) + absi(l["cell"].y - c.y) < 2 else 0.0
+			if score > best_score:
+				best_score = score
+				best = c
+		if best.x < 0:
+			continue
+		used.append(best)
+		landmarks.append({"def": d, "cell": best, "pos": _center(best), "found": false})
+
+
+func _build_landmarks() -> void:
+	var info: Dictionary = FLOORS[floor_num]
+	var lvl: int = info["levels"][1]
+	for l in landmarks:
+		var d: Dictionary = l["def"]
+		var c: Vector3 = l["pos"]
+		var turn := FX.CAM_YAW  # set pieces face the camera
+		for pr in d["props"]:
+			var off: Vector2 = Vector2(pr[1]).rotated(-turn)
+			var n := _prop(pr[0], c + Vector3(off.x, 0, off.y), Vector2(pr[2], pr[2]))
+			if n:
+				n.rotation.y = turn + rng.randf_range(-0.25, 0.25)
+		# its own light: a landmark should catch the eye from the next path over
+		var glow := OmniLight3D.new()
+		glow.light_color = d["light"]
+		glow.light_energy = 1.3
+		glow.omni_range = 7.0
+		glow.position = c + Vector3(0, 2.6, 0)
+		_level.add_child(glow)
+		_spawn_pickup("chest", {}, c + Vector3(0.6, 0, 0.6))
+		var type: String = d["guards"][0]
+		var count: int = d["guards"][1]
+		var ids := GameData.CHAMPIONS.keys()
+		for k in count:
+			var a := TAU * k / count + rng.randf()
+			var e = _spawn_enemy(type, c + Vector3(cos(a), 0, sin(a)) * minf(2.2, _radius(l["cell"]) * 0.6), ids[rng.randi() % ids.size()] if k == 0 else "", lvl)
+			if GameData.ENEMIES[type].get("water", false):
+				e.home = c
+
+
+## First time you step into a landmark clearing: its story.
+func _check_landmarks() -> void:
+	for l in landmarks:
+		if not l["found"] and _flat_dist(player.global_position, l["pos"]) < _radius(l["cell"]) + 0.5:
+			l["found"] = true
+			hud.toast(l["def"]["text"], Color(0.95, 0.82, 0.55), 3.5)
 
 
 func _decorate(cells: Array, theme: Dictionary = {}) -> void:
@@ -821,6 +920,7 @@ func _process(delta: float) -> void:
 		_update_boss_bar()
 		_check_door()
 		_check_altar()
+		_check_landmarks()
 		_update_fires(delta)
 
 

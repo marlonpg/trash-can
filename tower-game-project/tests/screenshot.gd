@@ -135,12 +135,30 @@ func _process(_delta: float) -> bool:
 			_shot("map.png")
 			main.hud.minimap.set_full(false)
 		450:
+			_at_landmark(0)
+		456:
+			_shot("landmark2a.png")
+			_at_landmark(1)
+		462:
+			_shot("landmark2b.png")
 			_visit(3, "poraque")
 		500:
 			_shot("floor3.png")
+			_at_landmark(0)
+		506:
+			_shot("landmark3a.png")
+			_at_landmark(1)
+		512:
+			_shot("landmark3b.png")
 			_visit(4, "abelha")
 		560:
 			_shot("floor4.png")
+			_at_landmark(0)
+		566:
+			_shot("landmark4a.png")
+			_at_landmark(1)
+		572:
+			_shot("landmark4b.png")
 			var o = main._guardian
 			main.player.global_position = o.global_position - Vector3(3, 0, 3)
 			o._aggro = true
@@ -158,6 +176,19 @@ func _process(_delta: float) -> bool:
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_SAVE))
 			quit()
 	return false
+
+
+## Stands the hero in front of landmark k of this floor (guards calmed down for the picture).
+func _at_landmark(k: int) -> void:
+	if k >= main.landmarks.size():
+		return
+	var pos: Vector3 = main.landmarks[k]["pos"]
+	main.player.global_position = pos + Vector3(0.8, 0, 1.6)
+	main.landmarks[k]["found"] = true  # no story toast over the picture
+	for x in get_nodes_in_group("enemies"):
+		if x.home.distance_to(pos) < 5.0:
+			x.queue_free()
+	main._snap_camera()
 
 
 ## Starts floor n next to a monster of the given type.

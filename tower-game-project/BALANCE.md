@@ -123,6 +123,14 @@ Champions add two "normal" rolls with +50% magic find, plus a 40% chance of a je
 - A floor 1 clear gives about 60–100 gold, plus the boss's and the chest's drops.
 - For comparison, a potion costs 25 gold.
 
+**Landmark clearings (floors 2–4):** two per floor, picked from the floor's set (`main.gd` `LANDMARKS`).
+
+- Each has a chest (3 loot rolls at item level +1, plus a jewel) guarded by a small pack at the floor's top monster level. One guard is always a champion.
+- Floor 2: rubber tappers' camp (2 corais) or armadeira nest (4 armadeiras).
+- Floor 3: sunken stilt house (4 piranhas) or wrecked canoe (1 poraquê); both in flooded clearings.
+- Floor 4: hive tree (6 bees) or Marajoara urns (4 bees).
+- Guards are extra monsters on top of the floor's count.
+
 **Jewels:** Lapis drops from any monster. Carnelian and Obsidian only drop from level 5+ monsters, elites and bosses.
 
 **Items:** the item level equals the monster's level.

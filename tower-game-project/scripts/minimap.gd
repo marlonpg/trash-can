@@ -234,6 +234,10 @@ func _draw_map(c: Control, origin: Vector2, scale: float, focus: Vector3, mini: 
 		_diamond(c, d, dot * 2.0, col)
 	if world._altar and is_instance_valid(world._altar) and not world._altar_used and is_seen(world._altar.global_position):
 		_diamond(c, _to_screen(origin, scale, focus, world._altar.global_position), dot * 1.6, Color(0.75, 0.5, 1.0))
+	# landmark clearings you have found
+	for l in world.landmarks:
+		if l["found"]:
+			_star(c, _to_screen(origin, scale, focus, l["pos"]), dot * 2.2, Color(0.95, 0.8, 0.45))
 	# loot you can see on the ground
 	for p in get_tree().get_nodes_in_group("pickups"):
 		if not is_instance_valid(p) or not is_seen(p.global_position):
@@ -272,6 +276,18 @@ static func FX_rarity(p) -> Color:
 	const GameData := preload("res://scripts/game_data.gd")
 	var item: Dictionary = p.data.get("item", {})
 	return GameData.RARITY_COLORS.get(item.get("rarity", "normal"), Color.WHITE)
+
+
+func _star(c: Control, at: Vector2, r: float, col: Color) -> void:
+	var outer := PackedVector2Array()
+	var inner := PackedVector2Array()
+	for k in 10:
+		var a := -PI * 0.5 + PI * k / 5.0
+		var rr := r if k % 2 == 0 else r * 0.45
+		outer.append(at + Vector2(cos(a), sin(a)) * (rr + 1.5))
+		inner.append(at + Vector2(cos(a), sin(a)) * rr)
+	c.draw_colored_polygon(outer, Color(0, 0, 0, 0.8))
+	c.draw_colored_polygon(inner, col)
 
 
 func _diamond(c: Control, at: Vector2, r: float, col: Color) -> void:

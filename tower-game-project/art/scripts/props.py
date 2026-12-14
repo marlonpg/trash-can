@@ -26,13 +26,21 @@ Floor exit:
                  a pitch-black passage (the stairs to the next floor). Faces -Y (Godot +Z, toward
                  the clearing); the doorway is at x=0, y=0. ~6 m wide, ~4 m tall. main.gd adds the
                  rune glow (locked red / open blue) and the braziers.
+
+Landmark clearings (main.gd places one set piece in a few glades of floors 2-4):
+    tapper_hut   collapsed rubber tapper's shelter (tapiri): posts, sagging thatch, hammock, latex bucket
+    spider_web   two sticks with a big orb web and egg sacs (armadeira nest)
+    stilt_ruin   broken stilt house (palafita) standing in the water
+    canoe_wreck  half-sunk dugout canoe with a paddle
+    hive_tree    dead giant trunk with glowing honeycombs hanging under a branch
+    urns         Marajoara funeral urns with painted bands, one broken
 """
 import math
 import random
 
 import bmesh
 
-from common import box, ellipsoid, join, mat, new_obj, prism, tube
+from common import box, ellipsoid, join, lathe, mat, new_obj, prism, solidify, tube
 from mathutils import Vector
 
 
@@ -437,10 +445,173 @@ def build_stairs_gate(rnd):
     return join(obs, "stairs_gate")
 
 
+def _at(ob, loc=(0, 0, 0), rot=(0, 0, 0)):
+    """Move/turn a part built around the origin."""
+    ob.location = loc
+    ob.rotation_euler = rot
+    return ob
+
+
+def _thatch():
+    return mat("Thatch", (0.11, 0.08, 0.035), 0.0, 1.0)
+
+
+def build_tapper_hut(rnd):
+    M = _mats()
+    thatch = _thatch()
+    obs = []
+    posts = [(-1.3, -1.1, 2.1), (1.3, -1.1, 1.3), (-1.3, 1.1, 2.3), (1.3, 1.1, 2.2)]  # front-right one is broken
+    for k, (x, y, h) in enumerate(posts):
+        obs.append(_bumpy_tube(f"Post{k}", [(x, y, 0), (x + rnd.uniform(-0.05, 0.05), y, h)], [0.08, 0.06], M["wood"], rnd, segs=6))
+    obs.append(_at(box("Ridge", (0, 0, 0), (0.1, 2.6, 0.1), M["wood"]), (-0.2, 0, 2.35), (0, 0.15, 0)))
+    # roof: one half still up, the other slid down to the ground
+    obs.append(_at(box("RoofUp", (0, 0, 0), (1.7, 2.8, 0.12), thatch), (-0.75, 0.0, 1.95), (0, -0.55, 0)))
+    obs.append(_at(box("RoofDown", (0, 0, 0), (1.8, 2.4, 0.12), thatch), (1.15, -0.15, 0.7), (0.1, 0.75, 0.1)))
+    for k in range(10):
+        obs.append(_at(box(f"Fringe{k}", (0, 0, 0), (0.05, 0.25, 0.45), thatch), (-1.5, -1.3 + k * 0.29, 1.45), (0, -0.2, 0)))
+    # hammock remnant between the back posts, torn
+    obs.append(tube("Hammock", [(-1.25, 1.05, 1.4), (-0.4, 1.05, 0.75), (0.3, 1.05, 0.7), (0.7, 1.08, 0.35)],
+                    [0.05, 0.16, 0.14, 0.04], mat("Cloth", (0.18, 0.1, 0.05), 0.0, 1.0), segs=6))
+    # tapper's things: a latex bucket, rubber balls, a crate, a cold fire
+    obs.append(lathe("Bucket", [(0, 0.16, 0.16), (0.32, 0.2, 0.2)], M["wood"], segs=8, cap_top=False))
+    obs[-1].location = (0.4, -0.6, 0)
+    for k in range(3):
+        obs.append(ellipsoid(f"Rubber{k}", (-0.5 + k * 0.28, -0.9, 0.13), (0.14, 0.14, 0.13), mat("Rubber", (0.04, 0.03, 0.02), 0.0, 0.5), 8, 6))
+    obs.append(_at(box("Crate", (0, 0, 0), (0.6, 0.5, 0.45), M["wood"], bevel=0.02), (-0.7, 0.3, 0.22), (0, 0, 0.3)))
+    for k in range(7):
+        a = math.tau * k / 7
+        obs.append(ellipsoid(f"FireStone{k}", (0.9 + 0.38 * math.cos(a), -1.9 + 0.38 * math.sin(a), 0.06), (0.12, 0.1, 0.08), M["rock"], 6, 4, smooth=False))
+    for k in range(3):
+        obs.append(_at(box(f"Charcoal{k}", (0, 0, 0), (0.06, 0.5, 0.06), mat("Charcoal", (0.01, 0.01, 0.01), 0.0, 1.0)), (0.9, -1.9, 0.05), (0, 0, k * 1.1)))
+    return join(obs, "tapper_hut")
+
+
+def build_spider_web(rnd):
+    M = _mats()
+    silk = mat("Silk", (0.55, 0.55, 0.5), 0.0, 0.4, emit=(0.35, 0.36, 0.33), strength=0.6)
+    sac = mat("EggSac", (0.7, 0.68, 0.6), 0.0, 0.5, emit=(0.25, 0.24, 0.2), strength=0.4)
+    obs = []
+    a, b = Vector((-1.0, 0, 0)), Vector((1.0, 0.1, 0))
+    obs.append(_bumpy_tube("StickA", [a, a + Vector((-0.15, 0, 2.0))], [0.05, 0.03], M["wood"], rnd, segs=5))
+    obs.append(_bumpy_tube("StickB", [b, b + Vector((0.2, 0, 1.8))], [0.05, 0.03], M["wood"], rnd, segs=5))
+    c = Vector((0.0, 0.05, 1.05))
+    spokes = 10
+    ends = []
+    for k in range(spokes):
+        ang = math.tau * k / spokes
+        r = 0.85 * rnd.uniform(0.85, 1.05)
+        e = c + Vector((math.cos(ang) * r, 0, math.sin(ang) * r))
+        ends.append(e)
+        obs.append(tube(f"Spoke{k}", [c, e], [0.008, 0.008], silk, segs=3, smooth=False))
+    for ring in (0.25, 0.45, 0.65, 0.82):
+        for k in range(spokes):
+            p1 = c + (ends[k] - c) * ring
+            p2 = c + (ends[(k + 1) % spokes] - c) * ring
+            obs.append(tube(f"Ring{ring}_{k}", [p1, p2], [0.006, 0.006], silk, segs=3, smooth=False))
+    for k, e in enumerate((Vector((-1.1, 0, 1.9)), Vector((1.15, 0.1, 1.7)), Vector((-1.0, 0, 0.3)), Vector((1.0, 0.1, 0.25)))):
+        obs.append(tube(f"Anchor{k}", [c + (e - c) * 0.6, e], [0.008, 0.008], silk, segs=3, smooth=False))
+    for k in range(5):
+        p = (rnd.uniform(-0.9, 0.9), rnd.uniform(-0.5, 0.5), 0.08)
+        obs.append(ellipsoid(f"Sac{k}", p, (0.12, 0.1, 0.09), sac, 7, 5))
+    obs.append(ellipsoid("SacHigh", (0.6, 0.06, 1.5), (0.1, 0.08, 0.13), sac, 7, 5))
+    return join(obs, "spider_web")
+
+
+def build_stilt_ruin(rnd):
+    M = _mats()
+    thatch = _thatch()
+    obs = []
+    for ix in (-1.4, 0.0, 1.4):
+        for iy in (-1.1, 1.1):
+            h = 1.9 if not (ix > 1 and iy < 0) else 0.9
+            obs.append(_bumpy_tube(f"Stilt{ix}{iy}", [(ix, iy, -0.4), (ix + rnd.uniform(-0.08, 0.08), iy, h)], [0.09, 0.07], M["wood"], rnd, segs=6))
+    # platform at 1.0 m, broken at the front-right corner
+    for k in range(9):
+        x = -1.5 + k * 0.33
+        if x > 0.7 and k % 2 == 0:
+            continue
+        tilt = 0.35 if x > 0.7 else rnd.uniform(-0.03, 0.03)
+        obs.append(_at(box(f"Plank{k}", (0, 0, 0), (0.3, 2.5, 0.06), M["wood"]), (x, 0, 1.0 - (0.3 if x > 0.7 else 0)), (tilt, 0, rnd.uniform(-0.04, 0.04))))
+    obs.append(_at(box("Beam0", (0, 0, 0), (3.2, 0.12, 0.12), M["bark"]), (0, -1.1, 0.92), (0, 0, 0)))
+    obs.append(_at(box("Beam1", (0, 0, 0), (3.2, 0.12, 0.12), M["bark"]), (0, 1.1, 0.92), (0, 0.08, 0)))
+    # back wall of lashed poles and a scrap of roof
+    for k in range(8):
+        obs.append(_at(box(f"Wall{k}", (0, 0, 0), (0.07, 0.07, 1.2), M["wood"]), (-1.4 + k * 0.3, 1.15, 1.6), (rnd.uniform(-0.1, 0.1), 0, 0)))
+    obs.append(_at(box("Roof", (0, 0, 0), (2.4, 1.6, 0.12), thatch), (-0.5, 0.6, 2.25), (0.45, 0.1, 0)))
+    obs.append(_at(box("Ladder", (0, 0, 0), (0.45, 0.06, 1.3), M["wood"]), (-0.6, -1.5, 0.5), (0.45, 0, 0)))
+    return join(obs, "stilt_ruin")
+
+
+def build_canoe_wreck(rnd):
+    M = _mats()
+    hull_mat = mat("CanoeWood", (0.08, 0.05, 0.025), 0.0, 0.8)
+    obs = []
+    hull = ellipsoid("Hull", (0, 0, 0), (0.45, 2.3, 0.4), hull_mat, 12, 8, z_min=0.0, smooth=False)
+    for v in hull.data.vertices:
+        v.co.z = -v.co.z  # the dome becomes a bowl
+    hull.data.flip_normals()
+    solidify(hull, 0.06)
+    obs.append(_at(hull, (0, 0, 0.18), (0.08, 0.12, 0.2)))
+    obs.append(_at(box("Seat", (0, 0, 0), (0.75, 0.12, 0.05), hull_mat), (0, 0.5, 0.12), (0.12, 0.08, 0.2)))
+    obs.append(_at(box("Paddle", (0, 0, 0), (0.05, 1.3, 0.03), M["wood"]), (0.9, -0.6, 0.05), (0, 0, 0.6)))
+    obs.append(_at(box("Blade", (0, 0, 0), (0.18, 0.35, 0.03), M["wood"]), (1.25, -1.15, 0.05), (0, 0, 0.6)))
+    for k in range(4):
+        obs.append(_leaf(f"Weed{k}", (rnd.uniform(-0.4, 0.4), rnd.uniform(-1.6, 1.6), 0.25), (rnd.uniform(-1, 1), rnd.uniform(-1, 1), 0.2), 0.4, 0.06, M["moss"], rnd, droop=0.8))
+    return join(obs, "canoe_wreck")
+
+
+def build_hive_tree(rnd):
+    M = _mats()
+    comb = mat("Honeycomb", (0.45, 0.22, 0.03), 0.0, 0.4, emit=(0.9, 0.5, 0.08), strength=1.6)
+    wax = mat("Wax", (0.3, 0.2, 0.06), 0.0, 0.6)
+    obs = []
+    obs.append(_bumpy_tube("Trunk", [(0, 0, 0), (0.1, 0.05, 1.5), (0.05, 0.1, 3.0), (0.2, 0.0, 4.0)], [0.75, 0.6, 0.5, 0.38], M["bark"], rnd, wobble=0.5, segs=10))
+    for k in range(5):
+        a = math.tau * k / 5 + rnd.uniform(-0.2, 0.2)
+        obs.append(_bumpy_tube(f"Buttress{k}", [(math.cos(a) * 0.4, math.sin(a) * 0.4, 0.9), (math.cos(a) * 1.3, math.sin(a) * 1.3, 0.0)], [0.22, 0.08], M["bark_dark"], rnd, segs=5))
+    obs.append(_bumpy_tube("Arm", [(0.1, 0.0, 3.0), (-0.9, -0.3, 3.1), (-1.9, -0.6, 2.95)], [0.22, 0.15, 0.08], M["bark"], rnd, segs=6))
+    obs.append(_bumpy_tube("Arm2", [(0.15, 0.05, 3.6), (0.8, 0.5, 4.1), (1.2, 0.8, 4.3)], [0.16, 0.1, 0.05], M["bark"], rnd, segs=6))
+    # combs hanging under the arm and from the hollow in the trunk
+    for k in range(4):
+        x = -0.5 - k * 0.42
+        obs.append(ellipsoid(f"Comb{k}", (x, -0.15 - k * 0.12, 2.6 - k * 0.1 - 0.35), (0.07, 0.38 - k * 0.04, 0.5 - k * 0.06), comb, 8, 6, smooth=False))
+    obs.append(ellipsoid("Hollow", (0.0, -0.62, 1.4), (0.3, 0.12, 0.45), mat("HollowDark", (0.0, 0.0, 0.0), 0.0, 1.0), 8, 6))
+    obs.append(ellipsoid("HollowComb", (0.0, -0.6, 1.25), (0.2, 0.1, 0.25), comb, 8, 6, smooth=False))
+    for k in range(6):
+        obs.append(ellipsoid(f"Drip{k}", (rnd.uniform(-1.6, 0.3), rnd.uniform(-0.8, 0.2), 0.03), (0.15, 0.12, 0.03), wax, 6, 4))
+    return join(obs, "hive_tree")
+
+
+def build_urns(rnd):
+    clay = mat("Clay", (0.32, 0.17, 0.08), 0.0, 0.8)
+    paint = mat("ClayPaint", (0.12, 0.03, 0.02), 0.0, 0.8)
+    cream = mat("ClayCream", (0.45, 0.38, 0.26), 0.0, 0.8)
+    obs = []
+    shapes = [  # (x, y, scale, broken)
+        (0.0, 0.0, 1.0, False), (0.85, 0.35, 0.75, False), (-0.75, 0.45, 0.85, True), (0.3, -0.8, 0.55, False)]
+    for k, (x, y, sc, broken) in enumerate(shapes):
+        rings = [(0.0, 0.18, 0.18), (0.25, 0.38, 0.38), (0.55, 0.45, 0.45), (0.85, 0.32, 0.32), (1.0, 0.2, 0.2), (1.08, 0.24, 0.24)]
+        rings = [(z * sc, rx * sc, ry * sc) for z, rx, ry in rings]
+        sweep = math.tau * (0.62 if broken else 1.0)
+        u = lathe(f"Urn{k}", rings, clay, segs=12, cap_top=False, sweep=sweep, start=0.4 if broken else 0.0)
+        if broken:
+            solidify(u, 0.03)
+        obs.append(_at(u, (x, y, 0), (0, 0, rnd.uniform(0, 6.28))))
+        for j, (z, r) in enumerate(((0.42, 0.43), (0.68, 0.41))):
+            band = lathe(f"Band{k}_{j}", [(z * sc - 0.04 * sc, r * sc + 0.012, r * sc + 0.012), (z * sc + 0.04 * sc, r * sc + 0.006, r * sc + 0.006)],
+                         paint if j == 0 else cream, segs=12, cap_top=False, cap_bottom=False, sweep=sweep, start=0.4 if broken else 0.0)
+            obs.append(_at(band, (x, y, 0), obs[-1 - j].rotation_euler.copy() if j == 0 else obs[-2].rotation_euler.copy()))
+    for k in range(6):  # shards
+        obs.append(_at(box(f"Shard{k}", (0, 0, 0), (rnd.uniform(0.1, 0.2), rnd.uniform(0.08, 0.16), 0.03), clay), (-0.9 + rnd.uniform(-0.5, 0.5), 0.2 + rnd.uniform(-0.6, 0.3), 0.02), (rnd.uniform(-0.3, 0.3), rnd.uniform(-0.3, 0.3), rnd.uniform(0, 6))))
+    return join(obs, "urns")
+
+
 BUILDERS = {
     "kapok": build_kapok, "dead_tree": build_dead_tree, "stump": build_stump, "log": build_log,
     "rock": build_rock, "roots": build_roots, "fern": build_fern, "mushrooms": build_mushrooms,
     "reeds": build_reeds, "skeleton": build_skeleton,
     "bush": build_bush, "thicket": build_thicket, "boulders": build_boulders,
     "stairs_gate": build_stairs_gate,
+    "tapper_hut": build_tapper_hut, "spider_web": build_spider_web, "stilt_ruin": build_stilt_ruin,
+    "canoe_wreck": build_canoe_wreck, "hive_tree": build_hive_tree, "urns": build_urns,
 }
