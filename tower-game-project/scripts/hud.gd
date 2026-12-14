@@ -12,6 +12,7 @@ signal bag_button_pressed
 signal pick_button_pressed
 
 var touch: TouchControls
+var _safe: Control
 var _hp_bar: UiBar
 var _xp_bar: UiBar
 var _emblem: Emblem
@@ -39,15 +40,22 @@ var _pick_btn: Button
 
 
 func _ready() -> void:
+	# everything sits inside the screen's safe area (notches, rounded corners, gesture bars)
+	_safe = Control.new()
+	_safe.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_safe.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_safe)
+	get_viewport().size_changed.connect(_apply_safe_area)
+	_apply_safe_area.call_deferred()
 	touch = TouchControls.new()
-	add_child(touch)
+	_safe.add_child(touch)
 
 	# --- top-left: level medallion + life / XP ---
 	var tl := HBoxContainer.new()
 	tl.position = Vector2(16, 12)
 	tl.add_theme_constant_override("separation", -10)
 	tl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(tl)
+	_safe.add_child(tl)
 	_vitals = tl
 	_vitals_home = tl.position
 	_emblem = Emblem.new()
@@ -82,7 +90,7 @@ func _ready() -> void:
 	tc.offset_top = 12
 	tc.custom_minimum_size = Vector2(520, 0)
 	tc.alignment = BoxContainer.ALIGNMENT_BEGIN
-	add_child(tc)
+	_safe.add_child(tc)
 	_floor_label = _label("", 26)
 	_floor_label.add_theme_font_override("font", UiTheme.font(700))
 	_floor_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -111,7 +119,7 @@ func _ready() -> void:
 	tr.offset_right = -20
 	tr.offset_top = 16
 	tr.custom_minimum_size = Vector2(360, 0)
-	add_child(tr)
+	_safe.add_child(tr)
 	_inv_label = _label("", 18)
 	_inv_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	tr.add_child(_inv_label)
@@ -146,7 +154,7 @@ func _ready() -> void:
 	_pick_btn.visible = false
 	_pick_btn.pressed.connect(func(): pick_button_pressed.emit())
 	UiTheme.juicy(_pick_btn)
-	add_child(_pick_btn)
+	_safe.add_child(_pick_btn)
 
 	# --- toast ---
 	_toast = _label("", 26)
@@ -158,7 +166,7 @@ func _ready() -> void:
 	_toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_toast.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_toast.modulate.a = 0.0
-	add_child(_toast)
+	_safe.add_child(_toast)
 
 	# --- overlay (death / victory) ---
 	_overlay = ColorRect.new()
@@ -354,3 +362,20 @@ class Emblem extends Control:
 		var pos := c + Vector2(-ts.x * 0.5, (font.get_ascent(fs) - font.get_descent(fs)) * 0.5)
 		draw_string_outline(font, pos, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 5, Color.BLACK)
 		draw_string(font, pos, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1.0, 0.86, 0.55).lerp(Color.WHITE, flash))
+
+
+## Insets of the device's safe area, converted to UI units (0 on desktop).
+func _apply_safe_area() -> void:
+	var win := Vector2(DisplayServer.window_get_size())
+	var vp := get_viewport().get_visible_rect().size
+	if win.x <= 0 or win.y <= 0:
+		return
+	var safe := Rect2(DisplayServer.get_display_safe_area())
+	var screen := Vector2(DisplayServer.screen_get_size())
+	if safe.size.x <= 0 or screen.x <= 0 or not OS.has_feature("mobile"):
+		return
+	var k := vp / win
+	_safe.offset_left = safe.position.x * k.x
+	_safe.offset_top = safe.position.y * k.y
+	_safe.offset_right = -(screen.x - safe.end.x) * k.x
+	_safe.offset_bottom = -(screen.y - safe.end.y) * k.y

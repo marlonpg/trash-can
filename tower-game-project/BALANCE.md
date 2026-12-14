@@ -88,14 +88,14 @@ piranha, jacaré and onça never poison; the poraquê stuns with electricity, no
 | XP kept | 81% | 62% | 43% | 24% | 5% |
 
 **Floors** (the fauna of the Brazilian Amazon, from the forest floor up). Every floor's boss guards
-the KEY in the farthest cell of the maze; monsters get stronger deeper in.
+the KEY in the farthest cell / clearing; monsters get stronger deeper in.
 
 | Floor | Monster levels | Layout |
 |---|---|---|
-| 1 — Chão da Floresta | 1–3 | 7×7 maze with few loops, ~36 bullet ants, Tityus (level 5); leaf litter, roots, logs |
-| 2 — Floresta Fechada | 5–7 | 7×7, ~24 armadeiras and corais (2:1), Jararaca (level 9); dense dark forest |
-| 3 — Floresta Alagada | 9–11 | 7×7, ~45% flooded cells (slow); piranha schools and poraquês live in the water; Sucuri (level 13) |
-| 4 — Domínio dos Gigantes | 13–15 | 8×8 open maze, ~25% water; bee swarms; Jacaré-açu elite (15) mid-maze; Onça (level 17) |
+| 1 — Chão da Floresta | 1–3 | 7×7 maze with few loops, ~54 bullet ants (packs of 3–5), Tityus (level 5); leaf litter, roots, logs |
+| 2 — Floresta Fechada | 5–7 | 64 m open jungle, 16 small clearings + tight trails; ~40 armadeiras and corais (2:1, packs of 2–3), Jararaca (level 9) |
+| 3 — Floresta Alagada | 9–11 | 66 m open jungle, 15 clearings, ~45% flooded (slow); ~42 piranhas and poraquês in the water; Sucuri (level 13) |
+| 4 — Domínio dos Gigantes | 13–15 | 76 m open jungle, 16 big glades, ~25% water; ~62 (bee swarms of 5–8); Jacaré-açu elite (15) mid-way; Onça (level 17) |
 | 5 — Trono do Curupira | 19 (summons 18) | boss arena (to be redesigned) |
 
 The Tower Gate lets you start on any floor you have reached.

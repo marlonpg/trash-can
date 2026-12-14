@@ -12,8 +12,8 @@ const HeroPreview := preload("res://scripts/hero_preview.gd")
 const UiTheme := preload("res://scripts/ui_theme.gd")
 
 ## Mu Online style item slots: one item = one square with its icon.
-const SLOT_PX := 72
-const DOLL_SIZE := Vector2(340, 400)
+const SLOT_PX := 60
+const DOLL_SIZE := Vector2(270, 340)
 const BAG_COLUMNS := 4
 const VAULT_COLUMNS := 8
 
@@ -45,6 +45,12 @@ var _title: Label
 var _subtitle: Label
 var _gold: Label
 var _content: VBoxContainer
+var _panel: PanelContainer
+var _scroll: ScrollContainer
+var _result_label: Label
+## Screen margins around the panel, and the scale used to make everything fit (see _fit).
+const MARGIN := Vector2(36, 16)
+var fit_scale := 1.0
 var _current := ""
 var _merchant_tab := "buy"
 var _inv_tab := "character"
@@ -65,22 +71,21 @@ func _ready() -> void:
 	add_child(_root)
 
 	var panel := PanelContainer.new()
-	panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	panel.offset_left = 60
-	panel.offset_right = -60
-	panel.offset_top = 30
-	panel.offset_bottom = -30
+	_panel = panel
+	panel.position = MARGIN
+	panel.size = get_viewport().get_visible_rect().size - MARGIN * 2.0
+	get_viewport().size_changed.connect(func(): _fit())
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Color(0.07, 0.055, 0.045, 0.97)
 	sb.border_color = Color(0.45, 0.33, 0.15)
 	sb.set_border_width_all(3)
 	sb.set_corner_radius_all(6)
-	sb.set_content_margin_all(18)
+	sb.set_content_margin_all(14)
 	panel.add_theme_stylebox_override("panel", sb)
 	_root.add_child(panel)
 
 	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 10)
+	vb.add_theme_constant_override("separation", 6)
 	panel.add_child(vb)
 
 	var header := HBoxContainer.new()
@@ -88,20 +93,25 @@ func _ready() -> void:
 	var titles := VBoxContainer.new()
 	titles.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(titles)
-	_title = _label("", 30, GOLD)
+	_title = _label("", 26, GOLD)
 	_title.clip_text = true
 	_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	titles.add_child(_title)
-	_subtitle = _label("", 18, PARCHMENT)
+	_subtitle = _label("", 15, PARCHMENT)
 	_subtitle.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	titles.add_child(_subtitle)
-	_gold = _label("", 20, GOLD)
+	# the result of the last action, always visible (never pushed below the fold)
+	_result_label = _label("", 17, PARCHMENT)
+	_result_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	titles.add_child(_result_label)
+	_gold = _label("", 18, GOLD)
 	header.add_child(_gold)
 	var close := _button("CLOSE", close_panel)
-	close.custom_minimum_size = Vector2(150, 60)
+	close.custom_minimum_size = Vector2(130, 50)
 	header.add_child(close)
 
 	var scroll := ScrollContainer.new()
+	_scroll = scroll
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	vb.add_child(scroll)
@@ -122,7 +132,42 @@ func open(id: String) -> void:
 	_inv_tab = "character"
 	_sel = {}
 	_root.visible = true
+	_panel.modulate.a = 0.0  # shown once it has been fitted to the screen
 	refresh()
+
+
+## Shrink the whole panel (uniformly) when its content would not fit the screen, so nothing
+## ever hides below the fold. Runs after the containers have laid out.
+func _fit() -> void:
+	if not _root.visible:
+		return
+	await get_tree().process_frame
+	if not _root.visible:
+		return
+	var vp := _root.size
+	var avail := vp - MARGIN * 2.0
+	var s := fit_scale
+	for i in 4:  # text wraps change with the width, so settle in a few passes
+		_panel.scale = Vector2(s, s)
+		_panel.size = avail / s
+		await get_tree().process_frame
+		if not _root.visible:
+			return
+		var need := _content.get_combined_minimum_size().y
+		var other := _panel.size.y - _scroll.size.y  # header, paddings
+		var fit := minf(1.0, avail.y / (need + other + 4.0))
+		if absf(fit - s) < 0.01:
+			break
+		s = maxf(0.6, fit)
+	_panel.scale = Vector2(s, s)
+	_panel.size = avail / s
+	fit_scale = s
+	_panel.modulate.a = 1.0
+
+
+## True when the current panel shows all its content without scrolling (tests).
+func fits() -> bool:
+	return _content.get_combined_minimum_size().y <= _scroll.size.y + 2.0
 
 
 ## When the panel last closed (so the same key press doesn't reopen it).
@@ -153,8 +198,10 @@ func refresh() -> void:
 		"gate": _build_gate()
 		"vault": _build_vault()
 		"inventory": _build_inventory()
-	if _result_text != "":
-		_content.add_child(_label(_result_text, 22, _result_color))
+	_result_label.text = _result_text
+	_result_label.add_theme_color_override("font_color", _result_color)
+	_result_label.visible = _result_text != ""
+	_fit()
 
 
 func _set_result(text: String, color: Color) -> void:
@@ -322,30 +369,51 @@ func _build_gate() -> void:
 
 func _build_vault() -> void:
 	_subtitle.text = "An old chest the survivors keep under a lantern. What you leave here stays here, even if the tower takes you."
-	_row("Gold — purse %d  ·  vault %d" % [state.gold, state.vault_gold], GOLD,
-		[["DEPOSIT ALL", _do_gold.bind(1), state.gold <= 0], ["WITHDRAW ALL", _do_gold.bind(-1), state.vault_gold <= 0]])
-	var vj: Dictionary = state.vault_jewels
-	_row("Jewels — carried %d/%d/%d  ·  vault %d/%d/%d" % [state.jewels["lapis"], state.jewels["carnelian"], state.jewels["obsidian"],
-		vj["lapis"], vj["carnelian"], vj["obsidian"]], Color(0.55, 0.7, 1.0),
-		[["STORE ALL", _do_jewels.bind(true), false], ["TAKE ALL", _do_jewels.bind(false), false]])
-	_detail()
 	var hb := HBoxContainer.new()
-	hb.add_theme_constant_override("separation", 24)
+	hb.add_theme_constant_override("separation", 16)
 	_content.add_child(hb)
+	# left: gold and jewels, then the selected item
 	var left := VBoxContainer.new()
+	left.custom_minimum_size.x = 270
+	left.add_theme_constant_override("separation", 4)
 	hb.add_child(left)
-	left.add_child(_label("YOUR BAG  %d/%d" % [state.bag.size(), GameState.BAG_SIZE], 18, Color(0.6, 0.5, 0.35)))
-	left.add_child(_grid(state.bag, GameState.BAG_SIZE, BAG_COLUMNS, "bag"))
+	left.add_child(_label("Gold: purse %d · vault %d" % [state.gold, state.vault_gold], 16, GOLD))
+	left.add_child(_buttons([["DEPOSIT", _do_gold.bind(1), state.gold <= 0], ["WITHDRAW", _do_gold.bind(-1), state.vault_gold <= 0]]))
+	var vj: Dictionary = state.vault_jewels
+	left.add_child(_label("Jewels: %d/%d/%d · vault %d/%d/%d" % [state.jewels["lapis"], state.jewels["carnelian"], state.jewels["obsidian"],
+		vj["lapis"], vj["carnelian"], vj["obsidian"]], 16, Color(0.55, 0.7, 1.0)))
+	left.add_child(_buttons([["STORE ALL", _do_jewels.bind(true), false], ["TAKE ALL", _do_jewels.bind(false), false]]))
+	left.add_child(HSeparator.new())
+	_detail(left)
+	# middle: your bag and what you wear
+	var mid := VBoxContainer.new()
+	hb.add_child(mid)
+	mid.add_child(_label("YOUR BAG  %d/%d" % [state.bag.size(), GameState.BAG_SIZE], 16, Color(0.6, 0.5, 0.35)))
+	mid.add_child(_grid(state.bag, GameState.BAG_SIZE, BAG_COLUMNS, "bag"))
 	var worn_row := HBoxContainer.new()
 	for slot in GameData.SLOTS:
 		if slot != "weapon":
 			worn_row.add_child(_slot_button(state.equipment.get(slot, {}), "worn", slot, GameData.SLOTS[slot]["name"]))
-	left.add_child(_label("WORN", 18, Color(0.6, 0.5, 0.35)))
-	left.add_child(worn_row)
+	mid.add_child(_label("WORN", 16, Color(0.6, 0.5, 0.35)))
+	mid.add_child(worn_row)
+	# right: the vault
 	var right := VBoxContainer.new()
 	hb.add_child(right)
-	right.add_child(_label("VAULT  %d/%d   (safe from death)" % [state.vault.size(), GameState.VAULT_SIZE], 18, Color(0.6, 0.5, 0.35)))
+	right.add_child(_label("VAULT  %d/%d  (safe from death)" % [state.vault.size(), GameState.VAULT_SIZE], 16, Color(0.6, 0.5, 0.35)))
 	right.add_child(_grid(state.vault, GameState.VAULT_SIZE, VAULT_COLUMNS, "vault"))
+
+
+## A row of small buttons: [[text, callable, disabled], ...]
+func _buttons(list: Array) -> HBoxContainer:
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 6)
+	for b in list:
+		var btn := _button(b[0], b[1])
+		btn.custom_minimum_size = Vector2(118, 42)
+		btn.add_theme_font_size_override("font_size", 15)
+		btn.disabled = b[2]
+		hb.add_child(btn)
+	return hb
 
 
 func _do_gold(direction: int) -> void:
@@ -408,34 +476,59 @@ func _set_inv_tab(tab: String) -> void:
 
 
 func _build_character() -> void:
-	_gear_area(false)
-	var stats := VBoxContainer.new()
-	_content.add_child(stats)
-	stats.add_child(_label("LEVEL %d   ·   XP %d / %d   (%d to the next level)" % [state.level, state.xp, state.xp_to_next, state.xp_to_next - state.xp], 18, Color(0.6, 0.5, 0.35)))
+	# hero + gear | bag | details, stats and attributes: everything on one screen
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 14)
+	_content.add_child(hb)
+	hb.add_child(_doll())
+	var bag := VBoxContainer.new()
+	bag.add_child(_label("BAG  %d/%d" % [state.bag.size(), GameState.BAG_SIZE], 16, Color(0.6, 0.5, 0.35)))
+	bag.add_child(_grid(state.bag, GameState.BAG_SIZE, BAG_COLUMNS, "bag"))
+	hb.add_child(bag)
+	var right := VBoxContainer.new()
+	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right.add_theme_constant_override("separation", 4)
+	hb.add_child(right)
+	_detail(right)
+	right.add_child(HSeparator.new())
+	right.add_child(_label("LEVEL %d  ·  XP %d / %d  (%d to go)" % [state.level, state.xp, state.xp_to_next, state.xp_to_next - state.xp], 16, Color(0.6, 0.5, 0.35)))
 	if player != null:
 		var red: float = GameData.defense_reduction(state.defense(), state.level)
-		stats.add_child(_label("Life %d / %d     Damage %d     Attacks/s %.2f     Crit %d%%     Defense %d (blocks %d%% vs level %d)" % [
+		var l := _label("Life %d/%d   Damage %d   Attacks/s %.2f   Crit %d%%   Defense %d (blocks %d%%)" % [
 			int(ceil(player.hp)), int(player.max_hp), roundi(player.damage()), 1.0 / player.attack_cooldown(),
-			roundi(player.crit_chance() * 100.0), int(state.defense()), roundi(red * 100.0), state.level], 19, PARCHMENT))
-	stats.add_child(_label("Gold %d     Potions %d     Jewels %d/%d/%d" % [state.gold, state.potions,
-		state.jewels["lapis"], state.jewels["carnelian"], state.jewels["obsidian"]], 19, GOLD))
-	_section("ATTRIBUTES  —  %d point%s to spend" % [state.points, "" if state.points == 1 else "s"])
+			roundi(player.crit_chance() * 100.0), int(state.defense()), roundi(red * 100.0)], 16, PARCHMENT)
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		right.add_child(l)
+	right.add_child(_label("Gold %d   Potions %d   Jewels %d/%d/%d" % [state.gold, state.potions,
+		state.jewels["lapis"], state.jewels["carnelian"], state.jewels["obsidian"]], 16, GOLD))
+	_section("ATTRIBUTES  —  %d point%s to spend" % [state.points, "" if state.points == 1 else "s"], right)
 	for id in GameData.STATS:
 		var st: Dictionary = GameData.STATS[id]
-		_row("%s %d   · %s" % [st["name"], state.stats[id], st["desc"]], GOLD if state.points > 0 else PARCHMENT,
-			[["+1", _do_stat.bind(id, 1), state.points <= 0], ["+5", _do_stat.bind(id, 5), state.points < 5]])
+		_row("%s %d  · %s" % [st["name"], state.stats[id], st["desc"]], GOLD if state.points > 0 else PARCHMENT,
+			[["+1", _do_stat.bind(id, 1), state.points <= 0], ["+5", _do_stat.bind(id, 5), state.points < 5]], right, 15, true)
 	if state.has_corpse():
-		_section("YOUR REMAINS")
-		_content.add_child(_label("On Floor %d: %d items and %d gold. Die again before you recover them and they are lost forever." % [
-			state.corpse["floor"], state.corpse_item_count(), state.corpse.get("gold", 0)], 18, Color(0.6, 0.8, 1.0)))
+		var c := _label("YOUR REMAINS on Floor %d: %d items, %d gold. Die again first and they are lost." % [
+			state.corpse["floor"], state.corpse_item_count(), state.corpse.get("gold", 0)], 15, Color(0.6, 0.8, 1.0))
+		c.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		right.add_child(c)
 
 
 func _build_vault_view() -> void:
-	_content.add_child(_label("Look only — open the Baú dos Sobreviventes in the camp to move things.", 18, Color(0.6, 0.55, 0.5)))
 	var vj: Dictionary = state.vault_jewels
-	_content.add_child(_label("Gold %d     Jewels %d/%d/%d" % [state.vault_gold, vj["lapis"], vj["carnelian"], vj["obsidian"]], 20, GOLD))
-	_content.add_child(_grid(state.vault, GameState.VAULT_SIZE, VAULT_COLUMNS, "vault"))
-	_detail()
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 16)
+	_content.add_child(hb)
+	var left := VBoxContainer.new()
+	hb.add_child(left)
+	left.add_child(_label("Gold %d     Jewels %d/%d/%d" % [state.vault_gold, vj["lapis"], vj["carnelian"], vj["obsidian"]], 18, GOLD))
+	left.add_child(_grid(state.vault, GameState.VAULT_SIZE, VAULT_COLUMNS, "vault"))
+	var right := VBoxContainer.new()
+	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hb.add_child(right)
+	var hint := _label("Look only — open the Baú dos Sobreviventes in the camp to move things.", 15, Color(0.6, 0.55, 0.5))
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	right.add_child(hint)
+	_detail(right)
 
 
 func _do_stat(id: String, amount: int) -> void:
@@ -587,11 +680,11 @@ func _detail(box: VBoxContainer = null) -> void:
 		_content.add_child(box)
 	var item := _selected_item()
 	if item.is_empty():
-		box.add_child(_label("Tap an item to see it.", 18, Color(0.6, 0.55, 0.5)))
+		box.add_child(_label("Tap an item to see it.", 16, Color(0.6, 0.55, 0.5)))
 		return
 	var where: String = _sel["where"]
-	box.add_child(_label(item["name"] + (" +%d" % item["plus"] if item["plus"] > 0 else ""), 24, GameData.RARITY_COLORS[item["rarity"]]))
-	box.add_child(_label(GameData.item_kind_line(item), 18, PARCHMENT))
+	box.add_child(_label(item["name"] + (" +%d" % item["plus"] if item["plus"] > 0 else ""), 20, GameData.RARITY_COLORS[item["rarity"]]))
+	box.add_child(_label(GameData.item_kind_line(item), 15, PARCHMENT))
 	var dur_color := BAD if item["durability"] <= item["max_durability"] * 0.2 else PARCHMENT
 	box.add_child(_label("Durability %d / %d%s" % [ceil(item["durability"]), item["max_durability"], "  BROKEN" if item["durability"] <= 0.0 else ""], 16, dur_color))
 	for line in GameData.affix_lines(item):
@@ -647,23 +740,26 @@ func _affixes(w: Dictionary) -> void:
 		_content.add_child(_label("   " + line, 18, Color(0.55, 0.7, 1.0)))
 
 
-func _section(text: String) -> void:
-	var l := _label(text, 18, Color(0.6, 0.5, 0.35))
-	_content.add_child(l)
+func _section(text: String, box: Control = null) -> void:
+	var l := _label(text, 16, Color(0.6, 0.5, 0.35))
+	(box if box else _content).add_child(l)
 
 
-func _row(text: String, color: Color, buttons: Array) -> void:
+func _row(text: String, color: Color, buttons: Array, box: Control = null, font := 18, small := false) -> void:
 	var hb := HBoxContainer.new()
-	hb.add_theme_constant_override("separation", 10)
-	var l := _label(text, 20, color)
+	hb.add_theme_constant_override("separation", 8)
+	var l := _label(text, font, color)
 	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hb.add_child(l)
 	for b in buttons:
 		var btn := _button(b[0], b[1])
+		if small:
+			btn.custom_minimum_size = Vector2(56, 40)
+			btn.add_theme_font_size_override("font_size", 15)
 		btn.disabled = b[2]
 		hb.add_child(btn)
-	_content.add_child(hb)
+	(box if box else _content).add_child(hb)
 
 
 func _label(text: String, size: int, color: Color) -> Label:
@@ -677,8 +773,8 @@ func _label(text: String, size: int, color: Color) -> Label:
 func _button(text: String, cb: Callable) -> Button:
 	var b := Button.new()
 	b.text = text
-	b.custom_minimum_size = Vector2(170, 58)
-	b.add_theme_font_size_override("font_size", 19)
+	b.custom_minimum_size = Vector2(140, 48)
+	b.add_theme_font_size_override("font_size", 17)
 	b.focus_mode = Control.FOCUS_NONE
 	b.pressed.connect(cb)
 	UiTheme.juicy(b)  # styles come from the shared theme (ui_theme.gd)

@@ -17,6 +17,7 @@ const TEST_SAVE := "user://test_save.json"
 
 var main: Node
 var step := 0
+var ui_checks: Array = []
 var wait := 0
 var failures: Array[String] = []
 var frame := 0
@@ -89,8 +90,40 @@ func _process(_delta: float) -> bool:
 			test_balance()
 			test_hardcore_and_vault()
 			test_equipment_visuals()
-			step = 3
-			wait = 3
+			print("UI fits the screen")
+			# worst case: full bag and vault, a selected item
+			while main.state.bag.size() < GameState.BAG_SIZE:
+				main.state.bag.append(GameData.random_item(3, main.rng))
+			while main.state.vault.size() < GameState.VAULT_SIZE:
+				main.state.vault.append(GameData.random_item(3, main.rng))
+			ui_checks = [["inventory", "character"], ["inventory", "vault"], ["vault", ""], ["blacksmith", ""],
+				["merchant", "buy"], ["merchant", "bag"], ["healer", ""], ["gate", ""]]
+			step = 50
+			wait = 1
+		50:
+			if ui_checks.is_empty():
+				main.camp_ui.close_panel()
+				main.state.bag.clear()
+				main.state.vault.clear()
+				step = 3
+				wait = 3
+			else:
+				var c: Array = ui_checks[0]
+				main.camp_ui.open(c[0])
+				if c[0] == "inventory":
+					main.camp_ui._set_inv_tab(c[1])
+				elif c[0] == "merchant":
+					main.camp_ui._set_tab(c[1])
+				main.camp_ui._sel = {"where": "bag", "key": 0}
+				main.camp_ui.refresh()
+				step = 51
+				wait = 12
+		51:
+			var c: Array = ui_checks.pop_front()
+			var ui = main.camp_ui
+			check(ui.fits() and ui._panel.modulate.a > 0.9, "the %s%s panel fits the screen (scale %.2f)" % [c[0], (" / " + c[1]) if c[1] != "" else "", ui.fit_scale])
+			step = 50
+			wait = 1
 		3:
 			print("Tower")
 			main.state.new_game()
@@ -875,6 +908,22 @@ func test_cover() -> void:
 	check(main.state.bag.size() == bag0 + 1 and drop.is_queued_for_deletion(), "PICK UP puts it back in the bag")
 	main._process(0.016)
 	check(not main.hud._pick_btn.visible, "and the button goes away")
+	var spots: Array = []
+	for i in 3:
+		if main.state.bag.size() >= GameState.BAG_SIZE:
+			main.state.bag.pop_back()
+		main._drop_item(GameData.random_item(3, main.rng))
+	for x in pickups("item"):
+		if x.dropped:
+			spots.append(x.global_position)
+	var min_gap := 99.0
+	for i in spots.size():
+		for j in range(i + 1, spots.size()):
+			min_gap = minf(min_gap, Vector2(spots[i].x - spots[j].x, spots[i].z - spots[j].z).length())
+	check(spots.size() == 3 and min_gap >= 0.8, "dropped items lie side by side, not on top of each other (gap %.2f m)" % min_gap)
+	for x in pickups("item"):
+		if x.dropped:
+			x.queue_free()
 	p._attack_timer = 0.0
 	p.skill_timer = 0.0
 

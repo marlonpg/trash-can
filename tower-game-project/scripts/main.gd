@@ -35,28 +35,28 @@ const BOSS_FLOOR := 5
 ##   water: share of cells flooded (slows you; water animals live there)
 ##   theme: ground / wall colors, trees, logs, leaf litter, ferns, reeds
 const FLOORS := {
-	1: {"name": "Chão da Floresta", "cols": 7, "rows": 7, "braid": 0.06, "enemies": 36,
+	1: {"name": "Chão da Floresta", "cols": 7, "rows": 7, "braid": 0.06, "enemies": 54,
 		"groups": [3, 5], "levels": [1, 3], "boss": "tityus", "boss_level": 5,
 		"theme": {"ground": Color(0.2, 0.14, 0.08), "wall": Color(0.26, 0.2, 0.14), "moss": Color(0.18, 0.2, 0.08),
 			"trees": 0.3, "logs": 0.35, "leaves": 0.9, "ferns": 0.2,
 			"fog": Color(0.03, 0.022, 0.012), "mist": Color(0.35, 0.3, 0.22, 0.35), "shafts": 0.14, "motes": "spores", "mote_color": Color(0.9, 0.75, 0.4, 0.5), "wet": 0.35, "kapok": 0.2, "roots": 0.6, "rocks": 0.1},
 		"intro": "Leaf litter, roots and fallen trunks. The ground hums... the bullet ants have made this floor their nest."},
 	2: {"name": "Floresta Fechada", "cols": 7, "rows": 7, "braid": 0.12,
-		"wilds": {"size": Vector2(64, 64), "glades": 16, "glade_radius": Vector2(3.0, 5.0), "path_width": Vector2(1.5, 1.8), "loops": 0.3}, "enemies": 24,
-		"groups": [1, 3], "levels": [5, 7], "boss": "jararaca", "boss_level": 9,
+		"wilds": {"size": Vector2(64, 64), "glades": 16, "glade_radius": Vector2(3.0, 5.0), "path_width": Vector2(1.5, 1.8), "loops": 0.3}, "enemies": 40,
+		"groups": [2, 3], "levels": [5, 7], "boss": "jararaca", "boss_level": 9,
 		"theme": {"ground": Color(0.1, 0.13, 0.07), "wall": Color(0.12, 0.18, 0.09), "moss": Color(0.08, 0.2, 0.06),
 			"trees": 0.8, "logs": 0.2, "leaves": 0.5, "ferns": 0.7, "dark": true,
 			"fog": Color(0.006, 0.02, 0.01), "mist": Color(0.2, 0.3, 0.2, 0.45), "shafts": 0.07, "motes": "fireflies", "mote_color": Color(0.7, 1.0, 0.35, 0.9), "wet": 0.6, "kapok": 0.55, "roots": 0.4, "rocks": 0.1},
 		"intro": "The canopy closes over you. Something in the leaves is perfectly still... watch where you step."},
 	3: {"name": "Floresta Alagada", "cols": 7, "rows": 7, "braid": 0.2,
-		"wilds": {"size": Vector2(66, 66), "glades": 15, "glade_radius": Vector2(3.6, 6.5), "path_width": Vector2(1.6, 2.1), "loops": 0.4}, "enemies": 28,
+		"wilds": {"size": Vector2(66, 66), "glades": 15, "glade_radius": Vector2(3.6, 6.5), "path_width": Vector2(1.6, 2.1), "loops": 0.4}, "enemies": 42,
 		"groups": [3, 5], "levels": [9, 11], "boss": "sucuri", "boss_level": 13, "water": 0.45,
 		"theme": {"ground": Color(0.14, 0.13, 0.09), "wall": Color(0.2, 0.22, 0.18), "moss": Color(0.1, 0.18, 0.1),
 			"trees": 0.4, "logs": 0.2, "leaves": 0.2, "ferns": 0.2, "reeds": 0.8,
 			"fog": Color(0.01, 0.022, 0.026), "mist": Color(0.32, 0.4, 0.42, 0.38), "shafts": 0.1, "motes": "insects", "mote_color": Color(0.7, 0.85, 0.9, 0.35), "wet": 0.9, "kapok": 0.3, "roots": 0.3, "rocks": 0.15},
 		"intro": "Black water between the roots. The water slows you down... and things move under it."},
 	4: {"name": "Domínio dos Gigantes", "cols": 8, "rows": 8, "braid": 0.35,
-		"wilds": {"size": Vector2(76, 76), "glades": 16, "glade_radius": Vector2(4.5, 8.0), "path_width": Vector2(1.9, 2.6), "loops": 0.45}, "enemies": 42,
+		"wilds": {"size": Vector2(76, 76), "glades": 16, "glade_radius": Vector2(4.5, 8.0), "path_width": Vector2(1.9, 2.6), "loops": 0.45}, "enemies": 62,
 		"groups": [5, 8], "levels": [13, 15], "boss": "onca", "boss_level": 17,
 		"elite": "jacare", "elite_level": 15, "water": 0.25,
 		"theme": {"ground": Color(0.26, 0.21, 0.13), "wall": Color(0.28, 0.25, 0.2), "moss": Color(0.15, 0.2, 0.08),
@@ -904,8 +904,32 @@ func _on_panel_closed() -> void:
 func _drop_item(item: Dictionary) -> void:
 	if in_camp or _level == null:
 		return
-	var p := _spawn_pickup("item", {"item": item, "dropped": true}, player.global_position + player.facing() * 1.3)
+	var p := _spawn_pickup("item", {"item": item, "dropped": true}, _drop_spot())
 	p.global_position.y = 0.0
+
+
+## A free spot on the ground around the hero for a dropped item: never on top of another
+## dropped item, never inside a thicket. Spirals outward from in front of the hero.
+func _drop_spot() -> Vector3:
+	var base := player.global_position
+	var ang0 := atan2(player.facing().x, player.facing().z)
+	for ring in [1.3, 2.0, 2.7, 3.4]:
+		var n := int(TAU * ring / 0.9)
+		for k in n:
+			var a: float = ang0 + int((k + 1) / 2.0) * (TAU / n) * (1 if k % 2 == 0 else -1)
+			var p: Vector3 = base + Vector3(sin(a), 0, cos(a)) * ring
+			if _forest and not _forest.is_clear(p, 0.5):
+				continue
+			if _forest and _forest.walk_img and not _forest.is_walkable(p):
+				continue
+			var taken := false
+			for c in _level.get_children():
+				if (c.get("dropped") or c.get("kind") == "item") and not c.is_queued_for_deletion() and _flat_dist(c.global_position, p) < 0.85:
+					taken = true
+					break
+			if not taken:
+				return p
+	return base + player.facing() * 1.3
 
 
 const PICK_DIST := 1.8

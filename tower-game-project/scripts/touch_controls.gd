@@ -73,6 +73,7 @@ func _button_visible(key: String) -> bool:
 func _input(event: InputEvent) -> void:
 	if not is_visible_in_tree():
 		return
+	event = make_input_local(event)  # we may sit inside the safe-area margins
 	if event is InputEventScreenTouch:
 		var t := event as InputEventScreenTouch
 		if t.pressed:
