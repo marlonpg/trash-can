@@ -10,3 +10,11 @@
   and `tower-game-project/DESIGN_IDEAS.md`.
 - Before committing, run the headless smoke test (must be all green):
   `godot --headless --path tower-game-project -s res://tests/smoke_test.gd`
+
+## 3D models (Blender MCP)
+- The `blender` MCP server (`.mcp.json` -> `tower-game-project/tools/blender_mcp/`) drives
+  Blender 5.3: write bpy code, check `render_preview` (use view `game` for the in-game angle),
+  then `export_glb` to `assets/models/<name>.glb` and `save_blend` to `art/<name>.blend`.
+- Style: low-poly, dark Amazon jungle, Diablo-1 mood; 1 Blender unit = 1 m, hero ~1.8 m.
+- If `bridge.py` changes, re-copy it to
+  `%APPDATA%\Blender Foundation\Blender\5.3\scripts\addons\tower_bridge.py`.

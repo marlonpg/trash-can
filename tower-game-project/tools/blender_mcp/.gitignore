@@ -1,0 +1,3 @@
+.venv/
+headless.log
+__pycache__/

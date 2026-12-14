@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "blender": {
+      "type": "stdio",
+      "command": "C:/Users/gamba/Documents/github/trash-can/tower-game-project/tools/blender_mcp/.venv/Scripts/python.exe",
+      "args": [
+        "C:/Users/gamba/Documents/github/trash-can/tower-game-project/tools/blender_mcp/server.py"
+      ],
+      "env": {}
+    }
+  }
+}
