@@ -72,7 +72,7 @@ func _process(_delta: float) -> bool:
 			step = 1
 			wait = 3
 		1:
-			check(main._interact_id == "blacksmith", "standing near Raimundo offers TALK (got '%s')" % main._interact_id)
+			check(main._interact_id == "blacksmith", "standing near Arumã offers TALK (got '%s')" % main._interact_id)
 			check(main.hud.touch.action_label == "TALK", "attack button becomes TALK")
 			main._interact()
 			step = 2

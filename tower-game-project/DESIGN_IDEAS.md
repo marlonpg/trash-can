@@ -17,7 +17,7 @@ Status marks: ✅ done · 🚧 in progress
 | **Random affixes** (prefix + suffix) | "Cruel Long Sword of the Leech": magic items get 1–2 random affixes, rares get 3–6 | Magic: 1–2 affixes; rare: 3–4. Stats: +% damage, life steal, attack speed, +life, crit chance, **+light radius** (a D1 classic that matters a lot in our dark floors), magic find, gold find, thorns | ✅ 🔥 |
 | **Unique items** | Named items with fixed special stats (Stormshield, The Grandfather) | Folklore uniques with fixed stats and lore text: *Dente da Cuca*, *Flauta do Boto*, *Machado do Mapinguari*. Each has a flavor quote | ⭐ |
 | **Set items** | Wear the whole set for bonuses (Tal Rasha's) | "Explorer sets" found in the tower (the *Seringueiro* set, the *Bandeirante* set). Partial set bonuses | ◻ |
-| **Unidentified items** | Magic items drop unidentified; Cain identifies them | Rares drop unidentified ("???"). **Vó Benedita reads them** for a small fee, or you buy "Benção" scrolls. Adds a little gambling thrill | ⭐ |
+| **Unidentified items** | Magic items drop unidentified; Cain identifies them | Rares drop unidentified ("???"). **Potira reads them** for a small fee, or you buy "Benção" scrolls. Adds a little gambling thrill | ⭐ |
 | **Item level and requirements** | Strength/Dexterity requirements; item level decides possible affixes | Floor number = item level, which gates the affix tiers. Level requirements only (no stat points on mobile) | ⭐ |
 | **Sockets + gems** | Put gems in socketed items for stats | Sockets (1–3) on weapons and armor; tower **gems** (river pearl, emerald, amber). Fits with our jewels: **socket with gems, upgrade with jewels** | ⭐ |
 | **Runes and runewords** | Specific runes in a specific order give powerful bonuses (Enigma, Spirit) | **Tupi glyph stones** (*Guaraci* the sun, *Jaci* the moon, *Rudá*...). Glyphs in the right order make a "Chant" (runeword). This is great endgame content and gives traders something to trade | ◻ |
@@ -47,7 +47,7 @@ Status marks: ✅ done · 🚧 in progress
 | **Light radius** | D1: limited vision; items that change it | ✅ Done (torch). Now also an item affix (+/− light radius) | ✅ |
 | **Town portal** | Scroll to go back to town and return to the same spot | ✅ "Return to camp" exists. Upgrade: a **portal stays open**, so you can come back to the same floor (scroll item) | ⭐ |
 | **Waypoints** | Fast travel between unlocked areas | ✅ Checkpoint at the gate (floor 3). More checkpoints every boss | ✅ |
-| **Quests** | D1 random quests per game; D2 act quests with rewards (socket quest, skill book) | Camp NPCs give quests: Raimundo wants an ore from floor 2; a survivor's lost brother appears on floor 5 (his *ghost*). Rewards: socket a weapon, extra potion slot | ⭐ |
+| **Quests** | D1 random quests per game; D2 act quests with rewards (socket quest, skill book) | Camp NPCs give quests: Arumã wants an ore from floor 2; a survivor's lost brother appears on floor 5 (his *ghost*). Rewards: socket a weapon, extra potion slot | ⭐ |
 | **Random level layouts** | Procedural dungeons | ✅ Maze (floor 1) + organic clearings-and-trails layouts (floors 2-4). Add **room templates** (treasure room, ambush room, pit) | ⭐ |
 | **Secret walls and chests** | Hidden chests, levers, cracked walls | ✅ Druaga secret chest. Add more secret conditions per floor (stand still in the dark, kill in order, light all braziers) | ⭐ |
 | **Corpse run** | D2: you respawn naked and must recover your corpse with your gear | Lighter version: you drop your **gold** where you died; go back to that floor to recover it. Tense without being punishing on mobile | ⭐ |
@@ -68,8 +68,8 @@ Status marks: ✅ done · 🚧 in progress
 | Mechanic | In Diablo | Our version | Priority |
 |---|---|---|---|
 | **Trading** | D2: player trades; high runes and gems became currency | Global market (stage 4). Jewels and glyph stones as currency, because they only drop | ⭐ |
-| **Gambling** | Gheed: buy unidentified items with random results | **Zé do Barco's "sealed crates":** pay gold for a random item; small chance of a unique | 🔥 |
-| **Imbue** | Charsi turns a normal item into a rare (quest reward) | Raimundo quest reward: imbue one weapon | ◻ |
+| **Gambling** | Gheed: buy unidentified items with random results | **Ubirajara's "sealed crates":** pay gold for a random item; small chance of a unique | 🔥 |
+| **Imbue** | Charsi turns a normal item into a rare (quest reward) | Arumã quest reward: imbue one weapon | ◻ |
 | **Stash** | Shared storage chest | A stash chest in the camp (bag is 16 slots) | ⭐ |
 | **Ladder seasons** | Fresh start with a leaderboard | Seasonal towers (stage 4+) | 💤 |
 | **Uber events** | Pandemonium keys, Uber Tristram | Rare **"Lua de Sangue"** (blood moon) keys open a secret floor with super bosses | ◻ |
@@ -81,8 +81,8 @@ Status marks: ✅ done · 🚧 in progress
 1. ✅ Random affixes, including +light radius
 2. ✅ Champion monsters with modifiers
 3. ✅ Altars (D1 shrines)
-4. 🔥 Gambling crates at Zé do Barco, plus a stash chest
-5. ⭐ Unique items with folklore lore text, plus identifying items at Vó Benedita
+4. 🔥 Gambling crates at Ubirajara, plus a stash chest
+5. ⭐ Unique items with folklore lore text, plus identifying items at Potira
 6. ⭐ Armor slot (and a helmet/amulet later), to make affixes and sets meaningful
 7. ⭐ Next boss and zone (floors 4–6): **Boitatá**, the fire serpent of the flooded forest
 8. ⭐ Sockets + gems, and the Shaman's Clay Pot (cube)

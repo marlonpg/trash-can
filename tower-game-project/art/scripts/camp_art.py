@@ -3,9 +3,9 @@
 Exported by make_models.make_camp() to assets/models/camp/<id>.glb; camp.gd places them.
 Blender: +Z up, characters face -Y (Godot +Z), 1 unit = 1 m, adults ~1.7 m.
 
-    blacksmith   Raimundo, old prospector: stocky, leather apron, grey beard, hammer raised
-    trader       Zé do Barco, river trader: straw hat, rolled trousers, paddle on the shoulder
-    healer       Vó Benedita, benzedeira: hunched, headscarf, shawl, long skirt, herb bundle
+    blacksmith   Arumã, o ferreiro: stocky, leather apron, grey beard, hammer raised
+    trader       Ubirajara, o comerciante: straw hat, rolled trousers, paddle on the shoulder
+    healer       Potira, a curandeira: hunched, headscarf, shawl, long skirt, herb bundle
     survivor_a   sitting on a log wrapped in a blanket, hugging himself
     survivor_b   sitting on a log, elbows on knees, battered hat
     vault_chest  big iron-bound chest with a padlock

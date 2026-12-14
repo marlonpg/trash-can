@@ -11,15 +11,15 @@ const SPAWN := Vector3(0, 0, 6)
 ## Interactable NPCs and objects: id -> data.
 const NPCS := {
 	"blacksmith": {
-		"name": "Raimundo", "title": "Old Prospector · Blacksmith",
+		"name": "Arumã", "title": "O Ferreiro",
 		"pos": Vector3(-7.5, 0, -2.5), "color": Color(0.35, 0.25, 0.18), "prompt": "TALK", "model": "blacksmith",
 	},
 	"merchant": {
-		"name": "Zé do Barco", "title": "River Trader",
+		"name": "Ubirajara", "title": "O Comerciante",
 		"pos": Vector3(7.5, 0, -2.5), "color": Color(0.2, 0.3, 0.35), "prompt": "TALK", "model": "trader",
 	},
 	"healer": {
-		"name": "Vó Benedita", "title": "Benzedeira · Healer",
+		"name": "Potira", "title": "A Curandeira",
 		"pos": Vector3(-5.5, 0, 6.5), "color": Color(0.4, 0.32, 0.4), "prompt": "TALK", "model": "healer",
 	},
 	"vault": {

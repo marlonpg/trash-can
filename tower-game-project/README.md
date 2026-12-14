@@ -11,9 +11,9 @@ people trapped there. The only way out is to climb the tower.
 ### The cave camp (hub)
 | Who | What |
 |---|---|
-| **Raimundo**, old prospector and blacksmith | Repairs your weapon; upgrades it with jewels |
-| **Zé do Barco**, river trader | Sells 4 weapons (restocks after each climb); buys from your bag; equip from the bag |
-| **Vó Benedita**, benzedeira (folk healer) | Heals for free; sells potions (25 gold) |
+| **Arumã**, o ferreiro (the blacksmith) | Repairs your weapon; upgrades it with jewels |
+| **Ubirajara**, o comerciante (the trader) | Sells 4 weapons (restocks after each climb); buys from your bag; equip from the bag |
+| **Potira**, a curandeira (the healer) | Heals for free; sells potions (25 gold) |
 | **The Tower Gate** | Start on any floor you have already reached |
 | Survivors by the fire | Mutter rumors when you walk by |
 

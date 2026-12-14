@@ -222,7 +222,7 @@ func _ready() -> void:
 	add_child(player)
 	camp_ui.player = player
 	player.weapon_broke.connect(func(): Juice.sfx("break", player.global_position))
-	player.weapon_broke.connect(func(): hud.toast("Your weapon BROKE! Half damage until Raimundo repairs it.", Color(1, 0.4, 0.3), 3.5))
+	player.weapon_broke.connect(func(): hud.toast("Your weapon BROKE! Half damage until Arumã repairs it.", Color(1, 0.4, 0.3), 3.5))
 	player.health_changed.connect(hud.set_hp)
 	player.health_changed.connect(_on_hp_changed)
 	player.xp_changed.connect(hud.set_xp)
@@ -1133,7 +1133,7 @@ func _use_skill() -> void:
 
 func _use_potion() -> void:
 	if state.potions <= 0:
-		hud.toast("No potions! Vó Benedita sells them in the camp.", Color(1, 0.5, 0.4), 1.5)
+		hud.toast("No potions! Potira sells them in the camp.", Color(1, 0.5, 0.4), 1.5)
 		return
 	if player.dead or player.hp >= player.max_hp:
 		return
@@ -1237,7 +1237,7 @@ func _on_pickup_collected(p) -> void:
 			var j: Dictionary = GameData.JEWELS[kind]
 			Juice.sfx("pickup", p.global_position)
 			Juice.burst(_level, p.global_position + Vector3(0, 0.5, 0), j["color"], 18, 3.0, 1.0, true)
-			hud.toast("%s!  Take it to Raimundo, the blacksmith." % j["name"], j["color"])
+			hud.toast("%s!  Take it to Arumã, the blacksmith." % j["name"], j["color"])
 		"item":
 			_on_item_found(p.data["item"])
 		"key":

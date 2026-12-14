@@ -1,5 +1,5 @@
 extends CanvasLayer
-## Touch-friendly panels: blacksmith (repair / jewel upgrades), river trader
+## Touch-friendly panels: blacksmith (repair / jewel upgrades), trader
 ## (buy / sell / equip), healer (heal / potions), the vault (store / take), the Tower Gate
 ## (choose floor) and the character panel ("inventory": stats, attributes, gear, bag and a
 ## read-only look at the vault), which opens anywhere.
@@ -247,7 +247,7 @@ func _build_blacksmith() -> void:
 
 func _do_repair() -> void:
 	var err: String = state.repair()
-	_set_result("Raimundo hammers the blade back into shape." if err == "" else err, GOOD if err == "" else BAD)
+	_set_result("Arumã hammers the blade back into shape." if err == "" else err, GOOD if err == "" else BAD)
 	_save()
 
 
@@ -326,7 +326,7 @@ func _do_unequip(slot: String) -> void:
 # ------------------------------------------------------------------ healer
 
 func _build_healer() -> void:
-	_subtitle.text = "\"Sit, child. The forest bites, but these old hands still know the prayers and the herbs.\""
+	_subtitle.text = "\"Sit. The forest bites, but I know the prayers and the herbs that close its wounds.\""
 	_row("Heal all wounds", PARCHMENT, [["HEALED" if player_hp_full else "HEAL (free)", _do_heal, player_hp_full]])
 	_row("Healing potion (you have %d / %d)" % [state.potions, GameState.MAX_POTIONS], Color(1, 0.5, 0.5),
 		[["BUY (%d)" % GameState.POTION_PRICE, _do_potion, state.gold < GameState.POTION_PRICE or state.potions >= GameState.MAX_POTIONS]])
@@ -335,7 +335,7 @@ func _build_healer() -> void:
 func _do_heal() -> void:
 	heal_requested.emit()
 	player_hp_full = true
-	_set_result("Vó Benedita whispers a prayer. Your wounds close.", GOOD)
+	_set_result("Potira whispers a prayer. Your wounds close.", GOOD)
 
 
 func _do_potion() -> void:
