@@ -93,12 +93,14 @@ static func _static_body(root: Node3D, pos: Vector3, shape: Shape3D, shape_offse
 
 static func _ground(root: Node3D) -> void:
 	var disc := CylinderMesh.new()
+	disc.radial_segments = 40
 	disc.top_radius = RADIUS + 3.0
 	disc.bottom_radius = RADIUS + 3.0
 	disc.height = 0.5
 	root.add_child(FX.mesh_instance(disc, FX.mat(Color(0.17, 0.15, 0.13)), Vector3(0, -0.25, 0)))
 	# trampled dirt around the fire
 	var dirt := CylinderMesh.new()
+	dirt.radial_segments = 40
 	dirt.top_radius = 5.0
 	dirt.bottom_radius = 5.0
 	dirt.height = 0.02
@@ -136,6 +138,7 @@ static func _cave_walls(root: Node3D, rng: RandomNumberGenerator) -> void:
 		if pos.distance_to(NPCS["gate"]["pos"]) < 4.0:
 			continue
 		var cone := CylinderMesh.new()
+		cone.radial_segments = 16
 		cone.top_radius = 0.0
 		cone.bottom_radius = rng.randf_range(0.25, 0.6)
 		cone.height = rng.randf_range(0.8, 2.0)
@@ -159,6 +162,7 @@ static func _campfire(root: Node3D) -> OmniLight3D:
 	var flame := FX.glow_mat(Color(1.0, 0.45, 0.08), 6.0)
 	for i in 5:
 		var c := CylinderMesh.new()
+		c.radial_segments = 16
 		c.top_radius = 0.0
 		c.bottom_radius = 0.22
 		c.height = 0.9 + 0.15 * (i % 2)

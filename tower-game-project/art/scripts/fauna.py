@@ -670,11 +670,11 @@ def build_onca():
             for a in (-1.6, -1.0, -0.35, 0.35, 1.0, 1.6):
                 a2 = a + (0.25 if (t * 4) % 2 else 0.0)
                 cpos = on_body(cc, rr, t, a2, -0.034)
-                parts.append((ellipsoid(f"RosIn{k}", tuple(cpos), (0.04, 0.04, 0.04), inner, 6, 4), bn))
+                parts.append((ellipsoid(f"RosIn{k}", tuple(cpos), (0.04, 0.04, 0.04), inner, 5, 3), bn))
                 for j in range(5):
                     ang = j * 2 * math.pi / 5 + 0.4
                     q = on_body(cc, rr, t + 0.075 * math.sin(ang), a2 + 0.2 * math.cos(ang), -0.032)
-                    parts.append((ellipsoid(f"Ros{k}_{j}", tuple(q), (0.034, 0.034, 0.034), spot, 6, 4), bn))
+                    parts.append((ellipsoid(f"Ros{k}_{j}", tuple(q), (0.034, 0.034, 0.034), spot, 4, 3), bn))
                 k += 1
     # neck and head: broad skull, short muzzle, round ears
     parts.append((ellipsoid("Neck", (0, -0.64, Z + 0.1), (0.19, 0.2, 0.2), coat, 10, 7), "neck"))

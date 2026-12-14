@@ -155,10 +155,10 @@ func build_wilds(layout: Dictionary, theme: Dictionary, water: Dictionary) -> vo
 			_place("thicket", p, rng.randf_range(0.65, 0.8), true)
 	# behind it: a thick wall of undergrowth and trunks (visual only, it can't be reached)
 	for p in _thin(mid, 1.5):
-		_place(_pick(theme, rng.randf() < 0.3), p, rng.randf_range(0.85, 1.15), true)
+		_place(_pick(theme, rng.randf() < 0.3), p, rng.randf_range(0.85, 1.15), true, false)  # in the dark: no shadow
 	for p in _thin(deep_ring, 2.6):
 		if rng.randf() < 0.8:
-			_place(_pick(theme, rng.randf() < 0.45), p, rng.randf_range(0.9, 1.25), true)
+			_place(_pick(theme, rng.randf() < 0.45), p, rng.randf_range(0.9, 1.25), true, false)
 	# large glades get a landmark: a giant tree or a boulder pile, off-centre
 	var centers: Dictionary = layout["centers"]
 	var radius: Dictionary = layout["radius"]
@@ -527,8 +527,8 @@ func _rand_flat(dist: float) -> Vector3:
 	return Vector3(cos(a), 0, sin(a)) * dist
 
 
-func _place(id: String, p: Vector3, scale: float, tall: bool) -> void:
-	var n: Node3D = prop.call(id, p, Vector2(scale * 0.9, scale * 1.15))
+func _place(id: String, p: Vector3, scale: float, tall: bool, shadow := true) -> void:
+	var n: Node3D = prop.call(id, p, Vector2(scale * 0.9, scale * 1.15), shadow)
 	if n:
 		_placed.append([n, p])
 	if n and id != "fern" and id != "roots":

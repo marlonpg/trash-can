@@ -116,11 +116,20 @@ def build_prop(prop_id, seed=1):
     return props.BUILDERS[prop_id](random.Random(seed))
 
 
+## Props repeated hundreds of times per floor (the forest edge): exported at a fraction of
+## their triangles. Phones pay for every leaf, in the shadow pass too.
+PROP_DECIMATE = {"thicket": 0.5, "fern": 0.4, "bush": 0.55}
+
+
 def make_props(ids=None):
     out = []
     for prop_id in ids or list(props.BUILDERS):
         common.new_scene()
         ob = build_prop(prop_id)
+        if prop_id in PROP_DECIMATE:
+            m = ob.modifiers.new("lod", "DECIMATE")
+            m.ratio = PROP_DECIMATE[prop_id]
+            common.apply_modifiers(ob)
         out.append(common.export_glb(os.path.join(common.MODELS_DIR, "props", prop_id + ".glb"), [ob]))
     return out
 

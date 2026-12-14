@@ -494,3 +494,9 @@ func revive() -> void:
 	hp = max_hp
 	rig.play_alive()
 	health_changed.emit(hp, max_hp)
+
+
+## In the camp the campfire already casts the shadows: a second shadow light there only costs.
+func set_torch_shadow(on: bool) -> void:
+	if _torch:
+		_torch.shadow_enabled = on

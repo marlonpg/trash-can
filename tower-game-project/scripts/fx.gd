@@ -48,6 +48,8 @@ static func capsule(radius: float, height: float) -> CapsuleMesh:
 	var c := CapsuleMesh.new()
 	c.radius = radius
 	c.height = height
+	c.radial_segments = 12  # low-poly look, and phones pay per triangle (default is 64)
+	c.rings = 3
 	return c
 
 
@@ -55,6 +57,8 @@ static func sphere(radius: float) -> SphereMesh:
 	var s := SphereMesh.new()
 	s.radius = radius
 	s.height = radius * 2.0
+	s.radial_segments = 12  # the default 64 x 32 is ~4000 triangles per pebble
+	s.rings = 6
 	return s
 
 
@@ -97,6 +101,7 @@ static func floating_text(parent: Node, pos: Vector3, text: String, color: Color
 ## Flat circle on the ground used to telegraph attacks (boss AoE, etc).
 static func ground_circle(radius: float, color: Color) -> MeshInstance3D:
 	var c := CylinderMesh.new()
+	c.radial_segments = 16
 	c.top_radius = radius
 	c.bottom_radius = radius
 	c.height = 0.05

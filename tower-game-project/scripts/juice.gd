@@ -154,6 +154,7 @@ static func splat(parent: Node, pos: Vector3, color: Color, radius := 0.6, life 
 	if inst == null or parent == null:
 		return
 	var c := CylinderMesh.new()
+	c.radial_segments = 16
 	c.top_radius = radius
 	c.bottom_radius = radius
 	c.height = 0.01
@@ -205,6 +206,8 @@ static func ring(parent: Node, pos: Vector3, color: Color, radius := 2.0, time :
 	if inst == null or parent == null:
 		return
 	var t := TorusMesh.new()
+	t.rings = 24
+	t.ring_segments = 8
 	t.inner_radius = 0.85
 	t.outer_radius = 1.0
 	t.rings = 24

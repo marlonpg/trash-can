@@ -111,7 +111,7 @@ const BOSS_LEVEL := 19
 ## Camera: diagonal like Mu Online (45 degree yaw, see FX.CAM_YAW), tilted 55 degrees down
 ## and close like Diablo 3, so the hero's gear is easy to read.
 const CAM_PITCH := -55.0
-const CAM_DIST := 12.5
+const CAM_DIST := 15.5
 const CAM_FOV := 50.0
 
 var rng := RandomNumberGenerator.new()
@@ -180,6 +180,7 @@ func _ready() -> void:
 	rng.randomize()
 	_setup_input()
 	_setup_environment()
+	_setup_mobile_rendering()
 
 	atmosphere = Atmosphere.new()
 	add_child(atmosphere)
@@ -269,6 +270,15 @@ func _add_action(action: String, keys: Array) -> void:
 		InputMap.action_add_event(action, ev)
 
 
+## Phones have very dense screens: draw the 3D world at 75% and upscale it with FSR
+## (sharpened), the UI stays at full resolution.
+func _setup_mobile_rendering() -> void:
+	if OS.has_feature("mobile"):
+		get_viewport().scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR
+		get_viewport().scaling_3d_scale = 0.75
+		get_viewport().fsr_sharpness = 0.4
+
+
 func _setup_environment() -> void:
 	# Darkness: almost no ambient light. The hero's torch is the only real light,
 	# like the light radius in the original Diablo.
@@ -320,6 +330,7 @@ func enter_camp() -> void:
 	_level = Node3D.new()
 	add_child(_level)
 	hud.set_camp_mode(true)
+	player.set_torch_shadow(false)
 	hud.set_floor("The Survivors' Cave")
 	_env.fog_light_color = Color(0.01, 0.015, 0.012)
 	if _motes:
@@ -364,6 +375,7 @@ func start_floor(n: int) -> void:
 	floor_num = n
 	in_camp = false
 	hud.set_camp_mode(false)
+	player.set_torch_shadow(true)
 	state.best_floor = max(state.best_floor, n)
 	state.save()
 	player.reset_floor_buffs()
@@ -661,7 +673,12 @@ const PROPS_DIR := "res://assets/models/props/"
 static var _prop_cache := {}
 
 
-func _prop(id: String, pos: Vector3, scale_range := Vector2(0.85, 1.2)) -> Node3D:
+## Low ground cover: its shadow would be a smudge under the leaves, not worth a shadow pass.
+const NO_SHADOW_PROPS := ["fern", "roots", "mushrooms", "reeds", "skeleton", "rock", "log", "stump", "urns", "canoe_wreck"]
+
+
+## shadow = false for plants that sit in the dark behind the path edge (forest.gd).
+func _prop(id: String, pos: Vector3, scale_range := Vector2(0.85, 1.2), shadow := true) -> Node3D:
 	if not _prop_cache.has(id):
 		var path := PROPS_DIR + id + ".glb"
 		_prop_cache[id] = load(path) if ResourceLoader.exists(path) else null
@@ -672,7 +689,16 @@ func _prop(id: String, pos: Vector3, scale_range := Vector2(0.85, 1.2)) -> Node3
 	n.rotation.y = rng.randf_range(0, TAU)
 	n.scale = Vector3.ONE * rng.randf_range(scale_range.x, scale_range.y)
 	_level.add_child(n)
+	_cheapen(n, shadow and not id in NO_SHADOW_PROPS)
 	return n
+
+
+## Phones: skip the shadow pass where it doesn't show, and don't draw what the fog already hides.
+func _cheapen(n: Node, shadow: bool) -> void:
+	for g in n.find_children("*", "GeometryInstance3D", true, false):
+		if not shadow:
+			g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		g.visibility_range_end = CAM_DIST + 16.0  # fog is black from CAM_DIST + 13
 
 
 ## Two landmark clearings: roomy, no big rock/tree island in them, not the start/key/door.
@@ -753,6 +779,7 @@ func _decorate(cells: Array, theme: Dictionary = {}) -> void:
 			for k in rng.randi_range(5, 10):
 				var lf := FX.mesh_instance(FX.box(Vector3(rng.randf_range(0.12, 0.25), 0.015, rng.randf_range(0.08, 0.16))), leaf_mats[k % 3], rnd.call() + Vector3(0, 0.01, 0))
 				lf.rotation.y = rng.randf_range(0, TAU)
+				lf.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				_level.add_child(lf)
 		if not wet and rng.randf() < theme.get("logs", 0.0):
 			_prop("log" if rng.randf() < 0.75 else "stump", rnd.call())
@@ -778,6 +805,7 @@ func _bones(pos: Vector3, bone: Material) -> void:
 	for k in rng.randi_range(2, 4):
 		var b := FX.mesh_instance(FX.box(Vector3(0.06, 0.06, rng.randf_range(0.3, 0.6))), bone, pos + Vector3(rng.randf_range(-0.4, 0.4), 0.04, rng.randf_range(-0.4, 0.4)))
 		b.rotation.y = rng.randf_range(0, TAU)
+		b.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_level.add_child(b)
 	if rng.randf() < 0.6:
 		var skull := FX.mesh_instance(FX.sphere(0.14), bone, pos + Vector3(0, 0.12, 0))
@@ -793,6 +821,7 @@ func _level_up_fx() -> void:
 	Juice.ring(_level, pos, Color(0.75, 0.55, 1.0), 4.5, 0.6)
 	Juice.burst(_level, pos + Vector3(0, 0.3, 0), Color(0.85, 0.7, 1.0), 40, 7.0, 1.0, true)
 	var beam := CylinderMesh.new()
+	beam.radial_segments = 16
 	beam.top_radius = 0.9
 	beam.bottom_radius = 0.6
 	beam.height = 8.0

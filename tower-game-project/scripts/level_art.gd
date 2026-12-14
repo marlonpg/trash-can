@@ -290,6 +290,7 @@ static func add_light_shafts(parent: Node3D, spots: Array, color: Color) -> void
 	m.set_shader_parameter("color", color)
 	for p in spots:
 		var cyl := CylinderMesh.new()
+		cyl.radial_segments = 16
 		cyl.top_radius = 0.5
 		cyl.bottom_radius = 1.3
 		cyl.height = 9.0
