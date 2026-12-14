@@ -534,6 +534,7 @@ func test_floor_features() -> void:
 	cat.take_damage(999999.0, cat.global_position)
 	test_animals()
 	test_cover()
+	test_minimap()
 	p.hp = 50000.0
 	tp(base_pos)
 	var shot = main.player.rig.tree.tree_root.get_node("attack")
@@ -847,6 +848,36 @@ func test_balance() -> void:
 
 
 ## The Amazon animals' special mechanics (GDD: fauna_amazonia).
+## Map: fog of war fills in where the hero walks; markers; full overlay toggles.
+func test_minimap() -> void:
+	print("Minimap")
+	var mm = main.hud.minimap
+	check(mm.visible and mm._forest == main._forest, "the minimap is on in the tower")
+	var before: float = mm.explored()
+	var far := Vector3.ZERO
+	var best := 0.0
+	for x in range(2, int(main._forest.area.x) - 2, 3):
+		for z in range(2, int(main._forest.area.y) - 2, 3):
+			var q := Vector3(x + 0.5, 0, z + 0.5)
+			if main._forest._blocked[main._forest._nav_cell(q).y * main._forest._nav_w + main._forest._nav_cell(q).x] == 0 and not mm.is_seen(q):
+				var d := q.distance_to(main.player.global_position)
+				if d > best:
+					best = d
+					far = q
+	check(best > 0.0 and not mm.is_seen(far), "unexplored ground is not on the map yet")
+	tp(far)
+	mm._process(0.0)
+	check(mm.is_seen(far) and mm.explored() > before, "walking there maps it (%.0f%% -> %.0f%%)" % [before * 100.0, mm.explored() * 100.0])
+	var px: Color = mm._img.get_pixel(int(far.x), int(far.z))
+	check(px.a > 0.5, "mapped ground is drawn")
+	mm.set_full(true)
+	check(mm._big.visible, "the full map opens")
+	mm.set_full(false)
+	check(not mm._big.visible, "and closes")
+	var g: Rect2 = mm.get_global_rect()
+	check(main.hud.touch._over_no_joystick(main.hud.touch.get_global_transform().affine_inverse() * g.get_center()), "tapping the minimap does not grab the joystick")
+
+
 ## The forest is solid: sight, attacks and chasing respect the thickets. Dropped items stay put.
 func test_cover() -> void:
 	print("Cover and sight")
@@ -864,6 +895,11 @@ func test_cover() -> void:
 			var b: Vector3 = c - d * (r + 0.6)
 			var inside: bool = a.x > 2 and a.z > 2 and b.x > 2 and b.z > 2 and a.x < f.area.x - 2 and a.z < f.area.y - 2 and b.x < f.area.x - 2 and b.z < f.area.y - 2
 			if inside and f.is_clear(a, 0.35) and f.is_clear(b, 0.35) and not FX.los(p, a, b):
+				# both sides must be joined within the chase range (not a sealed pocket)
+				f._flow_cell = Vector2i(-999, -999)
+				f.update_flow(a)
+				if f.flow_meters(b) < 0.0:
+					continue
 				A = a
 				B = b
 				found = true

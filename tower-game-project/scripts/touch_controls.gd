@@ -22,6 +22,9 @@ var potion_count := 0
 var camp_mode := false
 var action_label := ""
 
+## Controls (e.g. the minimap) where a touch must not start the joystick.
+var no_joystick: Array = []
+
 var _joy_index := -1
 var _joy_center := Vector2.ZERO
 var _joy_knob := Vector2.ZERO
@@ -87,7 +90,7 @@ func _input(event: InputEvent) -> void:
 				skill_pressed.emit()
 			elif btn == "potion":
 				potion_pressed.emit()
-			elif t.position.x < size.x * 0.5 and _joy_index == -1:
+			elif t.position.x < size.x * 0.5 and _joy_index == -1 and not _over_no_joystick(event.position):
 				_joy_index = t.index
 				_joy_center = t.position
 				_joy_knob = t.position
@@ -109,6 +112,14 @@ func _input(event: InputEvent) -> void:
 			_joy_knob = _joy_center + off
 			move_vector = off / JOY_RADIUS
 			queue_redraw()
+
+
+func _over_no_joystick(local: Vector2) -> bool:
+	var g := get_global_transform() * local
+	for c in no_joystick:
+		if is_instance_valid(c) and c.is_visible_in_tree() and c.get_global_rect().has_point(g):
+			return true
+	return false
 
 
 func _feedback(key: String) -> void:

@@ -27,6 +27,7 @@ var dropped := false
 
 
 func _ready() -> void:
+	add_to_group("pickups")
 	_visual = Node3D.new()
 	add_child(_visual)
 	_wait_leave = data.get("wait", false)

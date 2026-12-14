@@ -108,6 +108,24 @@ func _process(_delta: float) -> bool:
 			_visit(2, "armadeira")
 		440:
 			_shot("floor2.png")
+			# walk the map around (reveals it) and open the full map
+			var mm = main.hud.minimap
+			var f = main._forest
+			for x in range(0, int(f.area.x), 6):
+				for z in range(0, int(f.area.y), 6):
+					if (x + z) % 12 == 0:
+						var q := Vector3(x + 0.5, 0, z + 0.5)
+						if f.is_walkable(q):
+							main.player.global_position = q
+							mm._last_cell = Vector2i(-9, -9)
+							mm._process(0.0)
+			main.player.global_position = main._door.global_position + Vector3(2, 0, 2)
+			main._snap_camera()
+			mm.set_full(true)
+		446:
+			_shot("map.png")
+			main.hud.minimap.set_full(false)
+		450:
 			_visit(3, "poraque")
 		500:
 			_shot("floor3.png")

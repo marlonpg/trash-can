@@ -166,6 +166,7 @@ func _ready() -> void:
 
 	hud = Hud.new()
 	add_child(hud)
+	hud.minimap.world = self
 	hud.touch.skill_pressed.connect(_use_skill)
 	hud.touch.potion_pressed.connect(_use_potion)
 	hud.overlay_button_pressed.connect(_on_overlay_button)
@@ -224,6 +225,7 @@ func _setup_input() -> void:
 	_add_action("potion", [KEY_Q, KEY_H])
 	_add_action("interact", [KEY_E, KEY_ENTER])
 	_add_action("inventory", [KEY_I, KEY_TAB])
+	_add_action("map", [KEY_M])
 
 
 func _add_action(action: String, keys: Array) -> void:
@@ -294,6 +296,7 @@ func enter_camp() -> void:
 		_motes = null
 	_forest = null
 	Forest.current = null
+	hud.minimap.setup(null)
 	hud.set_pick("")
 	_centers = {}
 	_radii = {}
@@ -365,6 +368,7 @@ func start_floor(n: int) -> void:
 		_build_boss_floor(info)
 	else:
 		_build_maze_floor(info)
+	hud.minimap.setup(_forest)  # fresh fog of war for the new floor
 	_snap_camera()
 	atmosphere.fade_in()
 

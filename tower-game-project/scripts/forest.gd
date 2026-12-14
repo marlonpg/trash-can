@@ -629,12 +629,23 @@ func flow_dir(pos: Vector3) -> Vector3:
 		var n: Vector2i = c + o
 		if n.x < 0 or n.y < 0 or n.x >= _nav_w or n.y >= _nav_h:
 			continue
-		if o.x != 0 and o.y != 0 and (_blocked[c.y * _nav_w + n.x] == 1 or _blocked[n.y * _nav_w + c.x] == 1):
-			continue  # don't cut corners through a thicket
+		if here >= 0 and o.x != 0 and o.y != 0 and (_blocked[c.y * _nav_w + n.x] == 1 or _blocked[n.y * _nav_w + c.x] == 1):
+			continue  # don't cut corners through a thicket (unless already squeezed into its margin)
 		var f := _flow[n.y * _nav_w + n.x]
 		if f >= 0 and f < best:
 			best = f
 			best_c = n
+	if best_c == c and here < 0:
+		# pushed into a thicket's margin: head for the nearest mapped cell two steps out
+		for oy in range(-2, 3):
+			for ox in range(-2, 3):
+				var n := c + Vector2i(ox, oy)
+				if n.x < 0 or n.y < 0 or n.x >= _nav_w or n.y >= _nav_h:
+					continue
+				var f := _flow[n.y * _nav_w + n.x]
+				if f >= 0 and f < best:
+					best = f
+					best_c = n
 	if best_c == c:
 		return Vector3.ZERO
 	var to := Vector3((best_c.x + 0.5) / NAV_PPM, 0, (best_c.y + 0.5) / NAV_PPM) - Vector3(pos.x, 0, pos.z)

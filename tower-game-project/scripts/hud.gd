@@ -5,6 +5,7 @@ extends CanvasLayer
 const TouchControls := preload("res://scripts/touch_controls.gd")
 const UiBar := preload("res://scripts/ui_bar.gd")
 const UiTheme := preload("res://scripts/ui_theme.gd")
+const Minimap := preload("res://scripts/minimap.gd")
 
 signal overlay_button_pressed
 signal camp_button_pressed
@@ -40,6 +41,7 @@ var _overlay_btn: Button
 var _camp_btn: Button
 var _bag_btn: Button
 var _pick_btn: Button
+var minimap: Minimap
 
 
 func _ready() -> void:
@@ -84,6 +86,13 @@ func _ready() -> void:
 	_effects_label = _label("", 16)
 	_effects_label.add_theme_color_override("font_color", Color(0.55, 1.0, 0.4))
 	bars.add_child(_effects_label)
+
+	# --- minimap under the life bar (tap / M: full map overlay) ---
+	minimap = Minimap.new()
+	minimap.position = Vector2(20, 112)
+	_safe.add_child(minimap)
+	minimap.make_overlay(_safe)
+	touch.no_joystick.append(minimap)
 
 	# --- top-center: floor / key / boss ---
 	var tc := VBoxContainer.new()
