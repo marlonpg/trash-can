@@ -22,6 +22,12 @@ const EDGE_OUT := 1.15
 const COLLIDER_R := 0.75
 const COLLIDER_GAP := 0.6
 
+## The current floor's forest (null in the camp): monsters ask it for a way around.
+static var current = null
+
+const NAV_PPM := 1.0          # flow-field cells per metre
+const FLOW_MAX_STEPS := 90    # how far (cells) the chase field reaches from the hero
+
 var level: Node3D
 var rng: RandomNumberGenerator
 ## Callable(id: String, pos: Vector3, scale_range: Vector2) -> Node3D (main._prop)
@@ -39,6 +45,11 @@ var blobs: Array = []
 ## Where visible props stand (tests: no invisible blockers)
 var props_at: Array = []
 
+var _nav_w := 0
+var _nav_h := 0
+var _blocked := PackedByteArray()
+var _flow := PackedInt32Array()
+var _flow_cell := Vector2i(-999, -999)
 var _walls := {}  # Vector2i half-cell key -> true (see _key)
 ## Wilds floors: walkable mask (wilds_generator.gd) and the distance (m) from it per pixel.
 var walk_img: Image
@@ -89,6 +100,7 @@ func build(boxes: Array, cols: int, rows: int, theme: Dictionary, water: Diction
 					_island(p + _wobble(p) * 0.6, theme)
 	_paint_trails(cols, rows, water)
 	_paint_water(water)
+	_build_nav()
 
 
 ## Organic floors (wilds_generator.gd): the forest is everything that is not clearing or path.
@@ -155,6 +167,7 @@ func build_wilds(layout: Dictionary, theme: Dictionary, water: Dictionary) -> vo
 			_island(p, theme)
 	_paint_wild_trails(layout)
 	_paint_wild_water(layout, water)
+	_build_nav()
 
 
 func _shuffle(a: Array) -> void:
@@ -541,6 +554,107 @@ func mask_at(img: Image, pos: Vector3) -> float:
 
 func in_water(pos: Vector3) -> bool:
 	return mask_at(water_img, pos) > 0.5
+
+
+# ------------------------------------------------------------------ chasing around the forest
+
+## Coarse grid of where a monster can stand (1 m cells).
+func _build_nav() -> void:
+	_nav_w = int(ceil(area.x * NAV_PPM))
+	_nav_h = int(ceil(area.y * NAV_PPM))
+	_blocked = PackedByteArray()
+	_blocked.resize(_nav_w * _nav_h)
+	for y in _nav_h:
+		for x in _nav_w:
+			var c := Vector3((x + 0.5) / NAV_PPM, 0, (y + 0.5) / NAV_PPM)
+			if walk_img != null and _dist_at(c) > 0.35:
+				_blocked[y * _nav_w + x] = 1
+	for bl in blobs:
+		var p: Vector3 = bl[0]
+		var r: float = bl[1] + 0.25
+		for y in range(maxi(0, int((p.z - r) * NAV_PPM)), mini(_nav_h, int((p.z + r) * NAV_PPM) + 1)):
+			for x in range(maxi(0, int((p.x - r) * NAV_PPM)), mini(_nav_w, int((p.x + r) * NAV_PPM) + 1)):
+				if Vector2((x + 0.5) / NAV_PPM - p.x, (y + 0.5) / NAV_PPM - p.z).length() < r:
+					_blocked[y * _nav_w + x] = 1
+	_flow = PackedInt32Array()
+	_flow.resize(_nav_w * _nav_h)
+	_flow.fill(-1)
+	_flow_cell = Vector2i(-999, -999)
+
+
+func _nav_cell(p: Vector3) -> Vector2i:
+	return Vector2i(clampi(int(p.x * NAV_PPM), 0, _nav_w - 1), clampi(int(p.z * NAV_PPM), 0, _nav_h - 1))
+
+
+## Breadth-first "distance to the hero" over the nav grid (only when the hero changes cell).
+func update_flow(target: Vector3) -> void:
+	if _nav_w == 0:
+		return
+	var start := _nav_cell(target)
+	if start == _flow_cell:
+		return
+	_flow_cell = start
+	_flow.fill(-1)
+	var queue := PackedInt32Array([start.y * _nav_w + start.x])
+	_flow[queue[0]] = 0
+	var head := 0
+	while head < queue.size():
+		var i := queue[head]
+		head += 1
+		var d := _flow[i]
+		if d >= FLOW_MAX_STEPS:
+			continue
+		var x := i % _nav_w
+		var y := i / _nav_w
+		for o in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+			var nx: int = x + o.x
+			var ny: int = y + o.y
+			if nx < 0 or ny < 0 or nx >= _nav_w or ny >= _nav_h:
+				continue
+			var j := ny * _nav_w + nx
+			if _flow[j] == -1 and _blocked[j] == 0:
+				_flow[j] = d + 1
+				queue.append(j)
+
+
+## Direction to walk to get closer to the hero around obstacles (ZERO if unknown).
+func flow_dir(pos: Vector3) -> Vector3:
+	if _nav_w == 0:
+		return Vector3.ZERO
+	var c := _nav_cell(pos)
+	var here := _flow[c.y * _nav_w + c.x]
+	var best := here if here >= 0 else 1 << 30
+	var best_c := c
+	for o in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1), Vector2i(1, 1), Vector2i(-1, 1), Vector2i(1, -1), Vector2i(-1, -1)]:
+		var n: Vector2i = c + o
+		if n.x < 0 or n.y < 0 or n.x >= _nav_w or n.y >= _nav_h:
+			continue
+		if o.x != 0 and o.y != 0 and (_blocked[c.y * _nav_w + n.x] == 1 or _blocked[n.y * _nav_w + c.x] == 1):
+			continue  # don't cut corners through a thicket
+		var f := _flow[n.y * _nav_w + n.x]
+		if f >= 0 and f < best:
+			best = f
+			best_c = n
+	if best_c == c:
+		return Vector3.ZERO
+	var to := Vector3((best_c.x + 0.5) / NAV_PPM, 0, (best_c.y + 0.5) / NAV_PPM) - Vector3(pos.x, 0, pos.z)
+	return to.normalized() if to.length() > 0.01 else Vector3.ZERO
+
+
+## Walking distance (m) to the hero along the field, or -1 when out of reach.
+func flow_meters(pos: Vector3) -> float:
+	if _nav_w == 0:
+		return -1.0
+	var c := _nav_cell(pos)
+	var f := _flow[c.y * _nav_w + c.x]
+	if f < 0:  # standing right at the edge of a thicket: use the best free neighbour
+		for o in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1), Vector2i(1, 1), Vector2i(-1, 1), Vector2i(1, -1), Vector2i(-1, -1)]:
+			var n: Vector2i = c + o
+			if n.x >= 0 and n.y >= 0 and n.x < _nav_w and n.y < _nav_h:
+				var g := _flow[n.y * _nav_w + n.x]
+				if g >= 0 and (f < 0 or g + 1 < f):
+					f = g + 1
+	return f / NAV_PPM if f >= 0 else -1.0
 
 
 # ------------------------------------------------------------------ camera fade

@@ -9,6 +9,7 @@ const UiTheme := preload("res://scripts/ui_theme.gd")
 signal overlay_button_pressed
 signal camp_button_pressed
 signal bag_button_pressed
+signal pick_button_pressed
 
 var touch: TouchControls
 var _hp_bar: UiBar
@@ -34,6 +35,7 @@ var _overlay_sub: Label
 var _overlay_btn: Button
 var _camp_btn: Button
 var _bag_btn: Button
+var _pick_btn: Button
 
 
 func _ready() -> void:
@@ -133,6 +135,19 @@ func _ready() -> void:
 	UiTheme.juicy(_bag_btn)
 	tr.add_child(_bag_btn)
 
+	# --- PICK UP (dropped items stay on the ground until you take them back) ---
+	_pick_btn = Button.new()
+	_pick_btn.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_pick_btn.offset_left = -170
+	_pick_btn.offset_right = 170
+	_pick_btn.offset_top = -190
+	_pick_btn.offset_bottom = -130
+	_pick_btn.add_theme_font_size_override("font_size", 18)
+	_pick_btn.visible = false
+	_pick_btn.pressed.connect(func(): pick_button_pressed.emit())
+	UiTheme.juicy(_pick_btn)
+	add_child(_pick_btn)
+
 	# --- toast ---
 	_toast = _label("", 26)
 	_toast.set_anchors_preset(Control.PRESET_CENTER_TOP)
@@ -226,6 +241,14 @@ func set_xp(xp: int, xp_to_next: int, level: int) -> void:
 func set_inventory(gold: int, jewels: Dictionary, potions: int, bag: int, bag_size: int) -> void:
 	_inv_label.text = "Gold %d    Jewels %d/%d/%d    Bag %d/%d" % [gold, jewels["lapis"], jewels["carnelian"], jewels["obsidian"], bag, bag_size]
 	touch.potion_count = potions
+
+
+## "" hides the button.
+func set_pick(text: String, color := Color.WHITE) -> void:
+	_pick_btn.visible = text != ""
+	if text != "" and _pick_btn.text != text:
+		_pick_btn.text = text
+		_pick_btn.add_theme_color_override("font_color", color)
 
 
 func set_camp_mode(on: bool) -> void:

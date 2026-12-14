@@ -144,7 +144,13 @@ func _process(_delta: float) -> bool:
 			main.state.weapon = GameData.starter_weapon()
 			main.state.notify()
 			var e = enemies()[0]
-			tp(e.global_position + Vector3(1.2, 0, 0))
+			var spot: Vector3 = e.global_position + Vector3(1.2, 0, 0)
+			for k in 8:  # stand on its open side, not behind a thicket
+				var o: Vector3 = e.global_position + Vector3(cos(k * PI / 4.0), 0, sin(k * PI / 4.0)) * 1.2
+				if main._forest.is_clear(o, 0.4) and FX.los(main.player, o, e.global_position):
+					spot = o
+					break
+			tp(spot)
 			step = 5
 			wait = 2
 		5:
@@ -481,6 +487,7 @@ func test_floor_features() -> void:
 	check(cat._dash_timer > 0.0 and cat._dash_dir.is_equal_approx(cat._attack_dir), "the pounce follows the marked path")
 	cat.take_damage(999999.0, cat.global_position)
 	test_animals()
+	test_cover()
 	p.hp = 50000.0
 	tp(base_pos)
 	var shot = main.player.rig.tree.tree_root.get_node("attack")
@@ -794,8 +801,93 @@ func test_balance() -> void:
 
 
 ## The Amazon animals' special mechanics (GDD: fauna_amazonia).
+## The forest is solid: sight, attacks and chasing respect the thickets. Dropped items stay put.
+func test_cover() -> void:
+	print("Cover and sight")
+	var p = main.player
+	var f = main._forest
+	var A := Vector3.ZERO
+	var B := Vector3.ZERO
+	var found := false
+	for bl in f.blobs:
+		var c: Vector3 = bl[0]
+		var r: float = bl[1]
+		for k in 8:
+			var d := Vector3(cos(k * PI / 4.0), 0, sin(k * PI / 4.0))
+			var a: Vector3 = c + d * (r + 0.6)
+			var b: Vector3 = c - d * (r + 0.6)
+			var inside: bool = a.x > 2 and a.z > 2 and b.x > 2 and b.z > 2 and a.x < f.area.x - 2 and a.z < f.area.y - 2 and b.x < f.area.x - 2 and b.z < f.area.y - 2
+			if inside and f.is_clear(a, 0.35) and f.is_clear(b, 0.35) and not FX.los(p, a, b):
+				A = a
+				B = b
+				found = true
+				break
+		if found:
+			break
+	check(found, "found a thicket to hide behind")
+	if not found:
+		return
+	tp(A)
+	p.hp = 50000.0
+	main._spawn_enemy("ant", B, "")
+	var e = enemies().back()
+	e._sight_t = 0.0
+	e._physics_process(0.016)
+	check(not e._aggro, "a monster behind a thicket doesn't notice you")
+	var hp_e: float = e.hp
+	p._attack_timer = 0.0
+	p.global_position = A
+	p.attack()
+	check(e.hp == hp_e, "your swing doesn't go through the thicket")
+	var hp_p: float = p.hp
+	e._resolve_attack(p, {"kind": "circle", "reach": 6.0})
+	check(p.hp == hp_p, "monster attacks don't go through the thicket")
+	f._flow_cell = Vector2i(-999, -999)
+	f.update_flow(A)
+	var around: float = f.flow_meters(B)
+	check(f.flow_dir(B) != Vector3.ZERO and around > A.distance_to(B), "a hunting monster walks around the thicket (%.1f m instead of %.1f)" % [around, A.distance_to(B)])
+	e._aggro = true
+	e._sight_t = 0.0
+	e.global_position = B
+	e._physics_process(0.016)
+	check(e._lost_t > 0.0, "and knows it lost sight of you")
+	e.take_damage(999999.0, e.global_position)
+	# dropping: the item stays where it fell until you take it back
+	if main.state.bag.size() >= GameState.BAG_SIZE:
+		main.state.bag.pop_back()
+	var item: Dictionary = GameData.random_item(3, main.rng)
+	main._drop_item(item)
+	var drop = null
+	for x in pickups("item"):
+		if x.dropped:
+			drop = x
+	check(drop != null, "the dropped item lies on the ground")
+	var at: Vector3 = drop.global_position
+	tp(at)
+	var bag0: int = main.state.bag.size()
+	for i in 10:
+		drop._process(0.1)
+	check(is_instance_valid(drop) and not drop.is_queued_for_deletion() and drop.global_position.is_equal_approx(at) and main.state.bag.size() == bag0,
+		"a dropped item doesn't follow you or jump back into the bag")
+	main._process(0.016)
+	check(main.hud._pick_btn.visible, "standing next to it shows PICK UP")
+	main._pick_up_dropped()
+	check(main.state.bag.size() == bag0 + 1 and drop.is_queued_for_deletion(), "PICK UP puts it back in the bag")
+	main._process(0.016)
+	check(not main.hud._pick_btn.visible, "and the button goes away")
+	p._attack_timer = 0.0
+	p.skill_timer = 0.0
+
+
 func test_animals() -> void:
 	print("Animals")
+	# animal mechanics are tested on open ground: the thickets would block sight and blows
+	main._forest._body.collision_layer = 0
+	_test_animals()
+	main._forest._body.collision_layer = FX.LAYER_WORLD
+
+
+func _test_animals() -> void:
 	var p = main.player
 	var base_pos: Vector3 = p.global_position
 	var old_weapon: Dictionary = main.state.weapon

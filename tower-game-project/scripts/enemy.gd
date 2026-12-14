@@ -16,6 +16,7 @@ const Projectile := preload("res://scripts/projectile.gd")
 const GameData := preload("res://scripts/game_data.gd")
 const Telegraph := preload("res://scripts/telegraph.gd")
 const Juice := preload("res://scripts/juice.gd")
+const Forest := preload("res://scripts/forest.gd")
 
 ## Every attack is telegraphed on the ground (see telegraph.gd), and the hit only lands
 ## inside the marked area, so players can dodge by stepping out of it.
@@ -59,6 +60,12 @@ var champion := ""
 var armor := 1.0
 
 var _aggro := false
+## Can it see the hero? (re-checked a few times a second; the forest blocks sight)
+var _sees := true
+var _sight_t := 0.0
+var _lost_t := 0.0
+## How long it keeps hunting after losing sight of you.
+const GIVE_UP := 8.0
 var _attack_timer := 0.5
 var _winding_up := false
 var _dash_timer := 0.0
@@ -429,6 +436,10 @@ func _physics_process(delta: float) -> void:
 	to_p.y = 0
 	var dist := to_p.length()
 	var dir := to_p.normalized() if dist > 0.01 else Vector3.FORWARD
+	_sight_t -= delta
+	if _sight_t <= 0.0:
+		_sight_t = randf_range(0.2, 0.3)
+		_sees = dist < 1.0 or FX.los(self, global_position, p.global_position)
 
 	_counter_cd = maxf(0.0, _counter_cd - delta)
 	if _grabbed != null:
@@ -438,11 +449,12 @@ func _physics_process(delta: float) -> void:
 	if hidden:
 		# camouflaged: perfectly still until you step too close
 		velocity = Vector3.ZERO
-		if dist <= def.get("reveal", 4.0):
+		if dist <= def.get("reveal", 4.0) and _sees:
 			_reveal(p)
 		return
 	if not _aggro:
-		if dist <= aggro_range:
+		# only what it can SEE: not the hero walking down the next lane behind the thicket
+		if dist <= aggro_range and _sees:
 			_aggro = true
 		else:
 			return
@@ -450,6 +462,22 @@ func _physics_process(delta: float) -> void:
 		_aggro = false
 		velocity = Vector3.ZERO
 		return
+	if _sees:
+		_lost_t = 0.0
+	else:
+		_lost_t += delta
+		if _lost_t > GIVE_UP:
+			_aggro = false
+			velocity = Vector3.ZERO
+			_update_model_anim(delta)
+			return
+		# hunting: go around the thicket instead of pushing into it, and no attacks through it
+		var f = Forest.current
+		if f != null and not flying:
+			var fd: Vector3 = f.flow_dir(global_position)
+			dir = fd  # ZERO = no known way round: wait instead of pushing into the thicket
+			dist = maxf(dist, f.flow_meters(global_position))
+		dist = maxf(dist, attack_range + 3.0)
 
 	_think(delta, p, dist, dir)
 	move_and_slide()
@@ -544,6 +572,8 @@ func _think(delta: float, p, dist: float, dir: Vector3) -> void:
 
 
 func _face(dir: Vector3) -> void:
+	if dir.length_squared() < 0.01:
+		return
 	_visual.rotation.y = lerp_angle(_visual.rotation.y, atan2(dir.x, dir.z), def.get("turn", 0.25))
 
 
@@ -587,6 +617,8 @@ func _resolve_attack(p, spec: Dictionary) -> void:
 	if not is_instance_valid(p) or p.dead:
 		return
 	var hit := false
+	if not flying and not FX.los(self, global_position, p.global_position):
+		return  # the thicket took the blow
 	match spec["kind"]:
 		"cone", "tail":
 			hit = Telegraph.in_cone(p.global_position, global_position, _attack_dir, spec["reach"], spec.get("arc", MELEE_ARC))
@@ -892,7 +924,8 @@ func take_damage(amount: float, from_pos: Vector3, crit := false) -> void:
 ## Alarm pheromones: hitting one alerts every one of its kind nearby.
 func _alarm() -> void:
 	for e in get_tree().get_nodes_in_group("enemies"):
-		if e != self and e.def.get("type", "") == def.get("type", "") and e.global_position.distance_to(global_position) < 12.0:
+		if e != self and e.def.get("type", "") == def.get("type", "") and e.global_position.distance_to(global_position) < 12.0 \
+				and (e.global_position.distance_to(global_position) < 4.0 or FX.los(self, global_position, e.global_position)):
 			e._aggro = true
 			if e.hidden:
 				e.set_hidden(false)

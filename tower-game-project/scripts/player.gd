@@ -295,7 +295,7 @@ func _nearest_enemy(max_dist: float) -> Node3D:
 		if e.dead:
 			continue
 		var d := global_position.distance_to(e.global_position)
-		if d < best_d:
+		if d < best_d and _can_reach(e):  # don't turn toward something behind the thicket
 			best_d = d
 			best = e
 	return best
@@ -321,7 +321,7 @@ func attack() -> void:
 		var to_e: Vector3 = e.global_position - global_position
 		to_e.y = 0
 		var reach: float = ATTACK_RANGE + e.radius
-		if to_e.length() <= reach and (to_e.length() < 0.8 or fwd.dot(to_e.normalized()) > 0.3):
+		if to_e.length() <= reach and (to_e.length() < 0.8 or fwd.dot(to_e.normalized()) > 0.3) and _can_reach(e):
 			_hit(e, damage())
 			hit_any = true
 	if hit_any:
@@ -363,13 +363,19 @@ func skill_spin() -> bool:
 	for e in get_tree().get_nodes_in_group("enemies"):
 		if e.dead:
 			continue
-		if global_position.distance_to(e.global_position) <= SKILL_RADIUS + e.radius:
+		if global_position.distance_to(e.global_position) <= SKILL_RADIUS + e.radius and _can_reach(e):
 			_hit(e, damage() * 1.8)
 			hits += 1
 	if hits > 0:
 		Juice.hitstop(minf(0.04 + 0.015 * hits, 0.09))  # the more you catch, the heavier it lands
 		Juice.shake(minf(0.3 + 0.08 * hits, 0.55))
 	return true
+
+
+## No hitting through the forest (flying things above it are fair game).
+func _can_reach(e) -> bool:
+	return e.get("flying") or global_position.distance_to(e.global_position) < 1.2 \
+		or FX.los(self, global_position, e.global_position)
 
 
 func _start_trail(seconds: float, heavy: bool, col = null) -> void:

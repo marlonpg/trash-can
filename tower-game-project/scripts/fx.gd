@@ -11,6 +11,15 @@ const LAYER_PLAYER := 2
 const LAYER_ENEMY := 4
 
 
+## True if nothing solid (thickets, trees, walls) stands between a and b, at chest height.
+## Used for monster sight and so no attack goes through the forest.
+static func los(node: Node3D, a: Vector3, b: Vector3) -> bool:
+	if node == null or not node.is_inside_tree():
+		return true
+	var q := PhysicsRayQueryParameters3D.create(Vector3(a.x, 0.9, a.z), Vector3(b.x, 0.9, b.z), LAYER_WORLD)
+	return node.get_world_3d().direct_space_state.intersect_ray(q).is_empty()
+
+
 static func mat(color: Color, unshaded := false) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.albedo_color = color

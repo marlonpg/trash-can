@@ -21,12 +21,18 @@ var _done := false
 var _magnet := true
 ## Dropped on purpose (or left over): only collected after the hero walks away and back.
 var _wait_leave := false
+## Thrown away by the hero from the bag: stays where it fell, never flies to the hero and is
+## only taken back with the PICK UP button (main.gd).
+var dropped := false
 
 
 func _ready() -> void:
 	_visual = Node3D.new()
 	add_child(_visual)
 	_wait_leave = data.get("wait", false)
+	dropped = data.get("dropped", false)
+	if dropped:
+		_magnet = false
 	match kind:
 		"gold":
 			_visual.add_child(FX.mesh_instance(FX.box(Vector3(0.3, 0.12, 0.3)), FX.mat(Color(1, 0.82, 0.2))))
@@ -102,6 +108,8 @@ func _process(delta: float) -> void:
 		_visual.position.y = 0.5
 	elif kind != "chest":
 		_visual.rotation.y += delta * 2.0
+	if dropped:
+		return
 	var p = get_tree().get_first_node_in_group("player")
 	if p == null or p.dead:
 		return
@@ -118,3 +126,4 @@ func _process(delta: float) -> void:
 		queue_free()
 	elif _magnet and d < MAGNET_DIST:
 		global_position += to_p.normalized() * delta * 7.0
+

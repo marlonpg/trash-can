@@ -170,6 +170,7 @@ func _ready() -> void:
 	hud.overlay_button_pressed.connect(_on_overlay_button)
 	hud.camp_button_pressed.connect(_retreat_to_camp)
 	hud.bag_button_pressed.connect(open_inventory)
+	hud.pick_button_pressed.connect(_pick_up_dropped)
 
 	camp_ui = CampUI.new()
 	camp_ui.state = state
@@ -291,6 +292,8 @@ func enter_camp() -> void:
 		_motes.queue_free()
 		_motes = null
 	_forest = null
+	Forest.current = null
+	hud.set_pick("")
 	_centers = {}
 	_radii = {}
 	_camp = Camp.build(_level, rng)
@@ -343,6 +346,7 @@ func start_floor(n: int) -> void:
 	_boss_bar_for = null
 	_water = {}
 	_forest = null
+	Forest.current = null
 	_centers = {}
 	_radii = {}
 	player.terrain_mult = 1.0
@@ -410,6 +414,7 @@ func _build_maze_floor(info: Dictionary) -> void:
 	_build_ground(maze["size"], theme)
 	if wild:
 		_forest = Forest.new(_level, rng, _prop)
+		Forest.current = _forest
 		_forest.build_wilds(maze, theme, _water)
 		LevelArt.set_ground_masks(_ground_mat, _forest.trail_tex, _forest.water_tex, _forest.area, theme, _forest.walk_tex)
 	else:
@@ -549,6 +554,7 @@ func _build_atmosphere(area: Vector2, theme: Dictionary) -> void:
 ## with winding trails painted between the clearings and organic ponds.
 func _build_forest(boxes: Array, cols: int, rows: int, theme: Dictionary, islands: bool, reserved: Array = []) -> void:
 	_forest = Forest.new(_level, rng, _prop)
+	Forest.current = _forest
 	_forest.build(boxes, cols, rows, theme, _water, islands, reserved)
 	LevelArt.set_ground_masks(_ground_mat, _forest.trail_tex, _forest.water_tex, _forest.area, theme)
 
@@ -810,6 +816,15 @@ func _process(delta: float) -> void:
 		_update_lightning(delta)
 		if _forest:
 			_forest.update_fade(player.global_position, camera.global_position, delta)
+			_forest.update_flow(player.global_position)
+		var near := _dropped_near()
+		if near:
+			var item: Dictionary = near.data["item"]
+			hud.set_pick("PICK UP  " + String(item.get("name", "item")), GameData.RARITY_COLORS.get(item.get("rarity", "normal"), Color.WHITE))
+			if Input.is_action_just_pressed("interact"):
+				_pick_up_dropped()
+		else:
+			hud.set_pick("")
 		player.terrain_mult = 0.65 if in_water(player.global_position) else 1.0
 		hud.set_effects(player.effects_text())
 		_update_boss_bar()
@@ -889,8 +904,42 @@ func _on_panel_closed() -> void:
 func _drop_item(item: Dictionary) -> void:
 	if in_camp or _level == null:
 		return
-	var p := _spawn_pickup("item", {"item": item, "wait": true}, player.global_position + player.facing() * 1.3)
+	var p := _spawn_pickup("item", {"item": item, "dropped": true}, player.global_position + player.facing() * 1.3)
 	p.global_position.y = 0.0
+
+
+const PICK_DIST := 1.8
+
+
+## The dropped item the hero is standing next to (null if none).
+func _dropped_near() -> Node:
+	if _level == null:
+		return null
+	var best: Node = null
+	var best_d := PICK_DIST
+	for c in _level.get_children():
+		if c.get("dropped") and not c.is_queued_for_deletion():
+			var d := _flat_dist(c.global_position, player.global_position)
+			if d < best_d:
+				best_d = d
+				best = c
+	return best
+
+
+## Taking back something you dropped: straight into the bag (never auto-equipped or sold).
+func _pick_up_dropped() -> void:
+	var p := _dropped_near()
+	if p == null:
+		return
+	var item: Dictionary = p.data["item"]
+	if not state.add_to_bag(item):
+		hud.toast("Bag full (%d/%d)" % [state.bag.size(), GameState.BAG_SIZE], Color(1, 0.5, 0.4), 1.6)
+		return
+	Juice.sfx("pickup", p.global_position, -4.0)
+	hud.toast("%s → bag (%d/%d)" % [item["name"], state.bag.size(), GameState.BAG_SIZE], GameData.RARITY_COLORS[item["rarity"]].darkened(0.2), 1.6)
+	p.dropped = false
+	p.queue_free()
+	hud.set_pick("")
 
 
 func _interact() -> void:
