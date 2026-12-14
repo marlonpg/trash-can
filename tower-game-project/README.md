@@ -19,7 +19,9 @@ people trapped there. The only way out is to climb the tower.
 
 Walk up to someone and the ATTACK button becomes **TALK** (or **CLIMB** at the gate).
 
-Each floor is a random maze. Its **boss** guards the key in the farthest cell. Numbers and
+Floor 1 is a random maze (the ants' nest); floors 2-4 are open jungle: clearings of different
+sizes joined by winding trails, Path of Exile style. There are no walls: the edges are thickets,
+trees and boulders. Each floor's **boss** guards the key in the farthest clearing. Numbers and
 formulas are in [`BALANCE.md`](BALANCE.md).
 
 | Floor | Monsters | Boss |
@@ -125,7 +127,9 @@ godot --path . -s res://tests/screenshot.gd -- <output_folder>
 | `scripts/game_state.gd` | **Everything the player owns** plus all shop, blacksmith and upgrade rules, and saving |
 | `scripts/camp.gd` | Builds the cave camp (campfire, NPCs, Tower Gate) |
 | `scripts/camp_ui.gd` | Touch-friendly panels for the blacksmith, trader, healer and gate |
-| `scripts/floor_generator.gd` | Procedural maze generator |
+| `scripts/floor_generator.gd` | Procedural maze generator (floor 1) |
+| `scripts/wilds_generator.gd` | Organic layouts for floors 2-4: clearings and wandering paths |
+| `scripts/forest.gd` | Dresses a layout as jungle: thicket colliders, trees, trails, ponds, camera fade |
 | `scripts/player.gd` | Hero: movement, auto-aim attack, spin skill, XP |
 | `scripts/enemy.gd` | Data-driven monster AI (melee, pouncer, ranged) |
 | `scripts/curupira.gd` | Boss AI |

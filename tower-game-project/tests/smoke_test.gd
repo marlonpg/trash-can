@@ -165,8 +165,11 @@ func _process(_delta: float) -> bool:
 			wait = 5
 		7:
 			var jewels_before: int = main.state.jewels["lapis"] + main.state.jewels["carnelian"] + main.state.jewels["obsidian"]
+			var key_at: Vector3 = pickups("key")[0].global_position if not pickups("key").is_empty() else Vector3(-999, 0, -999)
 			for kind in ["gold", "potion", "jewel", "item"]:
 				for p in pickups(kind):
+					if p.global_position.distance_to(key_at) < 3.0:
+						continue  # don't scoop up the key by accident: the next step needs it on the ground
 					tp(p.global_position)
 					p._process(0.016)
 			var jewels_after: int = main.state.jewels["lapis"] + main.state.jewels["carnelian"] + main.state.jewels["obsidian"]
@@ -211,6 +214,24 @@ func _process(_delta: float) -> bool:
 			step = 13
 			wait = 5
 		13:
+			if main.floor_num in [2, 3, 4]:
+				var f = main._forest
+				check(not main._centers.is_empty() and f.walk_img != null, "floor %d is open forest (clearings and paths, not a maze)" % main.floor_num)
+				var start_c: Vector2i = main._dist_from_start.keys()[0]
+				for c in main._dist_from_start:
+					if main._dist_from_start[c] == 0:
+						start_c = c
+				var reach: Dictionary = f.reachable(main._center(start_c))
+				var cut := 0
+				for c in main._centers:
+					if not reach.has(f.pixel(main._center(c))):
+						cut += 1
+				check(cut == 0, "every clearing can be walked to from the start (%d clearings)" % main._centers.size())
+				var stuck := 0
+				for x in enemies():
+					if not x.def.get("water", false) and f._dist_at(x.home) > 1.2:
+						stuck += 1
+				check(stuck == 0, "monsters spawn on walkable ground (%d inside the forest)" % stuck)
 			if main.floor_num == 3:
 				var wet := 0
 				var dry_fish := 0
@@ -222,7 +243,7 @@ func _process(_delta: float) -> bool:
 				check(enemies()[0].home.distance_to(enemies()[0].global_position) < 4.0, "monsters remember where they spawned (home)")
 				check(main._water.size() >= 5 and wet > 5 and dry_fish == 0, "floor 3 is flooded and the fish live in the water (%d cells)" % main._water.size())
 				check(main._guardian.def["type"] == "sucuri" and main._guardian.level == 13, "the sucuri guards floor 3 (level 13)")
-				tp(FloorGenerator.cell_center(main._water.keys()[0]))
+				tp(main._center(main._water.keys()[0]))
 				main._process(0.016)
 				check(main.player.terrain_mult < 1.0 and main.player.move_mult() < 1.0, "water slows the hero")
 			if main.floor_num == 4:

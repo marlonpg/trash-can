@@ -32,6 +32,10 @@ var occluders: Array = []
 var blobs: Array = []
 
 var _walls := {}  # Vector2i half-cell key -> true (see _key)
+## Wilds floors: walkable mask (wilds_generator.gd) and the distance (m) from it per pixel.
+var walk_img: Image
+var _walk_ppm := 2.0
+var _field: PackedFloat32Array
 var _noise := FastNoiseLite.new()
 var _body: StaticBody3D
 
@@ -76,6 +80,161 @@ func build(boxes: Array, cols: int, rows: int, theme: Dictionary, water: Diction
 					_island(p + _wobble(p) * 0.6, theme)
 	_paint_trails(cols, rows, water)
 	_paint_water(water)
+
+
+## Organic floors (wilds_generator.gd): the forest is everything that is not clearing or path.
+##  - a band of colliders + undergrowth/trees along the edge of the walkable area
+##  - visual-only trees further in, thinning out into the dark
+##  - boulders or a big tree inside the large glades
+func build_wilds(layout: Dictionary, theme: Dictionary, water: Dictionary) -> void:
+	area = layout["size"]
+	walk_img = layout["walk"]
+	_walk_ppm = walk_img.get_width() / area.x
+	_body = StaticBody3D.new()
+	_body.collision_layer = FX.LAYER_WORLD
+	_body.collision_mask = 0
+	level.add_child(_body)
+	_distance_field()
+	var step := 1.1
+	var y := step * 0.5
+	var row := 0
+	while y < area.y:
+		var x := step * (0.5 + 0.5 * (row % 2))  # staggered rows: no gaps for the hero
+		while x < area.x:
+			var p := Vector3(x, 0, y)
+			var d := _dist_at(p)
+			if d > 0.25 and d <= 1.7:
+				var jp := p + _rand_flat(rng.randf_range(0.0, 0.2))
+				var r := rng.randf_range(0.7, 0.85)
+				_collider(jp, r)
+				if rng.randf() < (0.7 if d < 1.0 else 0.35):
+					var id := _pick(theme, rng.randf() < 0.12)
+					_place(id, jp, r * rng.randf_range(0.95, 1.3), id != "bush" and id != "boulders")
+				if d < 1.0 and rng.randf() < 0.25:
+					_place("fern", jp + _rand_flat(0.5), rng.randf_range(0.8, 1.2), false)
+			x += step
+		y += step * 0.866
+		row += 1
+	# deeper forest: no collision needed (it can't be reached), just depth in the dark
+	var deep := 2.4
+	y = deep * 0.5
+	while y < area.y:
+		var x := deep * 0.5
+		while x < area.x:
+			var p := Vector3(x, 0, y) + _rand_flat(rng.randf_range(0.0, 0.9))
+			var d := _dist_at(p)
+			if d > 2.4 and d < 7.5 and rng.randf() < 0.75:
+				_place(_pick(theme, rng.randf() < 0.45), p, rng.randf_range(0.9, 1.25), true)
+			x += deep
+		y += deep
+	# large glades get a landmark: a giant tree or a boulder pile, off-centre
+	var centers: Dictionary = layout["centers"]
+	var radius: Dictionary = layout["radius"]
+	for c in centers:
+		var r: float = radius[c]
+		if r >= 5.0 and not water.has(c) and c != layout["start"] and c != layout["key"] and c != layout["door"] and rng.randf() < 0.6:
+			var p: Vector3 = centers[c] + _rand_flat(r * 0.5)
+			_island(p, theme)
+	_paint_wild_trails(layout)
+	_paint_wild_water(layout, water)
+
+
+## Two-pass chamfer distance (m) from the walkable area, per mask pixel (0 = walkable).
+func _distance_field() -> void:
+	var w := walk_img.get_width()
+	var h := walk_img.get_height()
+	_field = PackedFloat32Array()
+	_field.resize(w * h)
+	var big := 1e6
+	for i in w * h:
+		_field[i] = 0.0 if walk_img.get_pixel(i % w, i / w).r > 0.5 else big
+	var a := 1.0 / _walk_ppm
+	var b := a * 1.4142
+	for yy in h:
+		for xx in w:
+			var i := yy * w + xx
+			var v := _field[i]
+			if xx > 0: v = minf(v, _field[i - 1] + a)
+			if yy > 0:
+				v = minf(v, _field[i - w] + a)
+				if xx > 0: v = minf(v, _field[i - w - 1] + b)
+				if xx < w - 1: v = minf(v, _field[i - w + 1] + b)
+			_field[i] = v
+	for yy in range(h - 1, -1, -1):
+		for xx in range(w - 1, -1, -1):
+			var i := yy * w + xx
+			var v := _field[i]
+			if xx < w - 1: v = minf(v, _field[i + 1] + a)
+			if yy < h - 1:
+				v = minf(v, _field[i + w] + a)
+				if xx < w - 1: v = minf(v, _field[i + w + 1] + b)
+				if xx > 0: v = minf(v, _field[i + w - 1] + b)
+			_field[i] = v
+
+
+## Metres from the nearest walkable ground (0 = on it; large outside the map).
+func _dist_at(p: Vector3) -> float:
+	var w := walk_img.get_width()
+	var x := int(p.x * _walk_ppm)
+	var y := int(p.z * _walk_ppm)
+	if x < 0 or y < 0 or x >= w or y >= walk_img.get_height():
+		return 99.0
+	return _field[y * w + x]
+
+
+func is_walkable(p: Vector3) -> bool:
+	return walk_img != null and _dist_at(p) == 0.0
+
+
+## Flood fill over the walkable mask from `a`: the set of mask pixels you can walk to (tests).
+func reachable(a: Vector3) -> Dictionary:
+	var w := walk_img.get_width()
+	var h := walk_img.get_height()
+	var sa := Vector2i(int(a.x * _walk_ppm), int(a.z * _walk_ppm))
+	var seen := {sa: true}
+	var queue: Array[Vector2i] = [sa]
+	while not queue.is_empty():
+		var c: Vector2i = queue.pop_back()
+		for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+			var n: Vector2i = c + d
+			if n.x >= 0 and n.y >= 0 and n.x < w and n.y < h and not seen.has(n) and _field[n.y * w + n.x] == 0.0:
+				seen[n] = true
+				queue.append(n)
+	return seen
+
+
+func pixel(p: Vector3) -> Vector2i:
+	return Vector2i(int(p.x * _walk_ppm), int(p.z * _walk_ppm))
+
+
+func _paint_wild_trails(layout: Dictionary) -> void:
+	trail_img = _new_mask()
+	var centers: Dictionary = layout["centers"]
+	var radius: Dictionary = layout["radius"]
+	for c in centers:
+		_disc(trail_img, centers[c] + _rand_flat(radius[c] * 0.2), radius[c] * rng.randf_range(0.35, 0.55))
+	var paths: Array = layout["paths"]
+	for i in paths.size():
+		var w: float = layout["widths"][i] * 0.6
+		var pts: Array = paths[i]
+		for k in pts.size():
+			_disc(trail_img, pts[k], w * (0.8 + 0.4 * sin(k * 1.3)))
+	_blur(trail_img)
+	trail_tex = ImageTexture.create_from_image(trail_img)
+
+
+func _paint_wild_water(layout: Dictionary, water: Dictionary) -> void:
+	water_img = _new_mask()
+	var centers: Dictionary = layout["centers"]
+	var radius: Dictionary = layout["radius"]
+	for c in water:
+		var r: float = radius[c]
+		var p: Vector3 = centers[c]
+		_disc(water_img, p, r * 0.75)
+		for k in 4:
+			_disc(water_img, p + _rand_flat(r * rng.randf_range(0.3, 0.7)), r * rng.randf_range(0.35, 0.6))
+	_blur(water_img)
+	water_tex = ImageTexture.create_from_image(water_img)
 
 
 ## Half-cell grid key of a wall's centre: vertical walls (2c, 2r+1), horizontal (2c+1, 2r).

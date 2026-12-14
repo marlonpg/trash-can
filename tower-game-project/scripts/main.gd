@@ -20,6 +20,7 @@ const Juice := preload("res://scripts/juice.gd")
 const LevelArt := preload("res://scripts/level_art.gd")
 const UiTheme := preload("res://scripts/ui_theme.gd")
 const Forest := preload("res://scripts/forest.gd")
+const WildsGenerator := preload("res://scripts/wilds_generator.gd")
 const GameState := preload("res://scripts/game_state.gd")
 const Camp := preload("res://scripts/camp.gd")
 const CampUI := preload("res://scripts/camp_ui.gd")
@@ -40,19 +41,22 @@ const FLOORS := {
 			"trees": 0.3, "logs": 0.35, "leaves": 0.9, "ferns": 0.2,
 			"fog": Color(0.03, 0.022, 0.012), "mist": Color(0.35, 0.3, 0.22, 0.35), "shafts": 0.14, "motes": "spores", "mote_color": Color(0.9, 0.75, 0.4, 0.5), "wet": 0.35, "kapok": 0.2, "roots": 0.6, "rocks": 0.1},
 		"intro": "Leaf litter, roots and fallen trunks. The ground hums... the bullet ants have made this floor their nest."},
-	2: {"name": "Floresta Fechada", "cols": 7, "rows": 7, "braid": 0.12, "enemies": 24,
+	2: {"name": "Floresta Fechada", "cols": 7, "rows": 7, "braid": 0.12,
+		"wilds": {"size": Vector2(64, 64), "glades": 16, "glade_radius": Vector2(3.0, 5.0), "path_width": Vector2(1.5, 1.8), "loops": 0.3}, "enemies": 24,
 		"groups": [1, 3], "levels": [5, 7], "boss": "jararaca", "boss_level": 9,
 		"theme": {"ground": Color(0.1, 0.13, 0.07), "wall": Color(0.12, 0.18, 0.09), "moss": Color(0.08, 0.2, 0.06),
 			"trees": 0.8, "logs": 0.2, "leaves": 0.5, "ferns": 0.7, "dark": true,
 			"fog": Color(0.006, 0.02, 0.01), "mist": Color(0.2, 0.3, 0.2, 0.45), "shafts": 0.07, "motes": "fireflies", "mote_color": Color(0.7, 1.0, 0.35, 0.9), "wet": 0.6, "kapok": 0.55, "roots": 0.4, "rocks": 0.1},
 		"intro": "The canopy closes over you. Something in the leaves is perfectly still... watch where you step."},
-	3: {"name": "Floresta Alagada", "cols": 7, "rows": 7, "braid": 0.2, "enemies": 28,
+	3: {"name": "Floresta Alagada", "cols": 7, "rows": 7, "braid": 0.2,
+		"wilds": {"size": Vector2(66, 66), "glades": 15, "glade_radius": Vector2(3.6, 6.5), "path_width": Vector2(1.6, 2.1), "loops": 0.4}, "enemies": 28,
 		"groups": [3, 5], "levels": [9, 11], "boss": "sucuri", "boss_level": 13, "water": 0.45,
 		"theme": {"ground": Color(0.14, 0.13, 0.09), "wall": Color(0.2, 0.22, 0.18), "moss": Color(0.1, 0.18, 0.1),
 			"trees": 0.4, "logs": 0.2, "leaves": 0.2, "ferns": 0.2, "reeds": 0.8,
 			"fog": Color(0.01, 0.022, 0.026), "mist": Color(0.32, 0.4, 0.42, 0.38), "shafts": 0.1, "motes": "insects", "mote_color": Color(0.7, 0.85, 0.9, 0.35), "wet": 0.9, "kapok": 0.3, "roots": 0.3, "rocks": 0.15},
 		"intro": "Black water between the roots. The water slows you down... and things move under it."},
-	4: {"name": "Domínio dos Gigantes", "cols": 8, "rows": 8, "braid": 0.35, "enemies": 42,
+	4: {"name": "Domínio dos Gigantes", "cols": 8, "rows": 8, "braid": 0.35,
+		"wilds": {"size": Vector2(76, 76), "glades": 16, "glade_radius": Vector2(4.5, 8.0), "path_width": Vector2(1.9, 2.6), "loops": 0.45}, "enemies": 42,
 		"groups": [5, 8], "levels": [13, 15], "boss": "onca", "boss_level": 17,
 		"elite": "jacare", "elite_level": 15, "water": 0.25,
 		"theme": {"ground": Color(0.26, 0.21, 0.13), "wall": Color(0.28, 0.25, 0.2), "moss": Color(0.15, 0.2, 0.08),
@@ -121,6 +125,9 @@ var _boss = null
 ## Floor guardian carrying the key (floor 1: the Tityus scorpion).
 var _guardian = null
 var _dist_from_start: Dictionary = {}
+## Organic floors: where each clearing is and how big (empty on maze floors = grid cells).
+var _centers: Dictionary = {}
+var _radii: Dictionary = {}
 ## Flooded cells of the current floor.
 var _water: Dictionary = {}
 ## The floor's forest (thickets, trails, ponds, camera fade); null in the camp.
@@ -284,6 +291,8 @@ func enter_camp() -> void:
 		_motes.queue_free()
 		_motes = null
 	_forest = null
+	_centers = {}
+	_radii = {}
 	_camp = Camp.build(_level, rng)
 	# the river trader restocks after every climb
 	camp_ui.stock = []
@@ -334,6 +343,8 @@ func start_floor(n: int) -> void:
 	_boss_bar_for = null
 	_water = {}
 	_forest = null
+	_centers = {}
+	_radii = {}
 	player.terrain_mult = 1.0
 	hud.set_effects("")
 	if _level:
@@ -367,35 +378,58 @@ func _level_at(dist: int, max_dist: int) -> int:
 
 
 func _build_maze_floor(info: Dictionary) -> void:
-	var gen := FloorGenerator.new()
-	var maze: Dictionary = gen.generate(info["cols"], info["rows"], rng, info.get("braid", 0.22))
+	# floor 1 is the ants' maze; the open-forest floors use organic clearings and paths
+	var wild: bool = info.has("wilds")
+	var maze: Dictionary
+	if wild:
+		maze = WildsGenerator.new().generate(info["wilds"], rng)
+		_centers = maze["centers"]
+		_radii = maze["radius"]
+	else:
+		maze = FloorGenerator.new().generate(info["cols"], info["rows"], rng, info.get("braid", 0.22))
 	_cells = maze["cells"]
 	_dist_from_start = maze["dist_from_start"]
 	var theme: Dictionary = info["theme"]
 	# flooded cells (never the start, the key or the door)
 	_water = {}
 	var wet: float = info.get("water", 0.0)
-	for c in _cells:
-		if wet > 0.0 and c != maze["start"] and c != maze["door"] and rng.randf() < wet:
-			_water[c] = true
+	if wild and wet > 0.0:
+		# few big clearings: flood a fixed share of them (at least 5) instead of rolling each
+		var pool: Array = _cells.filter(func(c): return c != maze["start"] and c != maze["door"])
+		for i in range(pool.size() - 1, 0, -1):
+			var j := rng.randi_range(0, i)
+			var tmp = pool[i]
+			pool[i] = pool[j]
+			pool[j] = tmp
+		for i in mini(pool.size(), maxi(5, roundi(pool.size() * wet))):
+			_water[pool[i]] = true
+	else:
+		for c in _cells:
+			if wet > 0.0 and c != maze["start"] and c != maze["door"] and rng.randf() < wet:
+				_water[c] = true
 	_build_ground(maze["size"], theme)
-	_build_forest(maze["walls"], info["cols"], info["rows"], theme, true, [maze["start"], maze["key"], maze["door"]])
+	if wild:
+		_forest = Forest.new(_level, rng, _prop)
+		_forest.build_wilds(maze, theme, _water)
+		LevelArt.set_ground_masks(_ground_mat, _forest.trail_tex, _forest.water_tex, _forest.area, theme)
+	else:
+		_build_forest(maze["walls"], info["cols"], info["rows"], theme, true, [maze["start"], maze["key"], maze["door"]])
 	_build_water()
 	_decorate(maze["cells"], theme)
 
-	player.global_position = FloorGenerator.cell_center(maze["start"])
+	player.global_position = _center(maze["start"])
 	player.velocity = Vector3.ZERO
 
-	_build_door(FloorGenerator.cell_center(maze["door"]))
+	_build_door(_center(maze["door"]))
 	var dist: Dictionary = maze["dist_from_start"]
 	var max_dist := 0
 	for c in dist:
 		max_dist = maxi(max_dist, dist[c])
 	# The key: lying on the ground, or carried by the floor's boss in the farthest cell.
 	if info.has("boss"):
-		_guardian = _spawn_enemy(info["boss"], FloorGenerator.cell_center(maze["key"]), "", info["boss_level"])
+		_guardian = _spawn_enemy(info["boss"], _center(maze["key"]), "", info["boss_level"])
 	else:
-		_spawn_pickup("key", {}, FloorGenerator.cell_center(maze["key"]))
+		_spawn_pickup("key", {}, _center(maze["key"]))
 
 	# Monsters in packs: never in the starting cell or right next to it, nor in the boss's lair.
 	var spawn_cells: Array = []
@@ -413,7 +447,7 @@ func _build_maze_floor(info: Dictionary) -> void:
 				mid.append(c)
 		if mid.is_empty():
 			mid = spawn_cells
-		_elite = _spawn_enemy(info["elite"], FloorGenerator.cell_center(mid[rng.randi() % mid.size()]), "", info["elite_level"])
+		_elite = _spawn_enemy(info["elite"], _center(mid[rng.randi() % mid.size()]), "", info["elite_level"])
 	var pool: Array = FLOOR_SPAWNS[floor_num]
 	var group: Array = info.get("groups", [1, 1])
 	var left: int = info["enemies"]
@@ -430,14 +464,15 @@ func _build_maze_floor(info: Dictionary) -> void:
 		# one champion leads some packs
 		var champ_index := rng.randi() % n if rng.randf() < GameData.CHAMPION_CHANCE * (2.0 if n > 2 else 1.0) else -1
 		for k in n:
-			var jitter := Vector3(rng.randf_range(-2.0, 2.0), 0, rng.randf_range(-2.0, 2.0))
+			var spread := minf(2.0, _radius(cell) * 0.55)
+			var jitter := Vector3(rng.randf_range(-spread, spread), 0, rng.randf_range(-spread, spread))
 			var champ := ""
 			if k == champ_index:
 				var ids := GameData.CHAMPIONS.keys()
 				champ = ids[rng.randi() % ids.size()]
-			var e = _spawn_enemy(type, FloorGenerator.cell_center(cell) + jitter, champ, lvl)
+			var e = _spawn_enemy(type, _center(cell) + jitter, champ, lvl)
 			if water_animal:
-				e.home = FloorGenerator.cell_center(cell)
+				e.home = _center(cell)
 		left -= n
 
 	# one mysterious altar per floor, away from the start, key and door
@@ -446,7 +481,7 @@ func _build_maze_floor(info: Dictionary) -> void:
 		if c != maze["start"] and c != maze["key"] and c != maze["door"]:
 			altar_cells.append(c)
 	var ids := GameData.ALTARS.keys()
-	_build_altar(_forest.free_spot(FloorGenerator.cell_center(altar_cells[rng.randi() % altar_cells.size()])), ids[rng.randi() % ids.size()])
+	_build_altar(_forest.free_spot(_center(altar_cells[rng.randi() % altar_cells.size()])), ids[rng.randi() % ids.size()])
 
 	_spawn_remains_if_here()
 	hud.set_key_text(_key_hint())
@@ -498,8 +533,8 @@ func _build_atmosphere(area: Vector2, theme: Dictionary) -> void:
 	LevelArt.add_mist(_level, area, theme.get("mist", Color(0, 0, 0, 0)))
 	var spots: Array = []
 	for c in _cells:
-		if rng.randf() < theme.get("shafts", 0.0) and FloorGenerator.cell_center(c).distance_to(player.global_position) > 4.0:
-			spots.append(FloorGenerator.cell_center(c) + Vector3(rng.randf_range(-1.5, 1.5), 0, rng.randf_range(-1.5, 1.5)))
+		if rng.randf() < theme.get("shafts", 0.0) and _center(c).distance_to(player.global_position) > 4.0:
+			spots.append(_center(c) + Vector3(rng.randf_range(-1.5, 1.5), 0, rng.randf_range(-1.5, 1.5)))
 	LevelArt.add_light_shafts(_level, spots, Color(0.45, 0.6, 0.85, 0.12))
 	if _motes:
 		_motes.queue_free()
@@ -589,11 +624,12 @@ func _decorate(cells: Array, theme: Dictionary = {}) -> void:
 	var bone := FX.mat(Color(0.55, 0.52, 0.45))
 	var leaf_mats := [FX.mat(Color(0.3, 0.18, 0.07)), FX.mat(Color(0.22, 0.15, 0.06)), FX.mat(Color(0.35, 0.25, 0.08))]
 	for c in cells:
-		var center: Vector3 = FloorGenerator.cell_center(c)
-		var rnd := func() -> Vector3: return center + Vector3(rng.randf_range(-2.3, 2.3), 0, rng.randf_range(-2.3, 2.3))
-		# tall things stay near the corners of the cell, so the path in the middle stays readable
+		var center: Vector3 = _center(c)
+		var sp := minf(2.3, _radius(c) * 0.7)
+		var rnd := func() -> Vector3: return center + Vector3(rng.randf_range(-sp, sp), 0, rng.randf_range(-sp, sp))
+		# tall things stay near the edges, so the path in the middle stays readable
 		var edge := func() -> Vector3:
-			return center + Vector3(rng.randf_range(1.6, 2.4) * (1 if rng.randf() < 0.5 else -1), 0, rng.randf_range(1.6, 2.4) * (1 if rng.randf() < 0.5 else -1))
+			return center + Vector3(rng.randf_range(0.7, 1.05) * sp * (1 if rng.randf() < 0.5 else -1), 0, rng.randf_range(0.7, 1.05) * sp * (1 if rng.randf() < 0.5 else -1))
 		var wet := _water.has(c)
 		if not wet and rng.randf() < theme.get("leaves", 0.0):  # leaf litter (folhiço)
 			for k in rng.randi_range(5, 10):
@@ -991,12 +1027,12 @@ func _on_enemy_died(e) -> void:
 		_secret_found = true
 		var far_cells: Array = []
 		for c in _cells:
-			if FloorGenerator.cell_center(c).distance_to(player.global_position) > 8.0:
+			if _center(c).distance_to(player.global_position) > 8.0:
 				far_cells.append(c)
 		if far_cells.is_empty():
 			far_cells = _cells
 		var cell: Vector2i = far_cells[rng.randi() % far_cells.size()]
-		_spawn_pickup("chest", {}, FloorGenerator.cell_center(cell))
+		_spawn_pickup("chest", {}, _center(cell))
 		hud.set_key_text(_key_hint())
 		hud.toast("SECRET! The forest falls silent... a hidden chest appeared.", Color(1, 0.85, 0.3), 3.5)
 
@@ -1084,10 +1120,28 @@ func _on_player_died() -> void:
 	hud.show_overlay("YOU DIED", text, "Wake up in the camp", Color(0.75, 0.05, 0.05))
 
 
-## How many maze cells away from the floor's start a position is.
+## How many maze cells (or clearings) away from the floor's start a position is.
 func _cell_dist(pos: Vector3) -> int:
+	if not _centers.is_empty():
+		var best: Vector2i = _centers.keys()[0]
+		for c in _centers:
+			if _flat_dist(_centers[c], pos) < _flat_dist(_centers[best], pos):
+				best = c
+		return int(_dist_from_start.get(best, 0))
 	var s := FloorGenerator.CELL_SIZE
 	return int(_dist_from_start.get(Vector2i(int(pos.x / s), int(pos.z / s)), 0))
+
+
+## World position of a maze cell or of a clearing (organic floors).
+func _center(c: Vector2i) -> Vector3:
+	if _centers.has(c):
+		return _centers[c]
+	return FloorGenerator.cell_center(c)
+
+
+## Free radius around a cell / clearing centre.
+func _radius(c: Vector2i) -> float:
+	return _radii.get(c, FloorGenerator.CELL_SIZE * 0.5)
 
 
 ## Your remains from an earlier death, at about the same depth of the maze where you fell.
@@ -1106,7 +1160,7 @@ func _spawn_remains_if_here() -> void:
 				options = [c]
 			elif d == best:
 				options.append(c)
-		pos = FloorGenerator.cell_center(options[rng.randi() % options.size()])
+		pos = _center(options[rng.randi() % options.size()])
 	_spawn_pickup("corpse", {}, pos + Vector3(1.2, 0, -1.2))
 	hud.toast("Your remains are somewhere on this floor. Follow the pale light.", Color(0.6, 0.8, 1.0), 4.0)
 

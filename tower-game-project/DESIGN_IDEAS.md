@@ -48,7 +48,7 @@ Status marks: ✅ done · 🚧 in progress
 | **Town portal** | Scroll to go back to town and return to the same spot | ✅ "Return to camp" exists. Upgrade: a **portal stays open**, so you can come back to the same floor (scroll item) | ⭐ |
 | **Waypoints** | Fast travel between unlocked areas | ✅ Checkpoint at the gate (floor 3). More checkpoints every boss | ✅ |
 | **Quests** | D1 random quests per game; D2 act quests with rewards (socket quest, skill book) | Camp NPCs give quests: Raimundo wants an ore from floor 2; a survivor's lost brother appears on floor 5 (his *ghost*). Rewards: socket a weapon, extra potion slot | ⭐ |
-| **Random level layouts** | Procedural dungeons | ✅ Procedural mazes. Add **room templates** (treasure room, ambush room, pit) | ⭐ |
+| **Random level layouts** | Procedural dungeons | ✅ Maze (floor 1) + organic clearings-and-trails layouts (floors 2-4). Add **room templates** (treasure room, ambush room, pit) | ⭐ |
 | **Secret walls and chests** | Hidden chests, levers, cracked walls | ✅ Druaga secret chest. Add more secret conditions per floor (stand still in the dark, kill in order, light all braziers) | ⭐ |
 | **Corpse run** | D2: you respawn naked and must recover your corpse with your gear | Lighter version: you drop your **gold** where you died; go back to that floor to recover it. Tense without being punishing on mobile | ⭐ |
 
