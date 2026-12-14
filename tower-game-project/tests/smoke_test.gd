@@ -12,6 +12,7 @@ const GameData := preload("res://scripts/game_data.gd")
 const Telegraph := preload("res://scripts/telegraph.gd")
 const FloorGenerator := preload("res://scripts/floor_generator.gd")
 const FX := preload("res://scripts/fx.gd")
+const Enemy := preload("res://scripts/enemy.gd")
 const TEST_SAVE := "user://test_save.json"
 
 var main: Node
@@ -212,6 +213,12 @@ func _process(_delta: float) -> bool:
 				for x in enemies():
 					if x.def["type"] == "abelha":
 						bees += 1
+				var no_model := []
+				for t in ["armadeira", "coral", "jararaca", "piranha", "poraque", "sucuri", "abelha", "jacare", "onca"]:
+					if Enemy.model_scene(t) == null:
+						no_model.append(t)
+				check(no_model.is_empty() and main._guardian._anim != null and main._elite._anim.has_animation("Tail"),
+					"every Amazon animal has its rigged Blender model (missing: %s)" % [no_model])
 				check(bees >= 30 and main._guardian.def["type"] == "onca" and main._guardian.level == 17, "floor 4: bee swarms and the onça (level 17)")
 				check(main._elite != null and main._elite.def["type"] == "jacare" and main._elite.rank == "elite", "the jacaré-açu lurks in the middle of floor 4")
 			if main.floor_num < 5:

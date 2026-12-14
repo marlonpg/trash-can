@@ -22,11 +22,16 @@ if HERE not in sys.path:
 import common  # noqa: E402
 import build_items  # noqa: E402
 import creatures  # noqa: E402
+import fauna  # noqa: E402
 import icons  # noqa: E402
 
 importlib.reload(common)
 importlib.reload(build_items)
 importlib.reload(creatures)
+importlib.reload(fauna)
+
+# every monster: floor 1 (creatures.py) and the Amazon fauna of floors 2-4 (fauna.py)
+MONSTERS = {**creatures.BUILDERS, **fauna.BUILDERS}
 importlib.reload(icons)
 
 
@@ -80,7 +85,7 @@ def make_icon(item_id):
 def build_monster(monster_id, action="Idle", frame=0):
     """Builds one rigged monster in a fresh scene, posed at action/frame."""
     common.new_scene()
-    info = creatures.BUILDERS[monster_id]()
+    info = MONSTERS[monster_id]()
     common.preview_lights()
     info["rig"].animation_data.action = bpy.data.actions[action]
     bpy.context.scene.frame_set(frame)
@@ -89,7 +94,7 @@ def build_monster(monster_id, action="Idle", frame=0):
 
 def make_monsters(ids=None):
     out = []
-    for monster_id in ids or list(creatures.BUILDERS):
+    for monster_id in ids or list(MONSTERS):
         info = build_monster(monster_id)
         out.append(common.export_glb(os.path.join(common.MODELS_DIR, "monsters", monster_id + ".glb"), info["objects"]))
         bpy.ops.wm.save_as_mainfile(filepath=os.path.join(common.PROJECT_DIR, "art", monster_id + ".blend"))

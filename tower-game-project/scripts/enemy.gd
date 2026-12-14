@@ -30,7 +30,7 @@ const STING_WIDTH := 1.5
 const STING_COOLDOWN := 4.5
 const STING_DAMAGE := 1.7
 ## Which model action plays for each attack kind.
-const ANIMS := {"melee": "Attack", "pinch": "Pinch", "sting": "Sting"}
+const ANIMS := {"melee": "Attack", "pinch": "Pinch", "sting": "Sting", "tail": "Tail"}
 const MODELS_DIR := "res://assets/models/monsters/"
 static var _model_cache := {}
 
@@ -309,7 +309,7 @@ func _update_model_anim(delta: float) -> void:
 	_anim.speed_scale = clampf(Vector2(velocity.x, velocity.z).length() / maxf(speed * 0.6, 0.1), 0.6, 2.0) if moving else 1.0
 
 
-## Simple shapes for animals that don't have their Blender model yet.
+## Simple shapes, used when an animal's Blender model is missing ("shape" in its definition).
 func _placeholder(shape: String, size: float, eye_mat: Material) -> void:
 	var v := _visual
 	var dark := FX.mat(_base_color.darkened(0.5))
@@ -662,7 +662,7 @@ func _think_croc(_delta: float, p, dist: float, dir: Vector3) -> void:
 	var behind := facing().dot(dir) < -0.1
 	if behind and dist < 3.4 and _attack_timer <= 0.0:
 		velocity = Vector3.ZERO
-		_attack(p, {"kind": "tail", "reach": 3.4, "arc": 150.0, "windup": 0.55, "mult": 1.1})
+		_attack(p, {"kind": "tail", "reach": 3.4, "arc": 150.0, "windup": 0.55, "mult": 1.1, "anim": "tail"})
 	elif _dash_cooldown <= 0.0 and dist > 3.5 and dist < 8.0:
 		_pounce_windup(p)
 	elif dist > attack_range:

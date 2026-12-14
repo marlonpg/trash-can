@@ -33,14 +33,14 @@ const ENEMIES := {
 	"armadeira": {
 		"blood": Color(0.5, 0.58, 0.16), "insect": true, "name": "Aranha-armadeira", "hp_mult": 0.7, "dmg_mult": 0.9, "xp_mult": 0.9,
 		"speed": 6.0, "attack_range": 1.3, "attack_cooldown": 1.0, "aggro_range": 10.0,
-		"color": Color(0.22, 0.15, 0.09), "size": 0.85, "behavior": "pouncer", "shape": "spider",
+		"color": Color(0.22, 0.15, 0.09), "size": 0.85, "behavior": "pouncer", "shape": "spider", "model": "armadeira",
 		"pounce_range": [2.5, 6.5], "height": 0.8,
 		"on_hit": {"poison": {"dps": 0.3, "time": 4.0}},
 	},
 	"coral": {
 		"name": "Coral-verdadeira", "hp_mult": 0.8, "dmg_mult": 1.1, "xp_mult": 1.1,
 		"speed": 2.6, "attack_range": 1.3, "attack_cooldown": 1.4, "aggro_range": 7.0,
-		"color": Color(0.7, 0.08, 0.05), "size": 0.9, "behavior": "melee", "shape": "snake",
+		"color": Color(0.7, 0.08, 0.05), "size": 0.9, "behavior": "melee", "shape": "snake", "model": "coral",
 		"bands": [Color(0.7, 0.08, 0.05), Color(0.03, 0.03, 0.03), Color(0.85, 0.75, 0.3), Color(0.03, 0.03, 0.03)],
 		"camouflage": true, "reveal": 3.5, "counter": true, "height": 0.6,
 		# neurotoxin: numbness (slow) plus poison
@@ -49,7 +49,7 @@ const ENEMIES := {
 	"jararaca": {
 		"name": "Jararaca-da-Amazônia", "hp_mult": 4.5, "dmg_mult": 1.3, "rank": "boss", "loot": "boss",
 		"speed": 3.6, "attack_range": 1.8, "attack_cooldown": 1.3, "aggro_range": 12.0,
-		"color": Color(0.32, 0.27, 0.15), "size": 1.6, "behavior": "ambusher", "shape": "snake",
+		"color": Color(0.32, 0.27, 0.15), "size": 1.6, "behavior": "ambusher", "shape": "snake", "model": "jararaca",
 		"camouflage": true, "reveal": 4.5, "height": 0.8,
 		# hemotoxic venom: bleeding
 		"on_hit": {"bleed": {"dps": 0.35, "time": 5.0}},
@@ -58,27 +58,27 @@ const ENEMIES := {
 	"piranha": {
 		"name": "Piranha-vermelha", "hp_mult": 0.4, "dmg_mult": 0.5, "xp_mult": 0.6,
 		"speed": 5.5, "attack_range": 1.0, "attack_cooldown": 0.55, "aggro_range": 7.0,
-		"color": Color(0.35, 0.36, 0.38), "size": 0.7, "behavior": "pouncer", "shape": "fish",
+		"color": Color(0.35, 0.36, 0.38), "size": 0.7, "behavior": "pouncer", "shape": "fish", "model": "piranha",
 		"pounce_range": [1.6, 4.0], "windup": {"melee": 0.3, "pounce": 0.4}, "loot": "swarm",
 		"water": true, "leash": 3.2, "height": 0.8,
 	},
 	"poraque": {
 		"name": "Poraquê", "hp_mult": 1.3, "dmg_mult": 1.1, "xp_mult": 1.3,
 		"speed": 2.5, "attack_range": 2.6, "attack_cooldown": 3.0, "aggro_range": 8.0,
-		"color": Color(0.18, 0.2, 0.12), "size": 1.0, "behavior": "eel", "shape": "eel",
+		"color": Color(0.18, 0.2, 0.12), "size": 1.0, "behavior": "eel", "shape": "eel", "model": "poraque",
 		"water": true, "leash": 3.2, "height": 0.7,
 	},
 	"sucuri": {
 		"name": "Sucuri-verde", "hp_mult": 5.0, "dmg_mult": 1.2, "rank": "boss", "loot": "boss",
 		"speed": 3.0, "attack_range": 2.2, "attack_cooldown": 1.6, "aggro_range": 12.0,
-		"color": Color(0.16, 0.24, 0.1), "size": 2.0, "behavior": "constrictor", "shape": "snake",
+		"color": Color(0.16, 0.24, 0.1), "size": 2.0, "behavior": "constrictor", "shape": "snake", "model": "sucuri",
 		"turn": 0.12, "height": 0.9,
 	},
 	# --- Floor 4: Domínio dos gigantes
 	"abelha": {
 		"blood": Color(0.5, 0.58, 0.16), "insect": true, "name": "Abelha-africanizada", "hp_mult": 0.22, "dmg_mult": 0.35, "xp_mult": 0.4,
 		"speed": 6.5, "attack_range": 1.0, "attack_cooldown": 0.9, "aggro_range": 9.0,
-		"color": Color(0.75, 0.55, 0.1), "size": 0.5, "behavior": "melee", "shape": "bee",
+		"color": Color(0.75, 0.55, 0.1), "size": 0.5, "behavior": "melee", "shape": "bee", "model": "abelha",
 		"windup": {"melee": 0.3}, "loot": "swarm", "flying": true, "alarm": true, "height": 1.6,
 		# melittin: every sting adds to the poison (a swarm is deadly)
 		"on_hit": {"poison": {"dps": 0.25, "time": 4.0, "stack": true}},
@@ -86,13 +86,13 @@ const ENEMIES := {
 	"jacare": {
 		"name": "Jacaré-açu", "hp_mult": 3.5, "dmg_mult": 1.4, "rank": "elite", "loot": "elite",
 		"speed": 3.4, "attack_range": 2.2, "attack_cooldown": 1.5, "aggro_range": 10.0,
-		"color": Color(0.08, 0.09, 0.07), "size": 1.6, "behavior": "croc", "shape": "croc",
+		"color": Color(0.08, 0.09, 0.07), "size": 1.6, "behavior": "croc", "shape": "croc", "model": "jacare",
 		"turn": 0.06, "pounce_range": [3.5, 8.0], "height": 0.8,
 	},
 	"onca": {
 		"name": "Onça-pintada", "hp_mult": 5.0, "dmg_mult": 1.4, "rank": "boss", "loot": "boss",
 		"speed": 5.6, "attack_range": 1.9, "attack_cooldown": 1.1, "aggro_range": 14.0,
-		"color": Color(0.62, 0.42, 0.14), "size": 1.3, "behavior": "stalker", "shape": "cat",
+		"color": Color(0.62, 0.42, 0.14), "size": 1.3, "behavior": "stalker", "shape": "cat", "model": "onca",
 		"windup": {"pounce": 0.7}, "height": 1.3,
 	},
 	# --- Floor 5
