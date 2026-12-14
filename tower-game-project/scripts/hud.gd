@@ -25,6 +25,9 @@ var _floor_label: Label
 var _key_label: Label
 var _inv_label: Label
 var _weapon_label: Label
+var _weapon_detail: Label
+var _jewel_label: Label
+const TR_WIDTH := 300.0
 var _boss_box: VBoxContainer
 var _boss_name: Label
 var _boss_bar: UiBar
@@ -85,20 +88,22 @@ func _ready() -> void:
 	# --- top-center: floor / key / boss ---
 	var tc := VBoxContainer.new()
 	tc.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	tc.offset_left = -260
-	tc.offset_right = 260
+	tc.offset_left = -220
+	tc.offset_right = 220
 	tc.offset_top = 12
-	tc.custom_minimum_size = Vector2(520, 0)
+	tc.custom_minimum_size = Vector2(440, 0)
+	tc.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	tc.alignment = BoxContainer.ALIGNMENT_BEGIN
 	_safe.add_child(tc)
-	_floor_label = _label("", 26)
+	_floor_label = _label("", 24)
+	_floor_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_floor_label.add_theme_font_override("font", UiTheme.font(700))
 	_floor_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	tc.add_child(_floor_label)
 	_key_label = _label("", 16)
 	_key_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_key_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_key_label.custom_minimum_size = Vector2(440, 0)
+	_key_label.custom_minimum_size = Vector2(420, 0)
 	_key_label.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	tc.add_child(_key_label)
 	_boss_box = VBoxContainer.new()
@@ -109,23 +114,31 @@ func _ready() -> void:
 	_boss_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_boss_name.add_theme_color_override("font_color", Color(1, 0.55, 0.2))
 	_boss_box.add_child(_boss_name)
-	_boss_bar = _bar(Color(0.85, 0.3, 0.04), Vector2(520, 22))
+	_boss_bar = _bar(Color(0.85, 0.3, 0.04), Vector2(440, 22))
 	_boss_box.add_child(_boss_bar)
 
-	# --- top-right: inventory ---
+	# --- top-right: inventory (fixed width, anchored to the right edge: long names are cut with "...") ---
 	var tr := VBoxContainer.new()
 	tr.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	tr.offset_left = -380
-	tr.offset_right = -20
-	tr.offset_top = 16
-	tr.custom_minimum_size = Vector2(360, 0)
+	tr.offset_left = -TR_WIDTH - 16
+	tr.offset_right = -16
+	tr.offset_top = 12
+	tr.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	tr.add_theme_constant_override("separation", 2)
+	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_safe.add_child(tr)
-	_inv_label = _label("", 18)
-	_inv_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_inv_label = _tr_label(17)
 	tr.add_child(_inv_label)
-	_weapon_label = _label("", 18)
-	_weapon_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_jewel_label = _tr_label(15)
+	tr.add_child(_jewel_label)
+	_weapon_label = _tr_label(17)
 	tr.add_child(_weapon_label)
+	_weapon_detail = _tr_label(14)
+	tr.add_child(_weapon_detail)
+	var gap := Control.new()
+	gap.custom_minimum_size = Vector2(0, 4)
+	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tr.add_child(gap)
 	_camp_btn = Button.new()
 	_camp_btn.text = "RETURN TO CAMP"
 	_camp_btn.custom_minimum_size = Vector2(200, 48)
@@ -207,6 +220,15 @@ func _label(text: String, font_size: int) -> Label:
 	return l
 
 
+func _tr_label(font_size: int) -> Label:
+	var l := _label("", font_size)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	l.custom_minimum_size = Vector2(TR_WIDTH, 0)
+	l.clip_text = true
+	l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	return l
+
+
 func _bar(color: Color, min_size: Vector2) -> UiBar:
 	var b := UiBar.new()
 	b.custom_minimum_size = min_size
@@ -247,7 +269,8 @@ func set_xp(xp: int, xp_to_next: int, level: int) -> void:
 
 
 func set_inventory(gold: int, jewels: Dictionary, potions: int, bag: int, bag_size: int) -> void:
-	_inv_label.text = "Gold %d    Jewels %d/%d/%d    Bag %d/%d" % [gold, jewels["lapis"], jewels["carnelian"], jewels["obsidian"], bag, bag_size]
+	_inv_label.text = "Gold %d    Bag %d/%d" % [gold, bag, bag_size]
+	_jewel_label.text = "Lapis %d  ·  Carnelian %d  ·  Obsidian %d" % [jewels["lapis"], jewels["carnelian"], jewels["obsidian"]]
 	touch.potion_count = potions
 
 
@@ -267,9 +290,13 @@ func set_camp_mode(on: bool) -> void:
 		hide_boss()
 
 
-func set_weapon(text: String, color: Color) -> void:
+func set_weapon(text: String, color: Color, detail := "", detail_color := Color(0.7, 0.66, 0.58)) -> void:
 	_weapon_label.text = text
+	_weapon_label.tooltip_text = text
 	_weapon_label.add_theme_color_override("font_color", color)
+	_weapon_detail.text = detail
+	_weapon_detail.visible = detail != ""
+	_weapon_detail.add_theme_color_override("font_color", detail_color)
 
 
 func set_floor(text: String) -> void:

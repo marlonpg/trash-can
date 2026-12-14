@@ -214,11 +214,12 @@ static func _name_label(parent: Node3D, n: String, title: String, height: float)
 	l.text = n if title == "" else "%s\n%s" % [n, title]
 	l.font_size = 40
 	l.outline_size = 10
-	l.modulate = Color(0.95, 0.85, 0.6)
+	l.modulate = Color(0.95, 0.85, 0.6, 0.0)
 	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	l.no_depth_test = true
-	l.pixel_size = 0.008
+	l.pixel_size = 0.0055
 	l.position = Vector3(0, height, 0)
+	l.add_to_group("camp_name")  # main fades these in only near the hero, so they never cover the HUD
 	parent.add_child(l)
 
 
@@ -279,13 +280,14 @@ static func _survivor(root: Node3D, s: Dictionary) -> Node3D:
 	n.add_child(FX.mesh_instance(FX.sphere(0.27), FX.mat(Color(0.6, 0.48, 0.38)), Vector3(0, 1.15, 0.12)))
 	var lbl := Label3D.new()
 	lbl.font_size = 34
-	lbl.outline_size = 8
-	lbl.modulate = Color(0.8, 0.75, 0.65, 0.0)
+	lbl.outline_size = 10
+	lbl.modulate = Color(0.95, 0.9, 0.78, 0.0)
 	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	lbl.no_depth_test = true
-	lbl.pixel_size = 0.008
-	lbl.position = Vector3(0, 2.0, 0)
-	lbl.width = 420
+	lbl.fixed_size = false
+	lbl.pixel_size = 0.0055
+	lbl.position = Vector3(0, 1.9, 0)
+	lbl.width = 520
 	lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	n.add_child(lbl)
 	n.set_meta("lines", s["lines"])

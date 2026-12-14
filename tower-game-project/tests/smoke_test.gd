@@ -103,6 +103,19 @@ func _process(_delta: float) -> bool:
 		50:
 			if ui_checks.is_empty():
 				main.camp_ui.close_panel()
+				# the HUD corner never runs off the screen, even with a long weapon name
+				var hud = main.hud
+				hud.set_weapon("Lança Certeiro da Fortuna do Curupira Ancestral +15 (99)", Color.WHITE, "Durability 73/100   ·   Armor 120")
+				hud.set_inventory(9999999, {"lapis": 999, "carnelian": 999, "obsidian": 999}, 9, 24, 24)
+				var vp: Rect2 = hud._safe.get_global_rect()
+				var off := []
+				for l in [hud._inv_label, hud._jewel_label, hud._weapon_label, hud._weapon_detail, hud._bag_btn]:
+					var r: Rect2 = l.get_global_rect()
+					if r.end.x > vp.end.x + 1 or r.position.x < vp.size.x * 0.5:
+						off.append(l.name)
+				var tc_r: Rect2 = hud._floor_label.get_global_rect()
+				check(off.is_empty() and tc_r.end.x < hud._inv_label.get_global_rect().position.x, "HUD top-right stays on screen and clear of the title %s" % [off])
+				main._refresh_inventory()
 				main.state.bag.clear()
 				main.state.vault.clear()
 				step = 3

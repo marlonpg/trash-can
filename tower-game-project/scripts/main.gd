@@ -112,6 +112,7 @@ var _floor_gold_bonus := 0.0
 var _fires: Array = []
 var _fire_tick := 0.0
 const INTERACT_DIST := 3.0
+const NAME_SHOW_DIST := 5.5  # camp NPC name labels fade in inside this radius
 
 var _level: Node3D
 var _door: Node3D
@@ -850,6 +851,10 @@ func _update_camp(delta: float) -> void:
 	var fire: OmniLight3D = _camp.get("fire_light")
 	if fire:
 		fire.light_energy = 3.5 + sin(Time.get_ticks_msec() * 0.011) * 0.3 + randf_range(-0.2, 0.2)
+	# NPC names show up only when you are close, so far ones don't pile up on the HUD
+	for l in get_tree().get_nodes_in_group("camp_name"):
+		var near := _flat_dist(player.global_position, l.global_position) < NAME_SHOW_DIST
+		l.modulate.a = move_toward(l.modulate.a, 1.0 if near else 0.0, delta * 4.0)
 	# nearest NPC / gate to talk to
 	_interact_id = ""
 	var best := INTERACT_DIST
@@ -1044,12 +1049,15 @@ func _use_potion() -> void:
 func _refresh_inventory() -> void:
 	hud.set_inventory(state.gold, state.jewels, state.potions, state.bag.size(), GameState.BAG_SIZE)
 	var w: Dictionary = state.weapon
-	var dur := "   dur %d/%d" % [ceil(w["durability"]), w["max_durability"]]
+	var detail := "Durability %d/%d" % [ceil(w["durability"]), w["max_durability"]]
 	var color: Color = GameData.RARITY_COLORS[w["rarity"]]
+	var detail_color := Color(0.7, 0.66, 0.58)
 	if w["durability"] <= w["max_durability"] * 0.2:
-		color = Color(1, 0.35, 0.3)
+		detail_color = Color(1, 0.35, 0.3)
 	var armor: float = state.armor()
-	hud.set_weapon(GameData.weapon_label(w) + dur + ("   armor %d" % int(armor) if armor > 0.0 else ""), color)
+	if armor > 0.0:
+		detail += "   ·   Armor %d" % int(armor)
+	hud.set_weapon(GameData.weapon_label(w), color, detail, detail_color)
 
 
 # ---------------------------------------------------------------- events
