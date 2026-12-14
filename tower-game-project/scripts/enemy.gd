@@ -1,6 +1,9 @@
 extends CharacterBody3D
 ## Generic monster driven by a data dictionary (see game_data.gd).
-## Behaviors: "melee", "pouncer" (dashes at you), "ranged" (keeps distance, throws).
+## Behaviors: "melee", "pouncer" (dashes at you), "ranged" (keeps distance, throws),
+## "scorpion" (elite: pincer combo up close, long telegraphed sting).
+## Monsters with a "model" use a rigged .glb (art/scripts/creatures.py) with the actions
+## Idle, Walk, Die and one per attack (ANIMS); the others use placeholder shapes.
 
 const FX := preload("res://scripts/fx.gd")
 const Projectile := preload("res://scripts/projectile.gd")
@@ -10,15 +13,27 @@ const Telegraph := preload("res://scripts/telegraph.gd")
 ## Every attack is telegraphed on the ground (see telegraph.gd), and the hit only lands
 ## inside the marked area, so players can dodge by stepping out of it.
 ## Wind-up times in seconds; a monster definition can override them ("windup": {...}).
-const WINDUP := {"melee": 0.5, "pounce": 0.6, "shot": 0.5}
+const WINDUP := {"melee": 0.5, "pounce": 0.6, "shot": 0.5, "sting": 0.9}
 const MELEE_ARC := 110.0
 const POUNCE_TIME := 0.35
 const POUNCE_SPEED := 3.2
+## Scorpion sting: a long strip in front of it, hits hard.
+const STING_LENGTH := 5.5
+const STING_WIDTH := 1.5
+const STING_COOLDOWN := 4.5
+const STING_DAMAGE := 1.7
+## Which model action plays for each attack kind.
+const ANIMS := {"melee": "Attack", "pinch": "Pinch", "sting": "Sting"}
+const MODELS_DIR := "res://assets/models/monsters/"
+static var _model_cache := {}
 
 signal died(enemy: Node)
 
 var def: Dictionary
 var display_name := ""
+var level := 1
+## normal | elite | boss
+var rank := "normal"
 var max_hp := 10.0
 var hp := 10.0
 var speed := 3.0
@@ -49,6 +64,14 @@ var _body_mat: StandardMaterial3D
 var _base_color: Color
 var _hp_bar: MeshInstance3D
 var _hp_bar_root: Node3D
+## Rigged model (when the monster has one).
+var _anim: AnimationPlayer
+var _meshes: Array = []
+var _glow_overlay: StandardMaterial3D
+var _flash_overlay: StandardMaterial3D
+var _anim_busy := 0.0
+var _sting_cd := 2.0
+var _attack_count := 0
 
 
 ## Must be called before adding the monster to the scene tree.
@@ -69,6 +92,8 @@ func setup(p_def: Dictionary, champion_mod := "") -> void:
 			"pedra":
 				armor = 0.5
 	display_name = def["name"]
+	level = int(def.get("level", 1))
+	rank = def.get("rank", "normal")
 	max_hp = def["hp"]
 	hp = max_hp
 	speed = def["speed"]
@@ -102,6 +127,9 @@ func _ready() -> void:
 	_body_mat = FX.mat(_base_color)
 	_build_visual(size)
 	_build_hp_bar(size)
+	if _anim:
+		_anim.play("Idle")
+		_anim.seek(randf() * _anim.current_animation_length)
 	if champion != "":
 		_build_champion_aura(size)
 
@@ -128,6 +156,12 @@ func _build_champion_aura(size: float) -> void:
 	_body_mat.emission_enabled = true
 	_body_mat.emission = c
 	_body_mat.emission_energy_multiplier = 0.25
+	if _anim:
+		_glow_overlay = StandardMaterial3D.new()
+		_glow_overlay.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_glow_overlay.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		_glow_overlay.albedo_color = Color(c.r, c.g, c.b) * 0.15
+		_set_overlay(_glow_overlay)
 
 
 ## Every hit on the player goes through here (thorns need to know who hit them).
@@ -138,8 +172,29 @@ func _deal_damage(p, amount: float) -> void:
 		_update_hp_bar()
 
 
-## Placeholder shapes per monster type, until AI-generated models replace them.
+static func model_scene(model: String) -> PackedScene:
+	if not _model_cache.has(model):
+		var path := MODELS_DIR + model + ".glb"
+		_model_cache[model] = load(path) if ResourceLoader.exists(path) else null
+	return _model_cache[model]
+
+
+## Rigged model when there is one, otherwise placeholder shapes.
 func _build_visual(size: float) -> void:
+	var scene := model_scene(def.get("model", ""))
+	if scene:
+		var model: Node3D = scene.instantiate()
+		model.scale = Vector3.ONE * size
+		_visual.add_child(model)
+		_anim = model.find_children("*", "AnimationPlayer", true, false)[0]
+		for loop_name in ["Idle", "Walk"]:
+			_anim.get_animation(loop_name).loop_mode = Animation.LOOP_LINEAR
+		_meshes = model.find_children("*", "MeshInstance3D", true, false)
+		_flash_overlay = StandardMaterial3D.new()
+		_flash_overlay.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_flash_overlay.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		_flash_overlay.albedo_color = Color(0.8, 0.8, 0.8)
+		return
 	var eye_mat := FX.glow_mat(Color(1.0, 0.12, 0.04), 6.0)  # corrupted eyes, visible in the dark
 	match behavior:
 		"pouncer":  # jaguar: long low body
@@ -161,9 +216,37 @@ func _build_visual(size: float) -> void:
 			_visual.add_child(FX.mesh_instance(FX.capsule(radius, 1.6 * size), _body_mat, Vector3(0, 0.8 * size, 0)))
 
 
+func _set_overlay(m: Material) -> void:
+	for mi in _meshes:
+		mi.material_overlay = m
+
+
+## Plays a one-shot model action stretched to `duration` seconds.
+func _play_action(action: String, duration: float) -> void:
+	if _anim == null or not _anim.has_animation(action):
+		return
+	var length: float = _anim.get_animation(action).length
+	_anim.play(action, 0.08, length / maxf(duration, 0.05))
+	_anim_busy = duration
+
+
+## Walk/Idle follow the movement unless an attack is playing.
+func _update_model_anim(delta: float) -> void:
+	if _anim == null or dead:
+		return
+	_anim_busy = maxf(0.0, _anim_busy - delta)
+	if _anim_busy > 0.0:
+		return
+	var moving := Vector2(velocity.x, velocity.z).length() > 0.3
+	var want := "Walk" if moving else "Idle"
+	if _anim.current_animation != want:
+		_anim.play(want, 0.15)
+	_anim.speed_scale = clampf(Vector2(velocity.x, velocity.z).length() / maxf(speed * 0.6, 0.1), 0.6, 2.0) if moving else 1.0
+
+
 func _build_hp_bar(size: float) -> void:
 	_hp_bar_root = Node3D.new()
-	_hp_bar_root.position.y = 2.1 * size + 0.3
+	_hp_bar_root.position.y = def.get("height", 2.1) * size + 0.3
 	_hp_bar_root.rotation.y = FX.CAM_YAW
 	add_child(_hp_bar_root)
 	var w := 1.2 * maxf(size, 0.8)
@@ -190,6 +273,7 @@ func _physics_process(delta: float) -> void:
 	var p = _player()
 	if p == null or p.dead:
 		velocity = Vector3.ZERO
+		_update_model_anim(delta)
 		return
 	var to_p: Vector3 = p.global_position - global_position
 	to_p.y = 0
@@ -209,6 +293,7 @@ func _physics_process(delta: float) -> void:
 	_think(delta, p, dist, dir)
 	move_and_slide()
 	position.y = 0.0
+	_update_model_anim(delta)
 
 
 ## Per-frame AI. Overridden by the boss.
@@ -225,6 +310,16 @@ func _think(delta: float, p, dist: float, dir: Vector3) -> void:
 		return
 	_face(dir)
 	match behavior:
+		"scorpion":
+			_sting_cd = maxf(0.0, _sting_cd - delta)
+			if _sting_cd <= 0.0 and dist < STING_LENGTH - 0.5 and _attack_timer <= 0.0:
+				_sting_windup(p)
+			elif dist > attack_range:
+				velocity = dir * speed
+			else:
+				velocity = Vector3.ZERO
+				if _attack_timer <= 0.0:
+					_melee_windup(p, "pinch")
 		"ranged":
 			if dist > attack_range:
 				velocity = dir * speed
@@ -261,8 +356,11 @@ func _lock_direction(p) -> void:
 	_attack_dir = to.normalized() if to.length() > 0.01 else Vector3.FORWARD
 
 
-## Crouch, then snap back as the attack lands.
-func _windup_pose(t: float) -> void:
+## Crouch, then snap back as the attack lands (models play their attack action instead).
+func _windup_pose(t: float, kind := "melee") -> void:
+	if _anim:
+		_play_action(ANIMS.get(kind, "Attack"), t + 0.25)
+		return
 	var tw := create_tween()
 	tw.tween_property(_visual, "scale", Vector3(1.15, 0.85, 1.15), maxf(t - 0.08, 0.05))
 	tw.tween_property(_visual, "scale", Vector3.ONE, 0.08)
@@ -272,14 +370,14 @@ func melee_reach() -> float:
 	return attack_range + 0.6
 
 
-## Bite/swing: a cone in front of the monster.
-func _melee_windup(p) -> void:
+## Bite/swing/pinch: a cone in front of the monster.
+func _melee_windup(p, anim_kind := "melee") -> void:
 	_winding_up = true
 	_attack_timer = attack_cooldown
 	_lock_direction(p)
 	var t := windup_time("melee")
 	Telegraph.cone(get_parent(), global_position, _attack_dir, melee_reach(), MELEE_ARC, t)
-	_windup_pose(t)
+	_windup_pose(t, anim_kind)
 	get_tree().create_timer(t, false).timeout.connect(_finish_windup.bind(p))
 
 
@@ -289,6 +387,26 @@ func _finish_windup(p) -> void:
 		return
 	if Telegraph.in_cone(p.global_position, global_position, _attack_dir, melee_reach(), MELEE_ARC):
 		_deal_damage(p, dmg)
+
+
+## Scorpion sting: a long strip in front; it lands hard, so get out of the line.
+func _sting_windup(p) -> void:
+	_winding_up = true
+	_sting_cd = STING_COOLDOWN
+	_attack_timer = attack_cooldown
+	_lock_direction(p)
+	var t := windup_time("sting")
+	Telegraph.line(get_parent(), global_position, _attack_dir, STING_LENGTH, STING_WIDTH, t)
+	_windup_pose(t, "sting")
+	get_tree().create_timer(t, false).timeout.connect(_finish_sting.bind(p))
+
+
+func _finish_sting(p) -> void:
+	_winding_up = false
+	if dead or not is_instance_valid(p) or p.dead:
+		return
+	if Telegraph.in_line(p.global_position, global_position, _attack_dir, STING_LENGTH, STING_WIDTH):
+		_deal_damage(p, dmg * STING_DAMAGE)
 
 
 ## Pounce: a strip shows the leap path, then the monster dashes along it.
@@ -335,6 +453,7 @@ func _fire() -> void:
 		return
 	var proj := Projectile.new()
 	proj.damage = dmg
+	proj.level = level
 	var from := global_position + Vector3(0, 1.2, 0)
 	proj.velocity = (_attack_dir * 10.0 + Vector3(0, -0.2, 0)).normalized() * 11.0
 	get_parent().add_child(proj)
@@ -369,6 +488,12 @@ func _update_hp_bar() -> void:
 
 
 func _flash() -> void:
+	if _anim:
+		_set_overlay(_flash_overlay)
+		var t := create_tween()
+		t.tween_interval(0.08)
+		t.tween_callback(func(): _set_overlay(_glow_overlay))
+		return
 	_body_mat.albedo_color = Color.WHITE
 	var tw := create_tween()
 	tw.tween_interval(0.08)
@@ -382,6 +507,15 @@ func _die() -> void:
 	collision_mask = 0
 	_hp_bar_root.visible = false
 	died.emit(self)
+	if _anim:
+		_set_overlay(null)
+		_anim.speed_scale = 1.0
+		_anim.play("Die", 0.1)
+		var tw2 := create_tween()
+		tw2.tween_interval(_anim.get_animation("Die").length + 1.2)
+		tw2.tween_property(_visual, "position:y", -0.6, 0.8)
+		tw2.tween_callback(queue_free)
+		return
 	var tw := create_tween()
 	tw.tween_property(_visual, "scale", Vector3(1.3, 0.05, 1.3), 0.25)
 	tw.tween_callback(queue_free)

@@ -9,7 +9,9 @@ art/scripts/common.py       shared helpers + the dark-medieval palette
 art/scripts/build_hero.py   the hero mesh ("O Andarilho")
 art/scripts/rig_hero.py     skeleton, skinning, sockets, animations (Idle, Run, Attack, Hit, Die)
 art/scripts/build_items.py  one function per item model (weapons, helmets, ...)
-art/scripts/make_models.py  make_all() / make_hero() / make_items([...]) / preview(...) / lineup()
+art/scripts/creatures.py    monsters: rigid-skinned bugs (ant, scorpion) with their actions
+art/scripts/make_models.py  make_all() / make_hero() / make_items([...]) / make_monsters([...])
+                            / build_monster(id, action, frame) / preview(...) / lineup()
 ```
 
 In Blender (through the MCP):
@@ -21,6 +23,20 @@ exec(open(MM).read(), mm)
 mm["make_all"]()                                    # exports assets/models/hero.glb + items/*.glb
 mm["preview"](weapon="machado", helmet="helm_horned")   # then render_preview
 ```
+
+## Monsters
+
+`creatures.py` builds each monster from simple parts; every part follows exactly one bone
+(rigid skinning, like an action figure; perfect for chitin). `make_monsters()` exports
+`assets/models/monsters/<id>.glb` and saves `art/<id>.blend`.
+
+- In Godot a monster uses its model when its `ENEMIES` entry has `"model": "<id>"`
+  (`scripts/enemy.gd`); otherwise it gets placeholder shapes.
+- Size: 1 unit = 1 m at Godot `size` 1.0.
+- Every monster needs the actions `Idle`, `Walk` (both looped in Godot) and `Die`, plus one per attack:
+  `Attack` (bite/melee), `Pinch` and `Sting` (scorpion). See `enemy.gd` `ANIMS`.
+  The attack action is stretched so its strike lands when the ground telegraph ends.
+- Leg poses: use `fwd/lift/fold(side, degrees)`, which flip the sign for the right side.
 
 ## Conventions
 

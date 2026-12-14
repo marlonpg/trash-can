@@ -15,7 +15,8 @@ signal weapon_broke
 
 const SPEED := 6.0
 const ATTACK_RANGE := 2.6
-const ATTACK_COOLDOWN := 0.45
+## Base swing time; Agilidade and attack speed affixes shorten it.
+const ATTACK_COOLDOWN := 0.5
 const AUTO_AIM_RANGE := 7.0
 const SKILL_COOLDOWN := 5.0
 const SKILL_RADIUS := 3.8
@@ -172,12 +173,19 @@ func facing() -> Vector3:
 	return Vector3(sin(_visual.rotation.y), 0, cos(_visual.rotation.y))
 
 
+## Weapon damage x Força (+2% per point) x damage affixes x altar buff.
 func damage() -> float:
-	return GameData.weapon_damage(weapon) * (1.0 + 0.08 * (level - 1)) * (1.0 + stat("dmg_pct") / 100.0) * buff_damage
+	return GameData.weapon_damage(weapon) * GameData.strength_mult(int(state.stats["str"])) \
+		* (1.0 + stat("dmg_pct") / 100.0) * buff_damage
 
 
 func attack_cooldown() -> float:
-	return ATTACK_COOLDOWN / (1.0 + stat("speed") / 100.0)
+	var speed := 1.0 + GameData.agility_speed(int(state.stats["agi"])) + stat("speed") / 100.0
+	return maxf(0.2, ATTACK_COOLDOWN / speed)
+
+
+func crit_chance() -> float:
+	return GameData.BASE_CRIT + stat("crit") / 100.0
 
 
 func _nearest_enemy(max_dist: float) -> Node3D:
@@ -239,7 +247,7 @@ func skill_spin() -> bool:
 
 
 func _hit(enemy: Node, amount: float) -> void:
-	var crit := randf() < 0.1 + stat("crit") / 100.0
+	var crit := randf() < crit_chance()
 	if crit:
 		amount *= 2.0
 	enemy.take_damage(amount, global_position, crit)
@@ -256,13 +264,19 @@ func _swing_anim() -> void:
 
 
 ## `source` is the monster that hit us (for thorns), if any.
-func take_damage(amount: float, source: Node = null) -> void:
+## `attacker_level` is for hits without a source (projectiles); -1 = use source / own level.
+func take_damage(amount: float, source: Node = null, attacker_level := -1) -> void:
 	if dead:
 		return
 	var thorns := stat("thorns")
 	if thorns > 0 and source != null and is_instance_valid(source) and not source.dead:
 		source.take_damage(float(thorns), global_position)
-	amount *= 1.0 - GameData.armor_reduction(state.armor())
+	# defense (Agilidade + armor) blocks a share of the hit; stronger monsters pierce more
+	if source != null and is_instance_valid(source) and "level" in source:
+		attacker_level = source.level
+	elif attacker_level < 0:
+		attacker_level = state.level
+	amount *= 1.0 - GameData.defense_reduction(state.defense(), attacker_level)
 	hp = max(0.0, hp - amount)
 	FX.floating_text(get_parent(), global_position + Vector3(0, 2.2, 0), str(int(amount)), Color(1, 0.3, 0.3))
 	_set_flash(true)

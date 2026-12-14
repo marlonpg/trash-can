@@ -11,7 +11,7 @@ signal collected(pickup: Node)
 const COLLECT_DIST := 1.1
 const MAGNET_DIST := 3.0
 
-## gold | potion | jewel | item | key | chest
+## gold | potion | jewel | item | key | chest | corpse (your remains after a death)
 var kind := "gold"
 var data: Dictionary = {}
 var _t := 0.0
@@ -19,11 +19,14 @@ var _visual: Node3D
 var _done := false
 ## Chests and keys don't fly to the player; you have to walk to them.
 var _magnet := true
+## Dropped on purpose (or left over): only collected after the hero walks away and back.
+var _wait_leave := false
 
 
 func _ready() -> void:
 	_visual = Node3D.new()
 	add_child(_visual)
+	_wait_leave = data.get("wait", false)
 	match kind:
 		"gold":
 			_visual.add_child(FX.mesh_instance(FX.box(Vector3(0.3, 0.12, 0.3)), FX.mat(Color(1, 0.82, 0.2))))
@@ -57,6 +60,33 @@ func _ready() -> void:
 			glow.omni_range = 4.0
 			glow.position.y = 1.0
 			add_child(glow)
+		"corpse":
+			_magnet = false
+			var bone := FX.mat(Color(0.55, 0.52, 0.45))
+			var skull := FX.mesh_instance(FX.sphere(0.2), bone, Vector3(0.3, -0.3, 0.1))
+			skull.scale = Vector3(1, 0.9, 1.15)
+			_visual.add_child(skull)
+			for k in 4:
+				var b := FX.mesh_instance(FX.box(Vector3(0.07, 0.07, 0.55)), bone, Vector3(-0.2 + k * 0.12, -0.45, -0.1))
+				b.rotation.y = k * 0.7
+				_visual.add_child(b)
+			_visual.add_child(FX.mesh_instance(FX.sphere(0.32), FX.mat(Color(0.3, 0.22, 0.12)), Vector3(-0.3, -0.3, 0.2)))  # sack
+			var soul := OmniLight3D.new()
+			soul.light_color = Color(0.5, 0.75, 1.0)
+			soul.omni_range = 6.0
+			soul.light_energy = 2.0
+			soul.position.y = 1.2
+			add_child(soul)
+			add_child(FX.mesh_instance(FX.box(Vector3(0.08, 5.0, 0.08)), FX.mat(Color(0.5, 0.75, 1.0, 0.35), true), Vector3(0, 2.5, 0)))
+			var l := Label3D.new()
+			l.text = "Your remains"
+			l.font_size = 40
+			l.outline_size = 8
+			l.modulate = Color(0.6, 0.8, 1.0)
+			l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+			l.pixel_size = 0.008
+			l.position.y = 1.6
+			add_child(l)
 		"chest":
 			_magnet = false
 			_visual.add_child(FX.mesh_instance(FX.box(Vector3(1.0, 0.6, 0.7)), FX.mat(Color(0.5, 0.3, 0.1)), Vector3(0, -0.3, 0)))
@@ -68,7 +98,9 @@ func _process(delta: float) -> void:
 		return
 	_t += delta
 	_visual.position.y = 0.5 + sin(_t * 3.0) * 0.12
-	if kind != "chest":
+	if kind == "corpse":
+		_visual.position.y = 0.5
+	elif kind != "chest":
 		_visual.rotation.y += delta * 2.0
 	var p = get_tree().get_first_node_in_group("player")
 	if p == null or p.dead:
@@ -76,6 +108,10 @@ func _process(delta: float) -> void:
 	var to_p: Vector3 = p.global_position - global_position
 	to_p.y = 0
 	var d := to_p.length()
+	if _wait_leave:
+		if d > 2.2:
+			_wait_leave = false
+		return
 	if d < COLLECT_DIST:
 		_done = true
 		collected.emit(self)

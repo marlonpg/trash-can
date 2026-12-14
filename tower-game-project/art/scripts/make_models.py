@@ -6,6 +6,8 @@ then call one of:
     make_all()                         hero + every item
     make_hero()                        assets/models/hero.glb (+ art/hero.blend)
     make_items(["espada", ...])        assets/models/items/<id>.glb
+    make_monsters(["ant", ...])        assets/models/monsters/<id>.glb (+ art/<id>.blend)
+    build_monster("ant")               build one monster in a fresh scene (for render_preview)
     preview(weapon="espada", helmet="helm_horned")   hero wearing items, for render_preview
 """
 import importlib
@@ -19,9 +21,11 @@ if HERE not in sys.path:
     sys.path.insert(0, HERE)
 import common  # noqa: E402
 import build_items  # noqa: E402
+import creatures  # noqa: E402
 
 importlib.reload(common)
 importlib.reload(build_items)
+importlib.reload(creatures)
 
 
 def _run(name, ns):
@@ -60,8 +64,27 @@ def make_items(ids=None):
     return out
 
 
+def build_monster(monster_id, action="Idle", frame=0):
+    """Builds one rigged monster in a fresh scene, posed at action/frame."""
+    common.new_scene()
+    info = creatures.BUILDERS[monster_id]()
+    common.preview_lights()
+    info["rig"].animation_data.action = bpy.data.actions[action]
+    bpy.context.scene.frame_set(frame)
+    return info
+
+
+def make_monsters(ids=None):
+    out = []
+    for monster_id in ids or list(creatures.BUILDERS):
+        info = build_monster(monster_id)
+        out.append(common.export_glb(os.path.join(common.MODELS_DIR, "monsters", monster_id + ".glb"), info["objects"]))
+        bpy.ops.wm.save_as_mainfile(filepath=os.path.join(common.PROJECT_DIR, "art", monster_id + ".blend"))
+    return out
+
+
 def make_all():
-    return {"hero": make_hero(), "items": make_items()}
+    return {"hero": make_hero(), "items": make_items(), "monsters": make_monsters()}
 
 
 def preview(weapon=None, helmet=None, offhand=None, action="Idle", frame=0):

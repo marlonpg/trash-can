@@ -6,8 +6,11 @@
   Commits are authored by the repo owner only.
 
 ## tower-game-project
-- Godot 4.8 mobile game (dark Amazon tower ARPG). See `tower-game-project/README.md`
-  and `tower-game-project/DESIGN_IDEAS.md`.
+- Godot 4.8 mobile game (dark Amazon tower ARPG). See `tower-game-project/README.md`,
+  `tower-game-project/DESIGN_IDEAS.md` and `tower-game-project/BALANCE.md` (all formulas: XP curve,
+  attributes, monster levels, loot, hardcore death, vault; keep it in sync with `game_data.gd`).
+- Hardcore: dying leaves everything carried on that floor (recoverable once); the vault in the camp
+  is the only safe storage. Floor 1 = bullet ant maze + Tityus obscurus elite (drops the key).
 - Before committing, run the headless smoke test (must be all green):
   `godot --headless --path tower-game-project -s res://tests/smoke_test.gd`
 

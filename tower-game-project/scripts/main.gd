@@ -3,6 +3,7 @@ extends Node3D
 ## Flow: camp -> Tower Gate -> floors -> (death / retreat / victory) -> camp.
 ## Floors 1-2: procedural jungle mazes — find the KEY, reach the DOOR (Druaga-style),
 ## kill every monster to reveal the floor's hidden treasure chest.
+## Floor 1: a tight maze full of bullet ant swarms; the Tityus scorpion guards the key.
 ## Floor 3: boss arena — Curupira, guardian of the jungle floors.
 
 const FX := preload("res://scripts/fx.gd")
@@ -20,19 +21,25 @@ const Camp := preload("res://scripts/camp.gd")
 const CampUI := preload("res://scripts/camp_ui.gd")
 
 const BOSS_FLOOR := 3
+## levels: monster levels on the floor, [near the start, far away] (see BALANCE.md).
+## braid: share of extra maze walls removed (low = more dead ends, a real maze).
+## groups: monsters come in packs of [min, max]. elite: guards the key and drops it.
 const FLOORS := {
-	1: {"name": "Selva Corrompida", "cols": 5, "rows": 5, "enemies": 8,
-		"intro": "The trees are dead here. Something watches from the dark..."},
-	2: {"name": "Igapó Sombrio", "cols": 6, "rows": 6, "enemies": 12,
+	1: {"name": "Formigueiro das Tocandiras", "cols": 7, "rows": 7, "braid": 0.06, "enemies": 36,
+		"groups": [3, 5], "levels": [1, 3], "elite": "tityus", "elite_level": 5,
+		"intro": "The ground hums. Thousands of legs... the bullet ants have made this floor their nest."},
+	2: {"name": "Igapó Sombrio", "cols": 6, "rows": 6, "braid": 0.22, "enemies": 12,
+		"groups": [1, 2], "levels": [5, 7],
 		"intro": "The flooded forest. You hear whistling... coming from every direction."},
-	3: {"name": "Trono do Curupira", "cols": 5, "rows": 5, "enemies": 0, "intro": ""},
+	3: {"name": "Trono do Curupira", "cols": 5, "rows": 5, "enemies": 0, "levels": [8, 9], "intro": ""},
 }
 ## Which monsters appear on each floor (weighted by repetition).
 const FLOOR_SPAWNS := {
-	1: ["jaguar", "jaguar", "monkey", "monkey", "boa"],
+	1: ["ant"],
 	2: ["jaguar", "monkey", "boa", "boa", "jaguar", "monkey"],
 	3: ["jaguar", "monkey", "boa"],
 }
+const BOSS_LEVEL := 9
 ## Camera: diagonal like Mu Online (45 degree yaw, see FX.CAM_YAW), tilted 55 degrees down
 ## and close like Diablo 3, so the hero's gear is easy to read.
 const CAM_PITCH := -55.0
@@ -74,6 +81,9 @@ var _secret_found := false
 var _transitioning := false
 var _locked_msg_cooldown := 0.0
 var _boss = null
+## Floor guardian carrying the key (floor 1: the Tityus scorpion).
+var _elite = null
+var _dist_from_start: Dictionary = {}
 var atmosphere: Atmosphere
 var ambience: Ambience
 var _env: Environment
@@ -103,25 +113,29 @@ func _ready() -> void:
 	hud.touch.potion_pressed.connect(_use_potion)
 	hud.overlay_button_pressed.connect(_on_overlay_button)
 	hud.camp_button_pressed.connect(_retreat_to_camp)
+	hud.bag_button_pressed.connect(open_inventory)
 
 	camp_ui = CampUI.new()
 	camp_ui.state = state
+	camp_ui.process_mode = Node.PROCESS_MODE_ALWAYS  # works while the tower is paused
 	for f in FLOORS:
 		camp_ui.floor_names[f] = FLOORS[f]["name"]
 	add_child(camp_ui)
 	camp_ui.enter_tower.connect(_on_gate_chosen)
 	camp_ui.heal_requested.connect(func(): player.heal(player.max_hp - player.hp))
 	camp_ui.toast.connect(func(t, c): hud.toast(t, c))
-	camp_ui.closed.connect(func(): hud.touch.visible = true)
+	camp_ui.closed.connect(_on_panel_closed)
+	camp_ui.drop_item.connect(_drop_item)
 
 	player = Player.new()
 	player.state = state
 	add_child(player)
+	camp_ui.player = player
 	player.weapon_broke.connect(func(): hud.toast("Your weapon BROKE! Half damage until Raimundo repairs it.", Color(1, 0.4, 0.3), 3.5))
 	player.health_changed.connect(hud.set_hp)
 	player.health_changed.connect(_on_hp_changed)
 	player.xp_changed.connect(hud.set_xp)
-	player.leveled_up.connect(func(lv): hud.toast("LEVEL UP!  Level %d" % lv, Color(0.8, 0.6, 1.0)))
+	player.leveled_up.connect(func(lv): hud.toast("LEVEL UP!  Level %d   +%d attribute points (I)" % [lv, GameData.POINTS_PER_LEVEL], Color(0.8, 0.6, 1.0)))
 	player.died.connect(_on_player_died)
 	state.changed.connect(player.refresh_stats)
 	hud.set_hp(player.hp, player.max_hp)
@@ -148,6 +162,7 @@ func _setup_input() -> void:
 	_add_action("skill", [KEY_K])
 	_add_action("potion", [KEY_Q, KEY_H])
 	_add_action("interact", [KEY_E, KEY_ENTER])
+	_add_action("inventory", [KEY_I, KEY_TAB])
 
 
 func _add_action(action: String, keys: Array) -> void:
@@ -216,7 +231,7 @@ func enter_camp() -> void:
 	# the river trader restocks after every climb
 	camp_ui.stock = []
 	for i in 4:
-		camp_ui.stock.append(GameData.random_item(state.best_floor + 1, rng))
+		camp_ui.stock.append(GameData.random_item(floor_item_level(state.best_floor), rng))
 	player.global_position = Camp.SPAWN
 	player.velocity = Vector3.ZERO
 	_snap_camera()
@@ -257,6 +272,7 @@ func start_floor(n: int) -> void:
 	_secret_found = false
 	_transitioning = false
 	_boss = null
+	_elite = null
 	if _level:
 		_level.queue_free()
 	_level = Node3D.new()
@@ -274,10 +290,24 @@ func start_floor(n: int) -> void:
 	atmosphere.fade_in()
 
 
+## Highest monster level on a floor: the item level of chests and of the trader's goods.
+func floor_item_level(n: int) -> int:
+	return FLOORS.get(n, FLOORS[1])["levels"][1]
+
+
+## Monster level for a cell: the maze is split in equal bands by depth (monsters spawn from
+## 2 cells away), weakest near the start, strongest deep inside.
+func _level_at(dist: int, max_dist: int) -> int:
+	var lv: Array = FLOORS[floor_num]["levels"]
+	var t := clampf(float(dist - 2) / maxf(1.0, float(max_dist - 2)), 0.0, 0.999)
+	return lv[0] + int(t * (lv[1] - lv[0] + 1))
+
+
 func _build_maze_floor(info: Dictionary) -> void:
 	var gen := FloorGenerator.new()
-	var maze: Dictionary = gen.generate(info["cols"], info["rows"], rng, 0.22)
+	var maze: Dictionary = gen.generate(info["cols"], info["rows"], rng, info.get("braid", 0.22))
 	_cells = maze["cells"]
+	_dist_from_start = maze["dist_from_start"]
 	_build_ground(maze["size"])
 	_build_walls(maze["walls"])
 	_decorate(maze["cells"])
@@ -285,24 +315,40 @@ func _build_maze_floor(info: Dictionary) -> void:
 	player.global_position = FloorGenerator.cell_center(maze["start"])
 	player.velocity = Vector3.ZERO
 
-	_spawn_pickup("key", {}, FloorGenerator.cell_center(maze["key"]))
 	_build_door(FloorGenerator.cell_center(maze["door"]))
-
-	# Monsters: never in the starting cell or right next to it.
 	var dist: Dictionary = maze["dist_from_start"]
+	var max_dist := 0
+	for c in dist:
+		max_dist = maxi(max_dist, dist[c])
+	# The key: lying on the ground, or carried by the floor's elite guardian.
+	if info.has("elite"):
+		_elite = _spawn_enemy(info["elite"], FloorGenerator.cell_center(maze["key"]), "", info["elite_level"])
+	else:
+		_spawn_pickup("key", {}, FloorGenerator.cell_center(maze["key"]))
+
+	# Monsters in packs: never in the starting cell or right next to it, nor in the guardian's lair.
 	var spawn_cells: Array = []
 	for c in _cells:
-		if dist.get(c, 0) >= 2:
+		if dist.get(c, 0) >= 2 and c != maze["key"]:
 			spawn_cells.append(c)
 	var pool: Array = FLOOR_SPAWNS[floor_num]
-	for i in info["enemies"]:
+	var group: Array = info.get("groups", [1, 1])
+	var left: int = info["enemies"]
+	while left > 0:
 		var cell: Vector2i = spawn_cells[rng.randi() % spawn_cells.size()]
-		var jitter := Vector3(rng.randf_range(-1.8, 1.8), 0, rng.randf_range(-1.8, 1.8))
-		var champ := ""
-		if rng.randf() < GameData.CHAMPION_CHANCE:
-			var ids := GameData.CHAMPIONS.keys()
-			champ = ids[rng.randi() % ids.size()]
-		_spawn_enemy(pool[rng.randi() % pool.size()], FloorGenerator.cell_center(cell) + jitter, champ)
+		var lvl := _level_at(dist.get(cell, 0), max_dist)
+		var type: String = pool[rng.randi() % pool.size()]
+		var n := mini(left, rng.randi_range(group[0], group[1]))
+		# one champion leads some packs
+		var champ_index := rng.randi() % n if rng.randf() < GameData.CHAMPION_CHANCE * (2.0 if n > 2 else 1.0) else -1
+		for k in n:
+			var jitter := Vector3(rng.randf_range(-2.0, 2.0), 0, rng.randf_range(-2.0, 2.0))
+			var champ := ""
+			if k == champ_index:
+				var ids := GameData.CHAMPIONS.keys()
+				champ = ids[rng.randi() % ids.size()]
+			_spawn_enemy(type, FloorGenerator.cell_center(cell) + jitter, champ, lvl)
+		left -= n
 
 	# one mysterious altar per floor, away from the start, key and door
 	var altar_cells: Array = []
@@ -312,7 +358,8 @@ func _build_maze_floor(info: Dictionary) -> void:
 	var ids := GameData.ALTARS.keys()
 	_build_altar(FloorGenerator.cell_center(altar_cells[rng.randi() % altar_cells.size()]) + Vector3(1.5, 0, 1.5), ids[rng.randi() % ids.size()])
 
-	hud.set_key_text("Find the KEY, then the DOOR.   Secret: ???")
+	_spawn_remains_if_here()
+	hud.set_key_text(_key_hint())
 	hud.toast(info["intro"], Color(0.75, 0.68, 0.6), 4.0)
 
 
@@ -331,17 +378,19 @@ func _build_boss_floor(info: Dictionary) -> void:
 	player.global_position = FloorGenerator.cell_center(Vector2i(2, 4))
 	player.velocity = Vector3.ZERO
 
+	_dist_from_start = {}
 	_boss = Curupira.new()
-	_boss.setup(GameData.BOSS_CURUPIRA)
+	_boss.setup(GameData.monster("curupira", BOSS_LEVEL))
 	_level.add_child(_boss)
 	_boss.global_position = FloorGenerator.cell_center(Vector2i(2, 0)) + Vector3(0, 0, 1.0)
 	_boss.died.connect(_on_enemy_died)
 	_boss.summon_requested.connect(_on_boss_summon)
 	_boss.health_changed.connect(hud.set_boss_hp)
-	hud.show_boss(GameData.BOSS_CURUPIRA["name"])
+	hud.show_boss(_boss.display_name)
 	hud.set_boss_hp(_boss.max_hp, _boss.max_hp)
 	hud.set_key_text("Defeat the guardian of the jungle!")
 	hud.toast("A voice in the dark: \"Turn back, climber... my tracks will only lead you astray.\"", Color(0.9, 0.45, 0.2), 4.5)
+	_spawn_remains_if_here()
 
 
 func _build_ground(area: Vector2) -> void:
@@ -499,12 +548,16 @@ func _set_door_unlocked() -> void:
 
 # ---------------------------------------------------------------- spawning
 
-func _spawn_enemy(type: String, pos: Vector3, champion := "") -> void:
+## `lvl` -1 = the floor's lowest monster level.
+func _spawn_enemy(type: String, pos: Vector3, champion := "", lvl := -1) -> Node:
+	if lvl < 0:
+		lvl = FLOORS[maxi(floor_num, 1)]["levels"][0]
 	var e := Enemy.new()
-	e.setup(GameData.scaled_enemy(GameData.ENEMIES[type], floor_num), champion)
+	e.setup(GameData.monster(type, lvl), champion)
 	_level.add_child(e)
 	e.global_position = Vector3(pos.x, 0, pos.z)
 	e.died.connect(_on_enemy_died)
+	return e
 
 
 func _spawn_pickup(kind: String, data: Dictionary, pos: Vector3) -> Node3D:
@@ -532,7 +585,7 @@ func _on_boss_summon(count: int, center: Vector3) -> void:
 		var pos := center + Vector3(cos(a), 0, sin(a)) * 3.0
 		pos.x = clamp(pos.x, 1.5, area_max)
 		pos.z = clamp(pos.z, 1.5, area_max)
-		_spawn_enemy(pool[rng.randi() % pool.size()], pos)
+		_spawn_enemy(pool[rng.randi() % pool.size()], pos, "", BOSS_LEVEL - 1)
 
 
 # ---------------------------------------------------------------- game loop
@@ -542,6 +595,9 @@ func _physics_process(_delta: float) -> void:
 		return
 	if camp_ui.is_open():
 		player.move_input = Vector2.ZERO
+		return
+	if Input.is_action_just_pressed("inventory"):
+		open_inventory()
 		return
 	var kb := Input.get_vector("move_left", "move_right", "move_up", "move_down")
 	var touch_vec: Vector2 = hud.touch.move_vector
@@ -611,12 +667,41 @@ func _flat_dist(a: Vector3, b: Vector3) -> float:
 	return Vector2(a.x - b.x, a.z - b.z).length()
 
 
+## Character + bag + vault view, from anywhere. In the tower the game pauses meanwhile.
+func open_inventory() -> void:
+	if camp_ui.is_open() or player.dead or hud._overlay.visible or _transitioning:
+		return
+	if Engine.get_physics_frames() - camp_ui.closed_at_frame <= 1:
+		return
+	hud.touch.visible = false
+	hud.touch.attack_held = false
+	hud.touch.move_vector = Vector2.ZERO
+	camp_ui.in_tower = not in_camp
+	camp_ui.open("inventory")
+	if not in_camp:
+		get_tree().paused = true
+
+
+func _on_panel_closed() -> void:
+	get_tree().paused = false
+	hud.touch.visible = true
+
+
+## Dropping an item from the bag in the tower: it lands next to the hero.
+func _drop_item(item: Dictionary) -> void:
+	if in_camp or _level == null:
+		return
+	var p := _spawn_pickup("item", {"item": item, "wait": true}, player.global_position + player.facing() * 1.3)
+	p.global_position.y = 0.0
+
+
 func _interact() -> void:
 	if _interact_id == "":
 		return
 	hud.touch.visible = false
 	hud.touch.attack_held = false
 	camp_ui.player_hp_full = player.hp >= player.max_hp
+	camp_ui.in_tower = false
 	camp_ui.open(_interact_id)
 
 
@@ -697,17 +782,24 @@ func _refresh_inventory() -> void:
 # ---------------------------------------------------------------- events
 
 func _on_enemy_died(e) -> void:
-	player.add_xp(e.xp_reward)
+	# XP shrinks for monsters far below your level (Diablo 2 rule, see BALANCE.md)
+	var xp := maxi(1, roundi(e.xp_reward * GameData.xp_level_factor(state.level, e.level)))
+	player.add_xp(xp)
+	FX.floating_text(_level, e.global_position + Vector3(0, 2.6, 0), "+%d xp" % xp, Color(0.75, 0.6, 1.0), 32)
 	_blood(e.global_position, e.def["size"])
 	var is_boss: bool = e.behavior == "boss"
 	var mf := float(player.stat("mf"))
-	_spawn_loot(GameData.roll_loot(floor_num, rng, is_boss, mf), e.global_position)
+	_spawn_loot(GameData.roll_loot(e.level, rng, e.def.get("loot", "normal"), mf), e.global_position)
+	if e == _elite:
+		_elite = null
+		_spawn_pickup("key", {}, e.global_position)
+		hud.toast("%s falls... it was guarding the KEY!" % e.display_name, Color(1, 0.85, 0.3), 3.0)
 	if e.champion != "":
 		# champions: extra loot and a good chance of a jewel
-		var extra := GameData.roll_loot(floor_num + 1, rng, false, mf + 50.0)
-		extra.append_array(GameData.roll_loot(floor_num + 1, rng, false, mf + 50.0))
+		var extra := GameData.roll_loot(e.level + 1, rng, "normal", mf + 50.0)
+		extra.append_array(GameData.roll_loot(e.level + 1, rng, "normal", mf + 50.0))
 		if rng.randf() < 0.4:
-			extra.append({"type": "jewel", "jewel": GameData.roll_jewel(floor_num + 1, rng)})
+			extra.append({"type": "jewel", "jewel": GameData.roll_jewel(e.level, rng)})
 		_spawn_loot(extra, e.global_position)
 		if e.champion == "ardente":
 			_spawn_fire(e.global_position)
@@ -736,7 +828,7 @@ func _on_enemy_died(e) -> void:
 			far_cells = _cells
 		var cell: Vector2i = far_cells[rng.randi() % far_cells.size()]
 		_spawn_pickup("chest", {}, FloorGenerator.cell_center(cell))
-		hud.set_key_text(("KEY found — go to the DOOR." if has_key else "Find the KEY, then the DOOR.") + "   Secret: chest revealed!")
+		hud.set_key_text(_key_hint())
 		hud.toast("SECRET! The forest falls silent... a hidden chest appeared.", Color(1, 0.85, 0.3), 3.5)
 
 
@@ -764,13 +856,21 @@ func _on_pickup_collected(p) -> void:
 		"key":
 			has_key = true
 			_set_door_unlocked()
-			hud.set_key_text("KEY found — go to the DOOR." + ("   Secret: chest revealed!" if _secret_found else "   Secret: ???"))
+			hud.set_key_text(_key_hint())
 			hud.toast("You found the KEY!", Color(1, 0.9, 0.3))
+		"corpse":
+			var r: Dictionary = state.recover_corpse()
+			var msg := "You recover your remains: %d items, %d gold." % [r["items"], r["gold"]]
+			if r["left"] > 0:
+				msg += "\nYour bag is full: %d items stay here." % r["left"]
+				_spawn_pickup("corpse", {"wait": true}, p.global_position)
+			hud.toast(msg, Color(0.6, 0.85, 1.0), 3.5)
 		"chest":
 			var drops: Array = []
+			var ilvl := floor_item_level(floor_num) + 1
 			for i in 3:
-				drops.append_array(GameData.roll_loot(floor_num + 1, rng))
-			drops.append({"type": "jewel", "jewel": GameData.roll_jewel(floor_num + 1, rng)})
+				drops.append_array(GameData.roll_loot(ilvl, rng))
+			drops.append({"type": "jewel", "jewel": GameData.roll_jewel(ilvl, rng)})
 			_spawn_loot(drops, p.global_position)
 	state.notify()
 
@@ -795,10 +895,53 @@ func _on_item_found(w: Dictionary) -> void:
 		hud.toast("Bag full! %s sold for %d gold" % [w["name"], value], color.darkened(0.2), 1.6)
 
 
+## Hardcore: everything carried stays on this floor (see GameState.die).
 func _on_player_died() -> void:
-	var lost: int = state.death_penalty()
+	var r: Dictionary = state.die(floor_num, _cell_dist(player.global_position))
 	state.save()
-	hud.show_overlay("YOU DIED", "The tower claims another climber...\nYou dropped %d gold in the dark." % lost, "Wake up in the camp", Color(0.75, 0.05, 0.05))
+	var text := "The tower claims another climber...\n"
+	if state.has_corpse():
+		text += "Everything you carried (%d items, %d gold, your jewels and potions) lies on Floor %d.\n" % [r["items"], r["gold"], floor_num]
+		text += "Climb back and take it. Die again before that, and it is lost forever."
+	else:
+		text += "You carried nothing worth losing."
+	if r["lost_old"]:
+		text += "\nYour older remains are gone for good."
+	hud.show_overlay("YOU DIED", text, "Wake up in the camp", Color(0.75, 0.05, 0.05))
+
+
+## How many maze cells away from the floor's start a position is.
+func _cell_dist(pos: Vector3) -> int:
+	var s := FloorGenerator.CELL_SIZE
+	return int(_dist_from_start.get(Vector2i(int(pos.x / s), int(pos.z / s)), 0))
+
+
+## Your remains from an earlier death, at about the same depth of the maze where you fell.
+func _spawn_remains_if_here() -> void:
+	if not state.has_corpse() or int(state.corpse["floor"]) != floor_num:
+		return
+	var pos := FloorGenerator.cell_center(Vector2i(2, 3))
+	if not _dist_from_start.is_empty():
+		var target: int = state.corpse["dist"]
+		var best := 9999
+		var options: Array = []
+		for c in _dist_from_start:
+			var d: int = absi(int(_dist_from_start[c]) - target)
+			if d < best:
+				best = d
+				options = [c]
+			elif d == best:
+				options.append(c)
+		pos = FloorGenerator.cell_center(options[rng.randi() % options.size()])
+	_spawn_pickup("corpse", {}, pos + Vector3(1.2, 0, -1.2))
+	hud.toast("Your remains are somewhere on this floor. Follow the pale light.", Color(0.6, 0.8, 1.0), 4.0)
+
+
+func _key_hint() -> String:
+	var k := "KEY found — go to the DOOR."
+	if not has_key:
+		k = "Kill the guardian for the KEY, then the DOOR." if _elite != null else "Find the KEY, then the DOOR."
+	return k + ("   Secret: chest revealed!" if _secret_found else "   Secret: ???")
 
 
 func _on_overlay_button() -> void:
@@ -866,14 +1009,14 @@ func activate_altar() -> void:
 			_floor_gold_bonus = 100.0
 		"esquecido":
 			if rng.randf() < 0.5:
-				_spawn_pickup("jewel", {"jewel": GameData.roll_jewel(floor_num + 1, rng)}, _altar.global_position + Vector3(0, 0, 1.2))
+				_spawn_pickup("jewel", {"jewel": GameData.roll_jewel(floor_item_level(floor_num), rng)}, _altar.global_position + Vector3(0, 0, 1.2))
 				def = def.duplicate()
 				def["msg"] = "Under the altar, a forgotten jewel glimmers."
 			else:
 				var pool: Array = FLOOR_SPAWNS[floor_num]
 				for i in 3:
 					var a := TAU * i / 3.0
-					_spawn_enemy(pool[rng.randi() % pool.size()], player.global_position + Vector3(cos(a), 0, sin(a)) * 3.5)
+					_spawn_enemy(pool[rng.randi() % pool.size()], player.global_position + Vector3(cos(a), 0, sin(a)) * 3.5, "ardente" if i == 0 and rng.randf() < 0.3 else "", floor_item_level(floor_num))
 				def = def.duplicate()
 				def["msg"] = "Something was sleeping under the altar... AMBUSH!"
 	hud.toast("%s: %s" % [def["name"], def["msg"]], def["color"].lightened(0.3), 4.0)

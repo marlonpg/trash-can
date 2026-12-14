@@ -5,6 +5,8 @@ const FX := preload("res://scripts/fx.gd")
 
 var velocity := Vector3.ZERO
 var damage := 5.0
+## Level of the monster that threw it (stronger monsters pierce more defense).
+var level := 1
 var life := 2.5
 
 
@@ -29,5 +31,5 @@ func _physics_process(delta: float) -> void:
 
 func _on_body_entered(body: Node) -> void:
 	if body.is_in_group("player"):
-		body.take_damage(damage)
+		body.take_damage(damage, null, level)
 	queue_free()

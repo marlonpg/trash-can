@@ -59,13 +59,11 @@ func _process(_delta: float) -> bool:
 				if best == null or x.global_position.distance_to(p.global_position) < best.global_position.distance_to(p.global_position):
 					best = x
 			p.global_position = best.global_position + Vector3(3, 0, 3)
-			# show an altar and a champion in the same shot
-			if main._altar:
-				p.global_position = main._altar.global_position + Vector3(2.5, 0, 2.5)
-				main._spawn_enemy("jaguar", main._altar.global_position + Vector3(-1.5, 0, 1.0), "ardente")
 			main._snap_camera()
 			p.max_hp = 9999.0
 			p.hp = 9999.0
+		240:
+			main.camp_ui.close_panel()
 		266:
 			# show a telegraphed bite and the hero attacking while running
 			var p = main.player
@@ -80,13 +78,28 @@ func _process(_delta: float) -> bool:
 		282:
 			_shot("floor1.png")
 			main.player.move_input = Vector2.ZERO
+			var el = main._elite
+			main.player.global_position = el.global_position - Vector3(2.5, 0, 2.5)
+			el._aggro = true
+			main._snap_camera()
+		330:
+			var el = main._elite
+			el._attack_timer = 0.0
+			el._sting_cd = 0.0
+		352:
+			_shot("scorpion.png")
+			main.state.points = 10
+			main.open_inventory()
+		362:
+			_shot("character.png")
+			main.camp_ui.close_panel()
 			main.start_floor(3)
 			main.player.global_position = main._boss.global_position + Vector3(0, 0, 5)
 			main._snap_camera()
 			main.player.max_hp = 99999.0
 			main.player.hp = 99999.0
 			main._on_hp_changed(12.0, 100.0)
-		420:
+		520:
 			_shot("boss.png")
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_SAVE))
 			quit()

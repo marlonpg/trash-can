@@ -6,6 +6,7 @@ const TouchControls := preload("res://scripts/touch_controls.gd")
 
 signal overlay_button_pressed
 signal camp_button_pressed
+signal bag_button_pressed
 
 var touch: TouchControls
 var _hp_bar: ProgressBar
@@ -26,6 +27,7 @@ var _overlay_title: Label
 var _overlay_sub: Label
 var _overlay_btn: Button
 var _camp_btn: Button
+var _bag_btn: Button
 
 
 func _ready() -> void:
@@ -95,6 +97,13 @@ func _ready() -> void:
 	_camp_btn.add_theme_font_size_override("font_size", 16)
 	_camp_btn.pressed.connect(func(): camp_button_pressed.emit())
 	tr.add_child(_camp_btn)
+	_bag_btn = Button.new()
+	_bag_btn.text = "CHARACTER / BAG  (I)"
+	_bag_btn.custom_minimum_size = Vector2(200, 48)
+	_bag_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
+	_bag_btn.add_theme_font_size_override("font_size", 16)
+	_bag_btn.pressed.connect(func(): bag_button_pressed.emit())
+	tr.add_child(_bag_btn)
 
 	# --- toast ---
 	_toast = _label("", 26)

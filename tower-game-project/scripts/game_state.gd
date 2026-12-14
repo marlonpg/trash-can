@@ -10,7 +10,8 @@ signal changed
 const BAG_SIZE := 16
 const POTION_PRICE := 25
 const MAX_POTIONS := 10
-const SAVE_VERSION := 2
+const VAULT_SIZE := 40
+const SAVE_VERSION := 3
 
 var gold := 0
 var potions := 3
@@ -23,8 +24,19 @@ var weapon: Dictionary:
 	set(value): equipment["weapon"] = value
 var bag: Array = []
 var level := 1
+## XP gathered inside the current level (resets on level up).
 var xp := 0
-var xp_to_next := 50
+var xp_to_next := 100
+## Mu Online style attributes (see GameData.STATS) and unspent points.
+var stats: Dictionary = {}
+var points := 0
+## The vault in the camp: safe from death.
+var vault: Array = []
+var vault_gold := 0
+var vault_jewels := {"lapis": 0, "carnelian": 0, "obsidian": 0}
+## Hardcore death: everything carried stays where the hero died, until he recovers it.
+## {} or {"floor", "dist", "equipment", "bag", "gold", "jewels", "potions"}.
+var corpse: Dictionary = {}
 ## Highest checkpoint unlocked at the Tower Gate (1 = entrance, 3 = Curupira).
 var best_floor := 1
 var curupira_defeated := false
@@ -46,13 +58,37 @@ func new_game() -> void:
 	bag = []
 	level = 1
 	xp = 0
-	xp_to_next = 50
+	xp_to_next = GameData.xp_to_next(1)
+	stats = GameData.BASE_STATS.duplicate()
+	points = 0
+	vault = []
+	vault_gold = 0
+	vault_jewels = {"lapis": 0, "carnelian": 0, "obsidian": 0}
+	corpse = {}
 	best_floor = 1
 	curupira_defeated = false
 
 
 func max_hp() -> float:
-	return 100.0 + 15.0 * (level - 1)
+	return GameData.hero_max_hp(level, int(stats["vit"]))
+
+
+## Agility + armor of everything worn.
+func defense() -> float:
+	return GameData.agility_defense(int(stats["agi"])) + armor()
+
+
+## Spends attribute points. Returns "" or the reason it failed.
+func add_stat(id: String, amount := 1) -> String:
+	if not stats.has(id):
+		return "Unknown attribute."
+	amount = mini(amount, points)
+	if amount <= 0:
+		return "No points left. You get %d on every level up." % GameData.POINTS_PER_LEVEL
+	stats[id] = int(stats[id]) + amount
+	points -= amount
+	notify()
+	return ""
 
 
 func notify() -> void:
@@ -239,21 +275,171 @@ func upgrade() -> Dictionary:
 func add_xp(amount: int) -> int:
 	var levels := 0
 	xp += amount
-	while xp >= xp_to_next:
+	while xp >= xp_to_next and level < GameData.MAX_LEVEL:
 		xp -= xp_to_next
 		level += 1
 		levels += 1
-		xp_to_next = int(xp_to_next * 1.5)
+		points += GameData.POINTS_PER_LEVEL
+		xp_to_next = GameData.xp_to_next(level)
 	notify()
 	return levels
 
 
-## Diablo-style death penalty: lose 10% gold.
-func death_penalty() -> int:
-	var lost := int(gold * 0.1)
-	gold -= lost
+## Takes an item out of the bag (to drop it on the ground). Returns it, or {}.
+func take_from_bag(index: int) -> Dictionary:
+	if index < 0 or index >= bag.size():
+		return {}
+	var item: Dictionary = bag[index]
+	bag.remove_at(index)
 	notify()
-	return lost
+	return item
+
+
+# ------------------------------------------------------------------ hardcore death
+
+## Everything the hero carries stays on the floor where he died (`dist` = how many cells from
+## the floor's start). He wakes up with only a rusty facão. Any older corpse is lost forever.
+## Returns {"items", "gold", "lost_old"}.
+func die(floor_num: int, dist: int) -> Dictionary:
+	var lost_old := has_corpse()
+	var worn := {}
+	for slot in equipment:
+		if not equipment[slot].is_empty() and not GameData.is_starter(equipment[slot]):
+			worn[slot] = equipment[slot]
+	corpse = {"floor": floor_num, "dist": dist, "equipment": worn, "bag": bag.duplicate(),
+		"gold": gold, "jewels": jewels.duplicate(), "potions": potions}
+	var count := worn.size() + bag.size()
+	equipment = {"weapon": GameData.starter_weapon()}
+	bag = []
+	gold = 0
+	jewels = {"lapis": 0, "carnelian": 0, "obsidian": 0}
+	potions = 0
+	if not has_corpse():
+		corpse = {}
+	notify()
+	return {"items": count, "gold": int(corpse.get("gold", 0)), "lost_old": lost_old}
+
+
+func has_corpse() -> bool:
+	if corpse.is_empty():
+		return false
+	var jewel_total := 0
+	for k in corpse.get("jewels", {}):
+		jewel_total += int(corpse["jewels"][k])
+	return not corpse.get("equipment", {}).is_empty() or not corpse.get("bag", []).is_empty() \
+		or int(corpse.get("gold", 0)) > 0 or jewel_total > 0 or int(corpse.get("potions", 0)) > 0
+
+
+func corpse_item_count() -> int:
+	return corpse.get("equipment", {}).size() + corpse.get("bag", []).size()
+
+
+## Picks up the remains: gold, jewels and potions, then the gear. Worn gear goes back on when
+## the slot is empty or only has the rusty facão; the rest goes to the bag. What doesn't fit
+## stays in the corpse. Returns {"items": taken, "gold", "left": items still in the corpse}.
+func recover_corpse() -> Dictionary:
+	if corpse.is_empty():
+		return {"items": 0, "gold": 0, "left": 0}
+	var got_gold := int(corpse.get("gold", 0))
+	gold += got_gold
+	for k in corpse.get("jewels", {}):
+		jewels[k] = jewels.get(k, 0) + int(corpse["jewels"][k])
+	var spare: int = int(corpse.get("potions", 0)) - (MAX_POTIONS - potions)
+	potions = mini(MAX_POTIONS, potions + int(corpse.get("potions", 0)))
+	gold += maxi(0, spare) * 10
+	var taken := 0
+	var leftovers: Array = []
+	var worn: Dictionary = corpse.get("equipment", {})
+	for slot in worn:
+		var current: Dictionary = equipment.get(slot, {})
+		if current.is_empty() or GameData.is_starter(current):
+			equipment[slot] = worn[slot]
+			taken += 1
+		else:
+			leftovers.append(worn[slot])
+	leftovers.append_array(corpse.get("bag", []))
+	var left: Array = []
+	for item in leftovers:
+		if bag_full():
+			left.append(item)
+		else:
+			bag.append(item)
+			taken += 1
+	if left.is_empty():
+		corpse = {}
+	else:
+		corpse = {"floor": corpse["floor"], "dist": corpse["dist"], "equipment": {}, "bag": left,
+			"gold": 0, "jewels": {}, "potions": 0}
+	notify()
+	return {"items": taken, "gold": got_gold, "left": left.size()}
+
+
+# ------------------------------------------------------------------ vault
+
+func vault_full() -> bool:
+	return vault.size() >= VAULT_SIZE
+
+
+## Bag -> vault. Returns "" or the reason it failed.
+func store(index: int) -> String:
+	if index < 0 or index >= bag.size():
+		return "Not available."
+	if vault_full():
+		return "The vault is full."
+	vault.append(bag[index])
+	bag.remove_at(index)
+	notify()
+	return ""
+
+
+## Worn item -> vault (not the weapon: you always keep one).
+func store_worn(slot: String) -> String:
+	if slot == "weapon":
+		return "Keep your weapon. Store a weapon from your bag instead."
+	if equipment.get(slot, {}).is_empty():
+		return "Nothing worn there."
+	if vault_full():
+		return "The vault is full."
+	vault.append(equipment[slot])
+	equipment.erase(slot)
+	notify()
+	return ""
+
+
+## Vault -> bag.
+func take(index: int) -> String:
+	if index < 0 or index >= vault.size():
+		return "Not available."
+	if bag_full():
+		return "Your bag is full."
+	bag.append(vault[index])
+	vault.remove_at(index)
+	notify()
+	return ""
+
+
+## Moves gold between the purse and the vault (positive = deposit, negative = withdraw).
+func move_gold(amount: int) -> int:
+	if amount > 0:
+		amount = mini(amount, gold)
+	else:
+		amount = -mini(-amount, vault_gold)
+	gold -= amount
+	vault_gold += amount
+	notify()
+	return amount
+
+
+## Stores (true) or takes back (false) every jewel.
+func move_jewels(deposit: bool) -> void:
+	for k in jewels.keys():
+		if deposit:
+			vault_jewels[k] = vault_jewels.get(k, 0) + jewels[k]
+			jewels[k] = 0
+		else:
+			jewels[k] += vault_jewels.get(k, 0)
+			vault_jewels[k] = 0
+	notify()
 
 
 # ------------------------------------------------------------------ save / load
@@ -261,7 +447,9 @@ func death_penalty() -> int:
 func to_dict() -> Dictionary:
 	return {
 		"version": SAVE_VERSION, "gold": gold, "potions": potions, "jewels": jewels,
-		"equipment": equipment, "bag": bag, "level": level, "xp": xp, "xp_to_next": xp_to_next,
+		"equipment": equipment, "bag": bag, "level": level, "xp": xp,
+		"stats": stats, "points": points, "vault": vault, "vault_gold": vault_gold,
+		"vault_jewels": vault_jewels, "corpse": corpse,
 		"best_floor": best_floor, "curupira_defeated": curupira_defeated,
 	}
 
@@ -282,9 +470,35 @@ func from_dict(d: Dictionary) -> void:
 	bag = []
 	for w in d.get("bag", []):
 		bag.append(_fix_item(w))
-	level = int(d.get("level", 1))
-	xp = int(d.get("xp", 0))
-	xp_to_next = int(d.get("xp_to_next", 50))
+	level = clampi(int(d.get("level", 1)), 1, GameData.MAX_LEVEL)
+	xp_to_next = GameData.xp_to_next(level)
+	xp = clampi(int(d.get("xp", 0)), 0, xp_to_next - 1)
+	if d.has("stats"):
+		for k in stats:
+			stats[k] = int(d["stats"].get(k, stats[k]))
+		points = int(d.get("points", 0))
+	else:  # saves before attributes existed: give the points of every level gained so far
+		points = GameData.POINTS_PER_LEVEL * (level - 1)
+	vault = []
+	for w in d.get("vault", []):
+		vault.append(_fix_item(w))
+	vault_gold = int(d.get("vault_gold", 0))
+	for k in vault_jewels.keys():
+		vault_jewels[k] = int(d.get("vault_jewels", {}).get(k, 0))
+	corpse = {}
+	var c: Dictionary = d.get("corpse", {})
+	if not c.is_empty():
+		var worn := {}
+		for slot in c.get("equipment", {}):
+			worn[slot] = _fix_item(c["equipment"][slot])
+		var cbag: Array = []
+		for w in c.get("bag", []):
+			cbag.append(_fix_item(w))
+		var cj := {}
+		for k in c.get("jewels", {}):
+			cj[k] = int(c["jewels"][k])
+		corpse = {"floor": int(c.get("floor", 1)), "dist": int(c.get("dist", 0)), "equipment": worn,
+			"bag": cbag, "gold": int(c.get("gold", 0)), "jewels": cj, "potions": int(c.get("potions", 0))}
 	best_floor = int(d.get("best_floor", 1))
 	curupira_defeated = bool(d.get("curupira_defeated", false))
 

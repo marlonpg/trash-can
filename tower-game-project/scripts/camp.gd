@@ -21,6 +21,10 @@ const NPCS := {
 		"name": "Vó Benedita", "title": "Benzedeira · Healer",
 		"pos": Vector3(-5.5, 0, 6.5), "color": Color(0.4, 0.32, 0.4), "prompt": "TALK",
 	},
+	"vault": {
+		"name": "Baú dos Sobreviventes", "title": "Vault · what you leave here is safe from death",
+		"pos": Vector3(6.5, 0, 6.5), "color": Color(0.35, 0.22, 0.1), "prompt": "OPEN",
+	},
 	"gate": {
 		"name": "The Tower", "title": "",
 		"pos": Vector3(0, 0, -12.0), "color": Color(0.3, 0.8, 0.7), "prompt": "CLIMB",
@@ -48,6 +52,8 @@ static func build(root: Node3D, rng: RandomNumberGenerator) -> Dictionary:
 		var d: Dictionary = NPCS[id]
 		if id == "gate":
 			_tower_gate(root, d["pos"])
+		elif id == "vault":
+			_vault_chest(root, d)
 		else:
 			_npc(root, d)
 	_props(root)
@@ -178,6 +184,29 @@ static func _npc(root: Node3D, d: Dictionary) -> void:
 	body.add_child(lantern)
 	body.add_child(FX.mesh_instance(FX.box(Vector3(0.16, 0.22, 0.16)), FX.glow_mat(Color(1.0, 0.7, 0.3), 3.0), Vector3(0.6, 1.1, 0.4)))
 	_name_label(body, d["name"], d["title"], 2.7)
+
+
+## The vault: a heavy iron-bound chest under a lantern, away from the trader.
+static func _vault_chest(root: Node3D, d: Dictionary) -> void:
+	var box := BoxShape3D.new()
+	box.size = Vector3(1.6, 1.0, 1.0)
+	var body := _static_body(root, d["pos"], box, Vector3(0, 0.5, 0))
+	body.rotation.y = atan2(-d["pos"].x, -d["pos"].z)
+	var wood := FX.mat(d["color"])
+	var iron := FX.mat(Color(0.12, 0.12, 0.13))
+	body.add_child(FX.mesh_instance(FX.box(Vector3(1.6, 0.8, 1.0)), wood, Vector3(0, 0.4, 0)))
+	body.add_child(FX.mesh_instance(FX.box(Vector3(1.65, 0.3, 1.05)), wood, Vector3(0, 0.95, 0)))
+	for x in [-0.6, 0.0, 0.6]:
+		body.add_child(FX.mesh_instance(FX.box(Vector3(0.1, 1.12, 1.08)), iron, Vector3(x, 0.56, 0)))
+	body.add_child(FX.mesh_instance(FX.box(Vector3(0.25, 0.25, 0.06)), FX.mat(Color(0.6, 0.45, 0.15)), Vector3(0, 0.75, 0.53)))
+	var lantern := OmniLight3D.new()
+	lantern.light_color = Color(1.0, 0.7, 0.4)
+	lantern.omni_range = 4.0
+	lantern.light_energy = 1.2
+	lantern.position = Vector3(0.9, 1.8, 0.3)
+	body.add_child(lantern)
+	body.add_child(FX.mesh_instance(FX.box(Vector3(0.16, 0.22, 0.16)), FX.glow_mat(Color(1.0, 0.7, 0.3), 3.0), Vector3(0.9, 1.5, 0.3)))
+	_name_label(body, d["name"], "Vault", 2.2)
 
 
 static func _name_label(parent: Node3D, n: String, title: String, height: float) -> void:

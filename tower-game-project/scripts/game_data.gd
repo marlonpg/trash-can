@@ -2,32 +2,127 @@ extends RefCounted
 ## Static game data: monster definitions, loot tables and item generation.
 ## Everything is data-driven so new monsters/items can be added without new code.
 
+## Monsters. Their numbers come from their LEVEL (see BALANCE.md), these are only multipliers:
+##   hp_mult / dmg_mult / xp_mult: x the level formulas below
+##   rank: normal | elite (floor guardian) | boss  -> XP multiplier and loot table
+##   loot: which LOOT_TABLES entry they roll ("swarm" monsters come in big groups and drop less)
+##   model: res://assets/models/monsters/<model>.glb (art/scripts/creatures.py); none = placeholder shapes
+##   height: where the health bar floats (x size)
 const ENEMIES := {
+	"ant": {
+		"name": "Tocandira", "hp_mult": 0.35, "dmg_mult": 0.6, "xp_mult": 0.6,
+		"speed": 4.3, "attack_range": 1.1, "attack_cooldown": 1.0, "aggro_range": 8.0,
+		"color": Color(0.2, 0.06, 0.03), "size": 0.85, "behavior": "melee", "loot": "swarm",
+		"model": "ant", "height": 0.9, "windup": {"melee": 0.45},
+	},
+	"tityus": {
+		"name": "Tityus obscurus, Escorpião Negro", "hp_mult": 4.5, "dmg_mult": 1.3, "rank": "elite", "loot": "elite",
+		"speed": 3.2, "attack_range": 2.2, "attack_cooldown": 1.2, "aggro_range": 11.0,
+		"color": Color(0.05, 0.05, 0.06), "size": 1.3, "behavior": "scorpion",
+		"model": "scorpion", "height": 1.4,
+	},
 	"jaguar": {
-		"name": "Onça Sombria",
-		"hp": 40.0, "speed": 5.0, "damage": 9.0,
-		"attack_range": 1.7, "attack_cooldown": 1.1,
-		"aggro_range": 11.0, "xp": 12,
-		"color": Color(0.14, 0.12, 0.11), "size": 0.9,
-		"behavior": "pouncer",
+		"name": "Onça Sombria", "hp_mult": 1.0, "dmg_mult": 1.0,
+		"speed": 5.0, "attack_range": 1.7, "attack_cooldown": 1.1, "aggro_range": 11.0,
+		"color": Color(0.14, 0.12, 0.11), "size": 0.9, "behavior": "pouncer",
 	},
 	"boa": {
-		"name": "Jiboia Ancestral",
-		"hp": 90.0, "speed": 2.3, "damage": 16.0,
-		"attack_range": 2.0, "attack_cooldown": 1.6,
-		"aggro_range": 9.0, "xp": 20,
-		"color": Color(0.24, 0.3, 0.17), "size": 1.2,
-		"behavior": "melee",
+		"name": "Jiboia Ancestral", "hp_mult": 1.8, "dmg_mult": 1.35, "xp_mult": 1.4,
+		"speed": 2.3, "attack_range": 2.0, "attack_cooldown": 1.6, "aggro_range": 9.0,
+		"color": Color(0.24, 0.3, 0.17), "size": 1.2, "behavior": "melee",
 	},
 	"monkey": {
-		"name": "Bugio Uivante",
-		"hp": 25.0, "speed": 4.0, "damage": 7.0,
-		"attack_range": 8.0, "attack_cooldown": 1.8,
-		"aggro_range": 12.0, "xp": 10,
-		"color": Color(0.32, 0.2, 0.13), "size": 0.75,
-		"behavior": "ranged",
+		"name": "Bugio Uivante", "hp_mult": 0.6, "dmg_mult": 0.75, "xp_mult": 0.9,
+		"speed": 4.0, "attack_range": 8.0, "attack_cooldown": 1.8, "aggro_range": 12.0,
+		"color": Color(0.32, 0.2, 0.13), "size": 0.75, "behavior": "ranged",
+	},
+	"curupira": {
+		"name": "Curupira, Guardião da Selva", "hp_mult": 3.0, "dmg_mult": 0.8, "rank": "boss", "loot": "boss",
+		"speed": 4.2, "attack_range": 2.2, "attack_cooldown": 1.2, "aggro_range": 40.0,
+		"color": Color(0.2, 0.3, 0.2), "size": 1.4, "behavior": "boss",
 	},
 }
+
+# ------------------------------------------------------------------ balance (see BALANCE.md)
+
+## XP multiplier per rank (champions get x3 in enemy.gd).
+const RANK_XP := {"normal": 1.0, "elite": 8.0, "boss": 20.0}
+const MAX_LEVEL := 100
+## Mu Online style attributes: points to spend on every level up.
+const STATS := {
+	"str": {"name": "Força", "desc": "+2% damage per point"},
+	"agi": {"name": "Agilidade", "desc": "+0.5% attack speed and +0.2 defense per point"},
+	"vit": {"name": "Vitalidade", "desc": "+3 life per point"},
+}
+const BASE_STATS := {"str": 20, "agi": 20, "vit": 20}
+const POINTS_PER_LEVEL := 5
+const BASE_CRIT := 0.05
+const MAX_REDUCTION := 0.75
+
+
+## Total XP needed to reach `level` (Mu-like cubic curve: early levels fast, then slower).
+static func xp_total(level: int) -> int:
+	return 10 * (level + 8) * (level - 1) * (level - 1)
+
+
+## XP needed to go from `level` to the next one.
+static func xp_to_next(level: int) -> int:
+	return xp_total(level + 1) - xp_total(level)
+
+
+static func monster_hp(level: int) -> float:
+	return 25.0 + 12.0 * level + 1.2 * level * level
+
+
+static func monster_damage(level: int) -> float:
+	return 4.0 + 2.2 * level
+
+
+static func monster_xp(level: int) -> float:
+	return (level + 25.0) * level / 3.0
+
+
+## Diablo 2 style: monsters far below your level give less XP (-19% per level past 5, min 5%).
+static func xp_level_factor(player_level: int, monster_level: int) -> float:
+	var diff := player_level - monster_level
+	if diff <= 5:
+		return 1.0
+	return maxf(0.05, 1.0 - 0.19 * (diff - 5))
+
+
+## A monster definition at the given level (hp, damage and xp filled in).
+static func monster(type: String, level: int) -> Dictionary:
+	var d: Dictionary = ENEMIES[type].duplicate()
+	d["type"] = type
+	d["level"] = level
+	d["hp"] = monster_hp(level) * d.get("hp_mult", 1.0)
+	d["damage"] = monster_damage(level) * d.get("dmg_mult", 1.0)
+	d["xp"] = maxi(1, roundi(monster_xp(level) * d.get("xp_mult", 1.0) * RANK_XP[d.get("rank", "normal")]))
+	return d
+
+
+static func hero_max_hp(level: int, vit: int) -> float:
+	return 40.0 + 3.0 * vit + 3.0 * (level - 1)
+
+
+static func strength_mult(strength: int) -> float:
+	return 1.0 + 0.02 * strength
+
+
+static func agility_speed(agility: int) -> float:
+	return 0.005 * agility
+
+
+static func agility_defense(agility: int) -> float:
+	return agility / 5.0
+
+
+## Share of a hit blocked by defense. Higher level attackers pierce more of it.
+static func defense_reduction(defense: float, attacker_level: int) -> float:
+	if defense <= 0.0:
+		return 0.0
+	return minf(MAX_REDUCTION, defense / (defense + 20.0 + 4.0 * attacker_level))
+
 
 ## Champion monsters (like Diablo's blue/gold elites): 2.5x life, 3x XP, extra loot,
 ## a glowing aura and one modifier.
@@ -59,15 +154,6 @@ const ALTARS := {
 }
 
 
-const BOSS_CURUPIRA := {
-	"name": "Curupira, Guardião da Selva",
-	"hp": 650.0, "speed": 4.2, "damage": 18.0,
-	"attack_range": 2.2, "attack_cooldown": 1.2,
-	"aggro_range": 40.0, "xp": 250,
-	"color": Color(0.2, 0.3, 0.2), "size": 1.4,
-	"behavior": "boss",
-}
-
 const RARITY_COLORS := {
 	"common": Color(0.9, 0.9, 0.9),
 	"magic": Color(0.35, 0.55, 1.0),
@@ -87,7 +173,7 @@ const SLOTS := {
 ## Item bases: what can drop or be sold.
 ##   model: res://assets/models/items/<model>.glb (built by art/scripts/build_items.py)
 ##   damage: weapon damage multiplier; armor: helmet base armor
-##   min_floor: only drops from this floor up; hides: overrides the slot's "hides"
+##   min_level: only drops from monsters of this level up; hides: overrides the slot's "hides"
 ## To add an item: model it in build_items.py, export it (make_models.py), add a line here.
 const ITEM_BASES := {
 	"facao": {"slot": "weapon", "name": "Facão", "model": "facao", "damage": 1.0},
@@ -95,26 +181,16 @@ const ITEM_BASES := {
 	"clava": {"slot": "weapon", "name": "Clava", "model": "clava", "damage": 1.05},
 	"lanca": {"slot": "weapon", "name": "Lança", "model": "lanca", "damage": 1.1},
 	"espada": {"slot": "weapon", "name": "Espada", "model": "espada", "damage": 1.15},
-	"machado": {"slot": "weapon", "name": "Machado", "model": "machado", "damage": 1.25, "min_floor": 2},
+	"machado": {"slot": "weapon", "name": "Machado", "model": "machado", "damage": 1.25, "min_level": 4},
 	"capuz": {"slot": "helmet", "name": "Capuz de Couro", "model": "helm_leather", "armor": 3},
 	"elmo": {"slot": "helmet", "name": "Elmo de Ferro", "model": "helm_iron", "armor": 6},
-	"elmo_cornudo": {"slot": "helmet", "name": "Elmo Cornudo", "model": "helm_horned", "armor": 9, "min_floor": 2},
+	"elmo_cornudo": {"slot": "helmet", "name": "Elmo Cornudo", "model": "helm_horned", "armor": 9, "min_level": 4},
 }
 const HELMET_CHANCE := 0.3
 const RARE_NAMES := {
 	"weapon": ["Presa de Jaguar", "Raiz Ancestral", "Fúria do Igapó", "Lâmina da Lua"],
 	"helmet": ["Coroa de Espinhos", "Elmo do Afogado", "Máscara do Pajé", "Crânio do Caçador"],
 }
-
-
-## Scales a monster definition to the given tower floor.
-static func scaled_enemy(def: Dictionary, floor_num: int) -> Dictionary:
-	var d := def.duplicate()
-	var f := float(floor_num - 1)
-	d["hp"] = def["hp"] * (1.0 + 0.25 * f)
-	d["damage"] = def["damage"] * (1.0 + 0.15 * f)
-	d["xp"] = int(def["xp"] * (1.0 + 0.2 * f))
-	return d
 
 
 ## Jewels: the upgrade currency (Mu-style). They only drop from monsters,
@@ -130,8 +206,8 @@ const RARITY_VALUE := {"common": 1.0, "magic": 1.6, "rare": 2.8}
 
 
 ## Random item affixes (Diablo-style). Prefixes go after the item name ("Facão Cruel"),
-## suffixes at the end ("... da Sanguessuga"). Values grow with the floor number:
-## [min, max] at floor 1, plus "per_floor" growth.
+## suffixes at the end ("... da Sanguessuga"). Values grow with the item level:
+## [min, max] at item level 1, plus "per_floor" for every 2 item levels.
 const AFFIXES := {
 	# prefixes
 	"dmg_pct": {"kind": "prefix", "name": "Cruel", "text": "+%d%% damage", "min": 10, "max": 25, "per_floor": 4},
@@ -186,11 +262,11 @@ static func glow_tier(plus: int) -> int:
 	return 0
 
 
-static func bases_for(slot: String, floor_num: int) -> Array:
+static func bases_for(slot: String, ilvl: int) -> Array:
 	var out: Array = []
 	for id in ITEM_BASES:
 		var b: Dictionary = ITEM_BASES[id]
-		if b["slot"] == slot and floor_num >= b.get("min_floor", 1):
+		if b["slot"] == slot and ilvl >= b.get("min_level", 1):
 			out.append(id)
 	return out
 
@@ -204,9 +280,9 @@ static func guess_base(item: Dictionary) -> String:
 	return "facao" if item_slot(item) == "weapon" else "capuz"
 
 
-static func roll_affix(id: String, floor_num: int, rng: RandomNumberGenerator) -> Dictionary:
+static func roll_affix(id: String, ilvl: int, rng: RandomNumberGenerator) -> Dictionary:
 	var a: Dictionary = AFFIXES[id]
-	var grow: int = a["per_floor"] * (floor_num - 1)
+	var grow: int = a["per_floor"] * maxi(0, ilvl - 1) / 2
 	return {"id": id, "value": rng.randi_range(a["min"] + grow, a["max"] + grow)}
 
 
@@ -256,19 +332,27 @@ static func weapon_power(w: Dictionary) -> float:
 
 
 static func starter_weapon() -> Dictionary:
-	return make_weapon("Facão Enferrujado", 8.0, "common")
+	return make_weapon(STARTER_NAME, 6.0, "common")
 
 
-## Any random item: mostly weapons, sometimes helmets.
-static func random_item(floor_num: int, rng: RandomNumberGenerator, magic_find := 0.0) -> Dictionary:
+const STARTER_NAME := "Facão Enferrujado"
+
+
+## The free rusty facão everyone starts with (not worth keeping in a corpse or the vault).
+static func is_starter(item: Dictionary) -> bool:
+	return item.get("name", "") == STARTER_NAME and int(item.get("plus", 0)) == 0 and item.get("affixes", []).is_empty()
+
+
+## Any random item of item level `ilvl` (= the level of the monster that dropped it).
+static func random_item(ilvl: int, rng: RandomNumberGenerator, magic_find := 0.0) -> Dictionary:
 	if rng.randf() < HELMET_CHANCE:
-		return random_armor("helmet", floor_num, rng, magic_find)
-	return random_weapon(floor_num, rng, magic_find)
+		return random_armor("helmet", ilvl, rng, magic_find)
+	return random_weapon(ilvl, rng, magic_find)
 
 
 ## Rolls rarity, affixes and name. Magic: 1-2 affixes (named after them).
 ## Rare: 3-4 affixes and a rare name. `magic_find` (percent) raises magic/rare chances.
-static func _roll_quality(slot: String, base_name: String, floor_num: int, rng: RandomNumberGenerator, magic_find: float) -> Dictionary:
+static func _roll_quality(slot: String, base_name: String, ilvl: int, rng: RandomNumberGenerator, magic_find: float) -> Dictionary:
 	var roll := rng.randf()
 	var mf := 1.0 + magic_find / 100.0
 	var rarity := "common"
@@ -293,25 +377,27 @@ static func _roll_quality(slot: String, base_name: String, floor_num: int, rng: 
 			item_name += " " + AFFIXES[suf[0]]["name"]
 	var affixes: Array = []
 	for id in ids:
-		affixes.append(roll_affix(id, floor_num, rng))
+		affixes.append(roll_affix(id, ilvl, rng))
 	return {"rarity": rarity, "name": item_name, "affixes": affixes}
 
 
-static func random_weapon(floor_num: int, rng: RandomNumberGenerator, magic_find := 0.0) -> Dictionary:
-	var bases := bases_for("weapon", floor_num)
+## Weapon damage = (5 + 1.6 x item level + 0..2) x base multiplier x rarity (magic +10%, rare +20%).
+static func random_weapon(ilvl: int, rng: RandomNumberGenerator, magic_find := 0.0) -> Dictionary:
+	var bases := bases_for("weapon", ilvl)
 	var base: String = bases[rng.randi() % bases.size()]
-	var q := _roll_quality("weapon", ITEM_BASES[base]["name"], floor_num, rng, magic_find)
-	var dmg: float = (6.0 + floor_num * 2.0 + rng.randf_range(0.0, 3.0)) * ITEM_BASES[base]["damage"]
-	dmg += {"common": 0.0, "magic": rng.randf_range(2.0, 4.0), "rare": rng.randf_range(4.0, 7.0)}[q["rarity"]]
+	var q := _roll_quality("weapon", ITEM_BASES[base]["name"], ilvl, rng, magic_find)
+	var dmg: float = (5.0 + 1.6 * ilvl + rng.randf_range(0.0, 2.0)) * ITEM_BASES[base]["damage"]
+	dmg *= {"common": 1.0, "magic": 1.1, "rare": 1.2}[q["rarity"]]
 	return make_weapon(q["name"], dmg, q["rarity"], q["affixes"], base)
 
 
-static func random_armor(slot: String, floor_num: int, rng: RandomNumberGenerator, magic_find := 0.0) -> Dictionary:
-	var bases := bases_for(slot, floor_num)
+## Armor = base armor + 1.2 x item level + 0..1.5 (+1 magic, +2 rare).
+static func random_armor(slot: String, ilvl: int, rng: RandomNumberGenerator, magic_find := 0.0) -> Dictionary:
+	var bases := bases_for(slot, ilvl)
 	var base: String = bases[rng.randi() % bases.size()]
-	var q := _roll_quality(slot, ITEM_BASES[base]["name"], floor_num, rng, magic_find)
-	var armor: float = ITEM_BASES[base]["armor"] + floor_num + rng.randf_range(0.0, 2.0)
-	armor += {"common": 0.0, "magic": 1.5, "rare": 3.0}[q["rarity"]]
+	var q := _roll_quality(slot, ITEM_BASES[base]["name"], ilvl, rng, magic_find)
+	var armor: float = ITEM_BASES[base]["armor"] + 1.2 * ilvl + rng.randf_range(0.0, 1.5)
+	armor += {"common": 0.0, "magic": 1.0, "rare": 2.0}[q["rarity"]]
 	return make_armor(base, q["name"], armor, q["rarity"], q["affixes"])
 
 
@@ -321,11 +407,6 @@ static func armor_value(item: Dictionary) -> float:
 	if item.get("durability", 1.0) <= 0.0:
 		a *= 0.5
 	return a
-
-
-## Share of incoming damage blocked by armor (diminishing returns).
-static func armor_reduction(armor: float) -> float:
-	return armor / (armor + 40.0)
 
 
 ## Effective damage: +10% per upgrade level, halved when the weapon is broken.
@@ -370,31 +451,63 @@ static func upgrade_rule(plus: int) -> Dictionary:
 	return {"jewel": "obsidian", "chance": 0.4 - 0.05 * (plus - 9), "fail": "destroy", "fee": 150 * (plus + 1)}
 
 
-static func roll_jewel(floor_num: int, rng: RandomNumberGenerator, is_boss := false) -> String:
+## Jewels by monster level: Carnelian and Obsidian only from level 5 up (and from bosses).
+static func roll_jewel(level: int, rng: RandomNumberGenerator, is_boss := false) -> String:
 	var r := rng.randf()
 	if is_boss:
 		return "obsidian" if r < 0.35 else "carnelian"
-	if floor_num >= 2 and r < 0.25:
+	if level >= 5 and r < 0.25:
 		return "carnelian"
-	if floor_num >= 2 and r < 0.28:
+	if level >= 5 and r < 0.28:
 		return "obsidian"
 	return "lapis"
 
 
-## Rolls loot for a killed monster. Returns an array of {type, ...} drops.
-static func roll_loot(floor_num: int, rng: RandomNumberGenerator, is_boss := false, magic_find := 0.0) -> Array:
+## What a dead monster drops. Each roll picks ONE of gold/potion/jewel/item (or nothing),
+## with these chances. ilvl_bonus raises the item level, mf adds magic find.
+const LOOT_TABLES := {
+	"swarm": {"rolls": 1, "gold": 0.25, "potion": 0.04, "jewel": 0.03, "item": 0.05},
+	"normal": {"rolls": 1, "gold": 0.5, "potion": 0.1, "jewel": 0.1, "item": 0.12},
+	"elite": {"rolls": 4, "gold": 0.45, "potion": 0.15, "jewel": 0.15, "item": 0.2,
+		"sure_item": true, "sure_jewel": true, "ilvl_bonus": 1, "mf": 100.0},
+	"boss": {"rolls": 6, "gold": 0.45, "potion": 0.1, "jewel": 0.15, "item": 0.3,
+		"sure_item": true, "sure_jewel": true, "ilvl_bonus": 2, "mf": 100.0},
+}
+
+
+## Gold per pile: 0.6..1.4 x (3 + 2 x monster level).
+static func gold_amount(level: int, rng: RandomNumberGenerator) -> int:
+	return maxi(1, roundi(rng.randf_range(0.6, 1.4) * (3.0 + 2.0 * level)))
+
+
+## Rolls loot for a killed monster of `level`. Returns an array of {type, ...} drops.
+static func roll_loot(level: int, rng: RandomNumberGenerator, table := "normal", magic_find := 0.0) -> Array:
+	var t: Dictionary = LOOT_TABLES[table]
+	var big: bool = t.get("sure_jewel", false)
+	var ilvl: int = level + int(t.get("ilvl_bonus", 0))
+	var mf: float = magic_find + float(t.get("mf", 0.0))
 	var drops: Array = []
-	var rolls := 6 if is_boss else 1
-	for i in rolls:
+	var got_item := false
+	for i in t["rolls"]:
 		var r := rng.randf()
-		if r < 0.55:
-			drops.append({"type": "gold", "amount": rng.randi_range(3, 8) * floor_num})
-		elif r < 0.68:
+		var edge: float = t["gold"]
+		if r < edge:
+			drops.append({"type": "gold", "amount": gold_amount(level, rng)})
+			continue
+		edge += t["potion"]
+		if r < edge:
 			drops.append({"type": "potion"})
-		elif r < 0.82:
-			drops.append({"type": "jewel", "jewel": roll_jewel(floor_num, rng, is_boss)})
-		elif r < 0.94 or is_boss:
-			drops.append({"type": "item", "item": random_item(floor_num + (2 if is_boss else 0), rng, magic_find + (100.0 if is_boss else 0.0))})
-	if is_boss:
-		drops.append({"type": "jewel", "jewel": roll_jewel(floor_num, rng, true)})
+			continue
+		edge += t["jewel"]
+		if r < edge:
+			drops.append({"type": "jewel", "jewel": roll_jewel(level, rng, big)})
+			continue
+		edge += t["item"]
+		if r < edge:
+			drops.append({"type": "item", "item": random_item(ilvl, rng, mf)})
+			got_item = true
+	if t.get("sure_item", false) and not got_item:
+		drops.append({"type": "item", "item": random_item(ilvl, rng, mf)})
+	if big:
+		drops.append({"type": "jewel", "jewel": roll_jewel(level, rng, true)})
 	return drops

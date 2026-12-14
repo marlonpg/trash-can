@@ -3,7 +3,8 @@ extends SceneTree
 ##   godot --headless --path . -s res://tests/smoke_test.gd
 ## Part 1: camp, NPC panels, and all GameState rules (upgrades, repair, shop, save/load).
 ## Part 2: gate -> floors 1-2 (secret chest, key, door) -> Curupira -> victory -> camp.
-## Part 3: retreat to camp, death -> camp. Exits with code 1 on any failed check.
+## Part 3: retreat to camp, hardcore death -> camp -> recover the remains.
+## Exits with code 1 on any failed check.
 ## Uses its own save file, so your real save is never touched.
 
 const GameState := preload("res://scripts/game_state.gd")
@@ -75,12 +76,14 @@ func _process(_delta: float) -> bool:
 		2:
 			check(main.camp_ui.is_open(), "blacksmith panel opens")
 			main.camp_ui.close_panel()
-			for id in ["merchant", "healer", "gate"]:
+			for id in ["merchant", "healer", "gate", "vault", "inventory"]:
 				main.camp_ui.open(id)
 				check(main.camp_ui.is_open(), "%s panel opens" % id)
 				main.camp_ui.close_panel()
 			check(main.camp_ui.stock.size() == 4, "river trader has 4 items for sale")
 			test_state_rules()
+			test_balance()
+			test_hardcore_and_vault()
 			test_equipment_visuals()
 			step = 3
 			wait = 3
@@ -93,7 +96,29 @@ func _process(_delta: float) -> bool:
 			wait = 3
 		4:
 			check(not main.in_camp and main.floor_num == 1, "Tower Gate leads to floor 1")
-			check(enemies().size() == 8, "floor 1 has 8 monsters (got %d)" % enemies().size())
+			var ants := 0
+			var tityus = null
+			for x in enemies():
+				if x.def["type"] == "ant":
+					ants += 1
+				elif x.def["type"] == "tityus":
+					tityus = x
+			check(ants >= 30, "floor 1 swarms with bullet ants (%d)" % ants)
+			check(tityus != null and tityus.rank == "elite" and tityus.level == 5, "Tityus obscurus guards floor 1 (elite, level 5)")
+			check(pickups("key").is_empty() and main._elite == tityus, "the key is carried by the guardian")
+			check(enemies()[0]._anim != null and tityus._anim != null, "ants and the scorpion use their rigged models")
+			var lv_min := 99
+			var lv_max := 0
+			for x in enemies():
+				if x.def["type"] == "ant":
+					lv_min = mini(lv_min, x.level)
+					lv_max = maxi(lv_max, x.level)
+			check(lv_min >= 1 and lv_max <= 3 and main._level_at(2, 12) == 1 and main._level_at(7, 12) == 2 and main._level_at(12, 12) == 3,
+				"ants get stronger deeper in the maze (levels 1-3, here %d-%d)" % [lv_min, lv_max])
+			main.open_inventory()
+			check(main.camp_ui.is_open() and paused, "the character panel opens in the tower and pauses it")
+			main.camp_ui.close_panel()
+			check(not main.camp_ui.is_open() and not paused, "closing it resumes the game")
 			test_floor_features()
 			main.state.weapon = GameData.starter_weapon()
 			main.state.notify()
@@ -130,6 +155,7 @@ func _process(_delta: float) -> bool:
 			wait = 5
 		8:
 			check(main.floor_num == 1, "locked door does not open without key")
+			check(pickups("key").size() == 1, "the dead guardian dropped the key")
 			tp(pickups("key")[0].global_position)
 			step = 9
 			wait = 5
@@ -216,6 +242,8 @@ func _process(_delta: float) -> bool:
 			wait = 3
 		22:
 			main.state.gold = 100
+			main.state.equip_item(GameData.make_weapon("Espada Perdida", 20.0, "rare", [], "espada"))
+			main.state.notify()
 			main.player.max_hp = 100.0
 			main.player.hp = 100.0
 			main.player.take_damage(99999.0)
@@ -223,7 +251,8 @@ func _process(_delta: float) -> bool:
 			wait = 3
 		23:
 			check(main.hud._overlay_title.text == "YOU DIED", "death screen shown")
-			check(main.state.gold == 90, "death costs 10%% gold (gold %d)" % main.state.gold)
+			check(main.state.gold == 0 and main.state.weapon["name"] == "Facão Enferrujado", "hardcore: you lose everything you carry")
+			check(main.state.has_corpse() and main.state.corpse["floor"] == 1 and main.state.corpse["gold"] == 100, "your remains stay on floor 1")
 			main.hud.overlay_button_pressed.emit()
 			step = 24
 			wait = 3
@@ -232,6 +261,23 @@ func _process(_delta: float) -> bool:
 			var saved := GameState.new()
 			saved.save_path = TEST_SAVE
 			check(saved.load_save() and saved.best_floor == 3 and saved.curupira_defeated, "progress saved to disk")
+			check(saved.has_corpse() and saved.corpse["equipment"]["weapon"]["name"] == "Espada Perdida", "the remains are saved to disk")
+			main.camp_ui.enter_tower.emit(1)
+			step = 25
+			wait = 3
+		25:
+			var remains := pickups("corpse")
+			check(remains.size() == 1, "your remains wait on floor 1")
+			if remains.is_empty():
+				return _finish()
+			for x in enemies():
+				x.take_damage(99999.0, x.global_position)
+			tp(remains[0].global_position)
+			step = 26
+			wait = 5
+		26:
+			check(main.state.gold >= 100 and main.state.weapon["name"] == "Espada Perdida" and not main.state.has_corpse(),
+				"walking over the remains gives everything back (gold %d)" % main.state.gold)
 			return _finish()
 	return false
 
@@ -239,6 +285,7 @@ func _process(_delta: float) -> bool:
 ## Champions, altars, burning ground and affix stats on a live floor.
 func test_floor_features() -> void:
 	print("Affixes / champions / altars")
+	var start_count: int = enemies().size()
 	var p = main.player
 	var base_pos: Vector3 = p.global_position
 	p.max_hp = 99999.0
@@ -266,7 +313,7 @@ func test_floor_features() -> void:
 	main._spawn_enemy("boa", spot, "pedra")
 	var stone = enemies().back()
 	check(stone.champion == "pedra" and stone.display_name.ends_with("Pele de Pedra"), "champion spawned with a name")
-	var normal_hp: float = GameData.scaled_enemy(GameData.ENEMIES["boa"], 1)["hp"]
+	var normal_hp: float = GameData.monster("boa", stone.level)["hp"]
 	check(absf(stone.max_hp - normal_hp * 2.5) < 0.01, "champions have 2.5x life")
 	var before: float = stone.hp
 	stone.take_damage(20.0, spot)
@@ -369,9 +416,27 @@ func test_floor_features() -> void:
 			"esquecido": results[id] = enemies().size() == count_before + 3 or pickups("jewel").size() == pickups_before + 1
 		check(results[id], "%s works" % GameData.ALTARS[id]["name"])
 		check(main._altar_used, "%s can only be used once" % GameData.ALTARS[id]["name"])
-	# clean up ambushers, keep the original 8 monsters
+	# the scorpion: its sting is a long telegraphed line
+	main._spawn_enemy("tityus", base_pos + Vector3(3, 0, 0), "", 5)
+	var sc = enemies().back()
+	tp(base_pos + Vector3(0.5, 0, 0))
+	sc._sting_windup(p)
+	check(sc._winding_up and sc._anim.current_animation == "Sting", "scorpion raises its tail (Sting) before stabbing")
+	var hp_sting: float = p.hp
+	sc._finish_sting(p)
+	check(p.hp < hp_sting, "standing in the sting's line gets you stung")
+	tp(base_pos + Vector3(3, 0, 5))
+	hp_sting = p.hp
+	sc._sting_windup(p)
+	tp(base_pos + Vector3(-4, 0, 0))
+	sc._finish_sting(p)
+	check(p.hp == hp_sting, "stepping out of the line dodges the sting")
+	sc.take_damage(999999.0, sc.global_position)
+	check(sc._anim.current_animation == "Die", "the scorpion plays its death")
+	tp(base_pos)
+	# clean up ambushers, keep the original monsters
 	var all := enemies()
-	for i in range(8, all.size()):
+	for i in range(start_count, all.size()):
 		all[i].take_damage(999999.0, all[i].global_position)
 	p.reset_floor_buffs()
 	p.max_hp = p.full_max_hp()
@@ -517,7 +582,114 @@ func test_state_rules() -> void:
 		if not ResourceLoader.exists("res://assets/models/items/%s.glb" % GameData.ITEM_BASES[id]["model"]):
 			missing.append(id)
 	check(missing.is_empty(), "every item base has a 3D model %s" % str(missing))
-	check(GameData.armor_reduction(40.0) == 0.5 and GameData.armor_reduction(0.0) == 0.0, "armor reduction formula")
+
+
+
+## XP curve, attributes, monster levels and loot (the numbers in BALANCE.md).
+func test_balance() -> void:
+	print("Balance")
+	check(GameData.xp_total(1) == 0 and GameData.xp_to_next(1) == 100 and GameData.xp_to_next(2) == 340, "XP curve: 100 XP to level 2, 340 to level 3")
+	var growing := true
+	for lv in range(1, 60):
+		growing = growing and GameData.xp_to_next(lv + 1) > GameData.xp_to_next(lv)
+	check(growing, "every level needs more XP than the one before")
+	var s := GameState.new()
+	check(s.max_hp() == 100.0 and s.points == 0, "a new hero has 100 life and no points")
+	check(s.add_xp(100) == 1 and s.level == 2 and s.points == GameData.POINTS_PER_LEVEL and s.xp == 0, "level up gives %d attribute points" % GameData.POINTS_PER_LEVEL)
+	var hp1: float = s.max_hp()
+	check(s.add_stat("vit", 2) == "" and s.max_hp() == hp1 + 6.0, "Vitalidade: +3 life per point")
+	check(s.add_stat("str", 99) == "" and s.points == 0 and s.stats["str"] == 23, "can't spend more points than you have")
+	check(s.add_stat("agi") != "", "no points left -> refused")
+	check(GameData.strength_mult(25) > GameData.strength_mult(20), "Força raises damage")
+	check(GameData.defense_reduction(0.0, 1) == 0.0 and GameData.defense_reduction(9999.0, 1) == GameData.MAX_REDUCTION, "defense: none blocks nothing, capped at 75%")
+	check(GameData.defense_reduction(10.0, 1) > GameData.defense_reduction(10.0, 9), "stronger monsters pierce more defense")
+	var ant := GameData.monster("ant", 1)
+	var ant3 := GameData.monster("ant", 3)
+	var jag := GameData.monster("jaguar", 1)
+	check(ant["hp"] < jag["hp"] and ant["damage"] < jag["damage"] and ant3["hp"] > ant["hp"], "ants are weak, and grow with level")
+	check(GameData.monster("tityus", 5)["xp"] >= 8 * roundi(GameData.monster_xp(5)) - 1, "elite gives 8x XP")
+	check(GameData.xp_level_factor(6, 1) == 1.0 and GameData.xp_level_factor(20, 1) == 0.05 and absf(GameData.xp_level_factor(7, 1) - 0.81) < 0.001,
+		"XP penalty for monsters far below your level")
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	var swarm_drops := 0
+	var normal_drops := 0
+	for i in 2000:
+		swarm_drops += GameData.roll_loot(2, rng, "swarm").size()
+		normal_drops += GameData.roll_loot(2, rng, "normal").size()
+	check(swarm_drops < normal_drops * 0.6, "swarm monsters drop less (%d vs %d)" % [swarm_drops, normal_drops])
+	var elite := GameData.roll_loot(5, rng, "elite")
+	var types := {}
+	for d in elite:
+		types[d["type"]] = true
+	check(types.has("item") and types.has("jewel"), "elites always drop an item and a jewel")
+	var lo := GameData.random_weapon(1, rng)
+	var hi := GameData.random_weapon(9, rng)
+	check(hi["damage"] / GameData.ITEM_BASES[hi["base"]]["damage"] > lo["damage"] / GameData.ITEM_BASES[lo["base"]]["damage"], "higher item level -> more damage")
+	check(not GameData.bases_for("weapon", 1).has("machado") and GameData.bases_for("weapon", 5).has("machado"), "axes only drop from level 4+ monsters")
+	var g := GameData.gold_amount(1, rng)
+	check(g >= 2 and g <= 7, "gold from a level 1 monster (%d)" % g)
+
+
+## Hardcore death, the remains, and the vault.
+func test_hardcore_and_vault() -> void:
+	print("Hardcore + vault")
+	var s := GameState.new()
+	s.save_path = "user://test_hardcore.json"
+	var sword := GameData.make_weapon("Espada X", 15.0, "magic", [], "espada")
+	var helm := GameData.make_armor("elmo", "Elmo X", 6.0, "common")
+	s.equip_item(sword)
+	s.equip_item(helm)
+	s.add_to_bag(GameData.random_weapon(2, s.rng))
+	s.add_to_bag(GameData.random_weapon(2, s.rng))
+	s.gold = 50
+	s.jewels["lapis"] = 2
+	var r: Dictionary = s.die(1, 4)
+	check(r["items"] == 4 and not r["lost_old"], "death: all 4 carried items stay behind")
+	check(s.gold == 0 and s.bag.is_empty() and s.jewels["lapis"] == 0 and s.weapon["name"] == "Facão Enferrujado" and not s.equipment.has("helmet"),
+		"you wake up with only a rusty facão")
+	s.save()
+	var t := GameState.new()
+	t.save_path = s.save_path
+	check(t.load_save() and t.corpse["dist"] == 4 and t.corpse["bag"].size() == 2, "remains survive save/load")
+	var rec: Dictionary = s.recover_corpse()
+	check(rec["items"] == 4 and s.weapon["name"] == "Espada X" and s.equipment["helmet"]["name"] == "Elmo X" and s.bag.size() == 2,
+		"recovering puts the gear back on")
+	check(s.gold == 50 and s.jewels["lapis"] == 2 and not s.has_corpse(), "gold and jewels come back too")
+	s.die(1, 2)
+	check(s.die(2, 1)["lost_old"], "dying again before recovering loses the old remains")
+	# overflow: a full bag leaves items in the remains
+	var u := GameState.new()
+	u.add_to_bag(GameData.random_weapon(1, u.rng))
+	u.add_to_bag(GameData.random_weapon(1, u.rng))
+	u.die(1, 0)
+	for i in GameState.BAG_SIZE:
+		u.add_to_bag(GameData.starter_weapon())
+	var rec2: Dictionary = u.recover_corpse()
+	check(rec2["left"] == 2 and u.has_corpse(), "what doesn't fit stays in the remains")
+	# vault
+	var v := GameState.new()
+	v.save_path = "user://test_vault.json"
+	var item := GameData.random_weapon(2, v.rng)
+	v.add_to_bag(item)
+	check(v.store(0) == "" and v.vault.size() == 1 and v.bag.is_empty(), "store an item in the vault")
+	v.gold = 80
+	v.jewels["carnelian"] = 3
+	check(v.move_gold(50) == 50 and v.gold == 30 and v.vault_gold == 50, "deposit gold")
+	v.move_jewels(true)
+	v.save()
+	v.die(1, 0)
+	check(v.vault.size() == 1 and v.vault_gold == 50 and v.vault_jewels["carnelian"] == 3, "the vault is safe from death")
+	check(v.take(0) == "" and v.bag.size() == 1 and v.vault.is_empty(), "take an item back")
+	check(v.move_gold(-999) == -50 and v.vault_gold == 0, "withdraw gold")
+	var w := GameState.new()
+	w.save_path = v.save_path
+	check(w.load_save() and w.vault.size() == 1 and w.vault_gold == 50 and w.vault_jewels["carnelian"] == 3, "vault survives save/load")
+	var old := GameState.new()
+	old.from_dict({"version": 2, "level": 4, "xp": 999999, "gold": 1})
+	check(old.points == 15 and old.xp < old.xp_to_next and old.xp_to_next == GameData.xp_to_next(4), "old saves get their attribute points")
+	for path in [s.save_path, v.save_path]:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 
 
 ## What the hero wears is shown on the model (Mu Online style).
