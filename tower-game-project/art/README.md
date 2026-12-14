@@ -14,7 +14,10 @@ art/scripts/creatures.py    monsters: rigid-skinned bugs (ant, scorpion) with th
 art/scripts/fauna.py        Amazon fauna of floors 2-4: armadeira, coral, jararaca, sucuri, poraque, piranha,
                             abelha, jacare, onca (serpent / spider / fish / bee / quadruped builders)
 art/scripts/props.py        static jungle props (kapok, dead_tree, stump, log, rock, roots, fern, mushrooms,
-                            reeds, skeleton) -> make_props() -> assets/models/props/; kept low for the camera
+                            reeds, skeleton) -> make_props() -> assets/models/props/; kept low for the camera.
+                            Barrier props bush, thicket, boulders line the paths: scripts/forest.gd turns
+                            every maze wall into a wobbly row of them (round colliders, no walls in a jungle)
+                            and fades the tall ones (kapok, thicket, dead_tree) when they hide the hero
 art/scripts/curupira.py     the floor 5 boss after the concept art: hunched, burning hair, rags, bone staff,
                             FEET TURNED BACKWARDS (toes behind him); actions Idle Walk Attack Dash Whistle Summon Die
 art/scripts/make_models.py  make_all() / make_hero() / make_items([...]) / make_monsters([...])

@@ -15,11 +15,18 @@ trunks with broken tops, lianas and a few bare branches (the canopy is "above th
     mushrooms  cluster of pale glowing mushrooms
     reeds      clump of reeds / sedge for the water
     skeleton   remains of a climber: skull, ribs, long bones
+
+Barrier props (main.gd / forest.gd line the edges of the paths with them instead of walls):
+    bush       dense undergrowth clump with big drooping tropical leaves (~1.4 m)
+    thicket    tangle of saplings, lianas and undergrowth: the "wall" of the forest (~2.8 m)
+    boulders   cluster of mossy boulders
 """
 import math
 import random
 
-from common import ellipsoid, join, mat, prism, tube
+import bmesh
+
+from common import ellipsoid, join, mat, new_obj, prism, tube
 from mathutils import Vector
 
 
@@ -38,6 +45,10 @@ def _mats():
         "stem": mat("ShroomStem", (0.35, 0.33, 0.28), 0.0, 0.6),
         "reed": mat("Reed", (0.07, 0.085, 0.03), 0.0, 0.8),
         "bone": mat("OldBone", (0.32, 0.29, 0.22), 0.0, 0.7),
+        "leaf": mat("Leaf", (0.022, 0.055, 0.014), 0.0, 0.55),
+        "leaf_dark": mat("LeafDark", (0.01, 0.03, 0.008), 0.0, 0.6),
+        "leaf_old": mat("LeafOld", (0.06, 0.05, 0.012), 0.0, 0.7),
+        "foliage": mat("Foliage", (0.006, 0.02, 0.005), 0.0, 1.0),
     }
 
 
@@ -255,8 +266,119 @@ def build_skeleton(rnd):
     return join(obs, "skeleton")
 
 
+def _leaf(name, base, direction, length, width, material, rnd, droop=0.5, n=6):
+    """Broad tropical leaf (heliconia / sororoca style): a curved blade that droops at the tip."""
+    d = Vector(direction).normalized()
+    flat = Vector((d.x, d.y, 0))
+    flat = flat.normalized() if flat.length > 1e-4 else Vector((1, 0, 0))
+    side = Vector((-flat.y, flat.x, 0))
+    bm = bmesh.new()
+    rows = []
+    for i in range(n + 1):
+        t = i / n
+        c = Vector(base) + d * length * t + Vector((0, 0, -droop * length * t * t))
+        w = width * math.sin(math.pi * min(t * 1.15, 1.0)) * (1 - 0.2 * t)
+        fold = Vector((0, 0, -0.25 * w))  # blade folds down from the midrib
+        rows.append((bm.verts.new(c + side * w + fold), bm.verts.new(c), bm.verts.new(c - side * w + fold)))
+    for i in range(n):
+        a, b = rows[i], rows[i + 1]
+        bm.faces.new((a[0], b[0], b[1], a[1]))
+        bm.faces.new((a[1], b[1], b[2], a[2]))
+    ob = new_obj(name, bm, material, smooth=True)
+    for v in ob.data.vertices:
+        v.co.z += rnd.uniform(-0.01, 0.01)
+    return ob
+
+
+def _clumps(obs, M, rnd, count, spread, height, size, prefix="Clump"):
+    """Faceted foliage masses (low-poly, catches the torch on its facets)."""
+    for k in range(count):
+        a = rnd.uniform(0, math.tau)
+        r = rnd.uniform(0, spread)
+        sz = size * rnd.uniform(0.7, 1.2)
+        ob = ellipsoid(f"{prefix}{k}", (r * math.cos(a), r * math.sin(a), rnd.uniform(height * 0.35, height * 0.7)),
+                       (sz, sz * rnd.uniform(0.8, 1.1), sz * rnd.uniform(0.6, 0.85)), M["foliage"] if k % 3 else M["leaf_dark"], 8, 6, smooth=False)
+        for v in ob.data.vertices:
+            v.co += Vector((rnd.uniform(-1, 1), rnd.uniform(-1, 1), rnd.uniform(-1, 1))) * sz * 0.18
+            v.co.z = max(v.co.z, 0.0)
+        obs.append(ob)
+
+
+def build_bush(rnd):
+    M = _mats()
+    obs = []
+    _clumps(obs, M, rnd, 5, 0.35, 1.0, 0.38)
+    for k in range(30):  # big leaves bursting out of the mass, mostly outward and down
+        a = k * math.tau / 30 * 3 + rnd.uniform(-0.3, 0.3)
+        h = rnd.uniform(0.25, 1.3)
+        r0 = rnd.uniform(0.1, 0.4)
+        base = (r0 * math.cos(a), r0 * math.sin(a), h)
+        mat_ = (M["leaf"], M["leaf_dark"], M["leaf"], M["leaf_old"])[k % 4]
+        obs.append(_leaf(f"Leaf{k}", base, (math.cos(a), math.sin(a), rnd.uniform(0.2, 0.7)), rnd.uniform(0.5, 0.85),
+                         rnd.uniform(0.12, 0.2), mat_, rnd, droop=rnd.uniform(0.3, 0.8)))
+    return join(obs, "bush")
+
+
+def build_thicket(rnd):
+    M = _mats()
+    obs = []
+    trunks = []
+    for k in range(rnd.randint(4, 6)):  # slender saplings, leaning, broken tops
+        a = rnd.uniform(0, math.tau)
+        r = rnd.uniform(0.1, 0.8)
+        base = Vector((r * math.cos(a), r * math.sin(a), 0))
+        H = rnd.uniform(2.0, 3.1)
+        lean = Vector((rnd.uniform(-0.35, 0.35), rnd.uniform(-0.35, 0.35), 0))
+        pts = [base, base + lean * 0.3 + Vector((0, 0, H * 0.4)), base + lean * 0.7 + Vector((0, 0, H * 0.75)), base + lean + Vector((0, 0, H))]
+        rad = rnd.uniform(0.07, 0.13)
+        obs.append(_bumpy_tube(f"Sapling{k}", pts, [rad * 1.3, rad, rad * 0.8, rad * 0.35], M["bark"] if k % 2 else M["wood"], rnd, 0.4, 7))
+        trunks.append(pts)
+        for j in range(rnd.randint(2, 4)):  # leaf sprays high up
+            p = pts[2].lerp(pts[3], rnd.uniform(0.0, 1.0))
+            la = rnd.uniform(0, math.tau)
+            obs.append(_leaf(f"TopLeaf{k}_{j}", p, (math.cos(la), math.sin(la), 0.4), rnd.uniform(0.5, 0.9), rnd.uniform(0.12, 0.22),
+                             M["leaf"] if j % 2 else M["leaf_dark"], rnd, droop=0.7))
+    for k in range(4):  # lianas sagging between the saplings
+        a, b = rnd.sample(trunks, 2)
+        p0 = a[rnd.randint(1, 3)]
+        p1 = b[rnd.randint(1, 3)]
+        mid = p0.lerp(p1, 0.5) + Vector((0, 0, -rnd.uniform(0.4, 0.9)))
+        pts = [p0.lerp(mid, t) if t < 1 else mid for t in (0.0, 0.5, 1.0)] + [mid.lerp(p1, 0.5), p1]
+        obs.append(tube(f"Liana{k}", pts, [0.03] * len(pts), M["liana"], segs=5))
+    _clumps(obs, M, rnd, 8, 0.8, 1.2, 0.4, "Under")
+    for k in range(40):  # undergrowth leaves covering the foot
+        a = rnd.uniform(0, math.tau)
+        r0 = rnd.uniform(0.2, 1.0)
+        obs.append(_leaf(f"Leaf{k}", (r0 * math.cos(a), r0 * math.sin(a), rnd.uniform(0.2, 1.3)), (math.cos(a), math.sin(a), 0.4),
+                         rnd.uniform(0.5, 0.9), rnd.uniform(0.13, 0.2), (M["leaf"], M["leaf_dark"], M["leaf_old"])[k % 3], rnd,
+                         droop=rnd.uniform(0.4, 0.9)))
+    return join(obs, "thicket")
+
+
+def build_boulders(rnd):
+    M = _mats()
+    obs = []
+    for k in range(rnd.randint(3, 4)):
+        a = rnd.uniform(0, math.tau)
+        r = 0.0 if k == 0 else rnd.uniform(0.5, 0.9)
+        sz = 0.75 if k == 0 else rnd.uniform(0.3, 0.5)
+        c = (r * math.cos(a), r * math.sin(a), sz * 0.45)
+        rock = ellipsoid(f"Boulder{k}", c, (sz, sz * rnd.uniform(0.7, 0.95), sz * rnd.uniform(0.7, 0.95)), M["rock"], 9, 7, smooth=False)
+        for v in rock.data.vertices:
+            v.co += Vector((rnd.uniform(-1, 1), rnd.uniform(-1, 1), rnd.uniform(-0.6, 0.6))) * sz * 0.14
+            v.co.z = max(v.co.z, -0.05)
+        obs.append(rock)
+        obs.append(ellipsoid(f"BoulderMoss{k}", (c[0], c[1], c[2] + sz * 0.55), (sz * 0.75, sz * 0.65, sz * 0.25), M["moss"], 8, 5, z_min=0.0))
+    for k in range(5):
+        a = rnd.uniform(0, math.tau)
+        obs.append(_leaf(f"Leaf{k}", (0.8 * math.cos(a), 0.8 * math.sin(a), 0.1), (math.cos(a), math.sin(a), 0.6),
+                         0.5, 0.12, M["leaf"], rnd, droop=0.6))
+    return join(obs, "boulders")
+
+
 BUILDERS = {
     "kapok": build_kapok, "dead_tree": build_dead_tree, "stump": build_stump, "log": build_log,
     "rock": build_rock, "roots": build_roots, "fern": build_fern, "mushrooms": build_mushrooms,
     "reeds": build_reeds, "skeleton": build_skeleton,
+    "bush": build_bush, "thicket": build_thicket, "boulders": build_boulders,
 }

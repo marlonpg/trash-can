@@ -1,0 +1,359 @@
+extends RefCounted
+## Turns the maze of a floor into a forest (no walls in a jungle):
+##  - every maze wall becomes a THICKET: a wobbly line of round colliders dressed with
+##    saplings, undergrowth, buttressed kapok trunks and boulders, so the edges of the
+##    paths are irregular instead of straight concrete
+##  - big trees / boulder piles stand as ISLANDS where open areas meet, breaking the grid
+##  - a TRAIL mask paints winding beaten-earth paths between connected clearings
+##  - a WATER mask gives the flooded cells organic pond shapes (also used for gameplay)
+##  - tall props between the camera and the hero fade out (update_fade)
+## The maze logic (cells, distances, spawns) is unchanged: only the look and the collision shape.
+
+const FloorGenerator := preload("res://scripts/floor_generator.gd")
+const FX := preload("res://scripts/fx.gd")
+
+const PPM := 4.0          # mask pixels per metre
+const BLOB_STEP := 6      # collider blobs per wall segment
+const MAX_OFFSET := 0.6   # how far a blob may wander off the wall line (m)
+
+var level: Node3D
+var rng: RandomNumberGenerator
+## Callable(id: String, pos: Vector3, scale_range: Vector2) -> Node3D (main._prop)
+var prop: Callable
+
+var area := Vector2.ZERO
+var trail_img: Image
+var trail_tex: ImageTexture
+var water_img: Image
+var water_tex: ImageTexture
+## Tall things that fade when they hide the hero: [{node, meshes, alpha}]
+var occluders: Array = []
+## Collider blobs: [Vector3 pos, float radius] (tests and spawners can query them)
+var blobs: Array = []
+
+var _walls := {}  # Vector2i half-cell key -> true (see _key)
+var _noise := FastNoiseLite.new()
+var _body: StaticBody3D
+
+
+func _init(p_level: Node3D, p_rng: RandomNumberGenerator, p_prop: Callable) -> void:
+	level = p_level
+	rng = p_rng
+	prop = p_prop
+	_noise.seed = rng.randi()
+	_noise.frequency = 0.18
+
+
+## boxes: FloorGenerator wall boxes. water: {Vector2i cell: true}.
+## reserved: cells kept clear of bulges (start, key, door).
+func build(boxes: Array, cols: int, rows: int, theme: Dictionary, water: Dictionary, islands := true, reserved: Array = []) -> void:
+	var s := FloorGenerator.CELL_SIZE
+	area = Vector2(cols * s, rows * s)
+	_body = StaticBody3D.new()
+	_body.collision_layer = FX.LAYER_WORLD
+	_body.collision_mask = 0
+	level.add_child(_body)
+	for b in boxes:
+		var c: Vector3 = b["center"]
+		_walls[_key(c)] = true
+	var done := {}
+	for b in boxes:
+		_barrier(b, theme, done)
+	if islands:
+		for x in cols:
+			for y in rows:
+				var cell := Vector2i(x, y)
+				if not (cell in reserved or water.has(cell)):
+					_shape_cell(cell, theme)
+		for i in range(1, cols):
+			for j in range(1, rows):
+				var p := Vector3(i * s, 0, j * s)
+				var touching := 0
+				for d in [Vector3(s * 0.5, 0, 0), Vector3(-s * 0.5, 0, 0), Vector3(0, 0, s * 0.5), Vector3(0, 0, -s * 0.5)]:
+					if _walls.has(_key(p + d)):
+						touching += 1
+				if touching == 0 and rng.randf() < 0.55:
+					_island(p + _wobble(p) * 0.6, theme)
+	_paint_trails(cols, rows, water)
+	_paint_water(water)
+
+
+## Half-cell grid key of a wall's centre: vertical walls (2c, 2r+1), horizontal (2c+1, 2r).
+func _key(p: Vector3) -> Vector2i:
+	var s := FloorGenerator.CELL_SIZE
+	return Vector2i(roundi(p.x * 2.0 / s), roundi(p.z * 2.0 / s))
+
+
+func _wobble(p: Vector3) -> Vector3:
+	return Vector3(_noise.get_noise_2d(p.x, p.z), 0, _noise.get_noise_2d(p.x + 91.0, p.z - 37.0))
+
+
+func _barrier(b: Dictionary, theme: Dictionary, done: Dictionary) -> void:
+	var s := FloorGenerator.CELL_SIZE
+	var size: Vector3 = b["size"]
+	var c: Vector3 = b["center"]
+	c.y = 0
+	var along := Vector3(1, 0, 0) if size.x > size.z else Vector3(0, 0, 1)
+	# map border: blobs only lean outward, and a second dressing row fakes endless forest
+	var out := Vector3.ZERO
+	if along.x == 0 and (c.x < 0.1 or c.x > area.x - 0.1):
+		out = Vector3(-1 if c.x < 0.1 else 1, 0, 0)
+	elif along.z == 0 and (c.z < 0.1 or c.z > area.y - 0.1):
+		out = Vector3(0, 0, -1 if c.z < 0.1 else 1)
+	for i in BLOB_STEP + 1:
+		var t := -s * 0.5 + s * i / float(BLOB_STEP)
+		var base := c + along * t
+		var k := Vector2i(roundi(base.x * 4.0), roundi(base.z * 4.0))
+		if done.has(k):
+			continue
+		done[k] = true
+		var corner := i == 0 or i == BLOB_STEP
+		var off := _wobble(base) * MAX_OFFSET / 0.5  # noise is ~[-0.5, 0.5]
+		off = off.limit_length(MAX_OFFSET)
+		if out != Vector3.ZERO:
+			off = out * absf(off.length())
+		var p := base + off
+		var r := 0.72 + 0.28 * (0.5 + _noise.get_noise_2d(p.x * 3.0, p.z * 3.0))
+		_collider(p, r)
+		_dress(p, r, corner, theme)
+		if out != Vector3.ZERO and rng.randf() < 0.7:
+			var back := p + out * rng.randf_range(2.2, 3.4) + along * rng.randf_range(-0.6, 0.6)
+			_place(_pick(theme, rng.randf() < 0.35), back, 1.0, true)
+
+
+## Breaks the square cell: round off the inside of turns and push undergrowth into the path
+## so corridors wind. Never closer than ~0.65 m to the cell centre (spawns, chests, the altar).
+func _shape_cell(cell: Vector2i, theme: Dictionary) -> void:
+	var s := FloorGenerator.CELL_SIZE
+	var c := FloorGenerator.cell_center(cell)
+	var sides := {
+		Vector3(0, 0, -1): _walls.has(_key(c + Vector3(0, 0, -s * 0.5))),
+		Vector3(1, 0, 0): _walls.has(_key(c + Vector3(s * 0.5, 0, 0))),
+		Vector3(0, 0, 1): _walls.has(_key(c + Vector3(0, 0, s * 0.5))),
+		Vector3(-1, 0, 0): _walls.has(_key(c + Vector3(-s * 0.5, 0, 0))),
+	}
+	var dirs: Array = sides.keys()
+	for i in 4:
+		var a: Vector3 = dirs[i]
+		var b: Vector3 = dirs[(i + 1) % 4]
+		if sides[a] and sides[b] and rng.randf() < 0.85:
+			# inner corner of a turn / dead end: fill it so the path curves
+			var corner := c + (a + b) * s * 0.5
+			var p := corner - (a + b).normalized() * rng.randf_range(1.2, 1.6)
+			_blob(p, rng.randf_range(0.85, 1.05), theme)
+	for d in dirs:
+		if sides[d] and rng.randf() < 0.45:
+			var along := Vector3(d.z, 0, d.x)
+			var p: Vector3 = c + d * (s * 0.5 - rng.randf_range(1.0, 1.4)) + along * rng.randf_range(-1.6, 1.6)
+			_blob(p, rng.randf_range(0.75, 0.95), theme)
+
+
+func _blob(p: Vector3, r: float, theme: Dictionary) -> void:
+	_collider(p, r)
+	var x := rng.randf()
+	var id := "bush" if x < 0.45 else ("thicket" if x < 0.85 else "boulders")
+	if id == "boulders" and rng.randf() > theme.get("rocks", 0.1) * 3.0:
+		id = "bush"
+	_place(id, p, r, id == "thicket")
+	if rng.randf() < 0.5:
+		_place("fern", p + _rand_flat(r + 0.2), rng.randf_range(0.8, 1.2), false)
+
+
+## A spot near `center` at least `need` metres from any barrier (for altars and such).
+func free_spot(center: Vector3, need := 1.2) -> Vector3:
+	for off in [Vector3(1.5, 0, 1.5), Vector3(-1.5, 0, 1.5), Vector3(1.5, 0, -1.5), Vector3(-1.5, 0, -1.5), Vector3(1.2, 0, 0), Vector3(0, 0, 1.2)]:
+		if is_clear(center + off, need):
+			return center + off
+	return center
+
+
+func is_clear(p: Vector3, need: float) -> bool:
+	for bl in blobs:
+		var q: Vector3 = bl[0]
+		if Vector2(q.x - p.x, q.z - p.z).length() < bl[1] + need:
+			return false
+	return true
+
+
+func _collider(p: Vector3, r: float) -> void:
+	var shape := CollisionShape3D.new()
+	var cyl := CylinderShape3D.new()
+	cyl.radius = r
+	cyl.height = 3.0
+	shape.shape = cyl
+	shape.position = p + Vector3(0, 1.5, 0)
+	_body.add_child(shape)
+	blobs.append([p, r])
+
+
+func _pick(theme: Dictionary, big: bool) -> String:
+	if big:
+		var x := rng.randf()
+		if x < theme.get("kapok", 0.3) + 0.15:
+			return "kapok"
+		if x < 0.75:
+			return "dead_tree" if rng.randf() < 0.4 else "thicket"
+		return "boulders"
+	var y := rng.randf()
+	if y < theme.get("rocks", 0.1):
+		return "boulders"
+	return "thicket" if y < 0.62 else "bush"
+
+
+## One blob of barrier: a main prop sized to the collider, plus dressing at its feet.
+func _dress(p: Vector3, r: float, corner: bool, theme: Dictionary) -> void:
+	var id := _pick(theme, corner)
+	_place(id, p, r, id != "bush" and id != "boulders")
+	if id == "kapok" or id == "dead_tree":
+		_place("thicket" if rng.randf() < 0.6 else "bush", p + _rand_flat(0.6), r * 0.8, true)
+	# soften the edge toward the path: ferns, roots, an extra bush
+	if rng.randf() < 0.55:
+		_place("fern", p + _rand_flat(r + 0.25), rng.randf_range(0.8, 1.3), false)
+	if rng.randf() < 0.3:
+		_place("bush", p + _rand_flat(r * 0.7), r * 0.75, false)
+	if rng.randf() < theme.get("roots", 0.3) * 0.4:
+		_place("roots", p + _rand_flat(r), 1.0, false)
+
+
+func _island(p: Vector3, theme: Dictionary) -> void:
+	var big := rng.randf() < 0.65
+	var r := 1.0 if big else 0.85
+	_collider(p, r)
+	if big:
+		_place("kapok", p, 1.0, true)
+		_place("roots", p, 1.4, false)
+	else:
+		_place("boulders", p, 1.2, false)
+	for k in rng.randi_range(2, 4):
+		_place("fern" if rng.randf() < 0.6 else "bush", p + _rand_flat(r + 0.3), rng.randf_range(0.6, 1.0), false)
+
+
+func _rand_flat(dist: float) -> Vector3:
+	var a := rng.randf_range(0, TAU)
+	return Vector3(cos(a), 0, sin(a)) * dist
+
+
+func _place(id: String, p: Vector3, scale: float, tall: bool) -> void:
+	var n: Node3D = prop.call(id, p, Vector2(scale * 0.9, scale * 1.15))
+	if n and tall:
+		occluders.append({"node": n, "meshes": n.find_children("*", "GeometryInstance3D", true, false), "alpha": 0.0})
+
+
+# ------------------------------------------------------------------ masks
+
+func _new_mask() -> Image:
+	return Image.create(int(area.x * PPM), int(area.y * PPM), false, Image.FORMAT_L8)
+
+
+## Max-blend a soft disc (world units) into the mask.
+func _disc(img: Image, center: Vector3, radius: float) -> void:
+	var cx := center.x * PPM
+	var cy := center.z * PPM
+	var rp := radius * PPM
+	var w := img.get_width()
+	var h := img.get_height()
+	for y in range(maxi(0, int(cy - rp)), mini(h, int(cy + rp) + 1)):
+		for x in range(maxi(0, int(cx - rp)), mini(w, int(cx + rp) + 1)):
+			var d := Vector2(x - cx, y - cy).length() / rp
+			if d < 1.0:
+				var v := clampf((1.0 - d) * 2.2, 0.0, 1.0)
+				if v > img.get_pixel(x, y).r:
+					img.set_pixel(x, y, Color(v, v, v))
+
+
+func _blur(img: Image) -> void:
+	var w := img.get_width()
+	var h := img.get_height()
+	img.resize(maxi(1, w / 4), maxi(1, h / 4), Image.INTERPOLATE_BILINEAR)
+	img.resize(w, h, Image.INTERPOLATE_CUBIC)
+
+
+## Winding beaten-earth paths: a clearing in every cell, curved trails through open edges.
+func _paint_trails(cols: int, rows: int, water: Dictionary) -> void:
+	trail_img = _new_mask()
+	var s := FloorGenerator.CELL_SIZE
+	for x in cols:
+		for y in rows:
+			var cell := Vector2i(x, y)
+			var a := FloorGenerator.cell_center(cell)
+			_disc(trail_img, a + _rand_flat(0.5), rng.randf_range(1.2, 1.8))
+			for d in [Vector2i(1, 0), Vector2i(0, 1)]:
+				var nb: Vector2i = cell + d
+				if nb.x >= cols or nb.y >= rows:
+					continue
+				var b := FloorGenerator.cell_center(nb)
+				if _walls.has(_key((a + b) * 0.5)):
+					continue
+				var side := Vector3(-(b - a).z, 0, (b - a).x).normalized()
+				var ctrl := (a + b) * 0.5 + side * rng.randf_range(-1.4, 1.4)
+				var width := rng.randf_range(0.8, 1.15)
+				for i in 17:
+					var t := i / 16.0
+					var p := a.lerp(ctrl, t).lerp(ctrl.lerp(b, t), t)  # quadratic bezier
+					_disc(trail_img, p, width)
+	_blur(trail_img)
+	trail_tex = ImageTexture.create_from_image(trail_img)
+
+
+## Ponds: blobby discs in every flooded cell, joined across neighbouring wet cells.
+func _paint_water(water: Dictionary) -> void:
+	water_img = _new_mask()
+	if water.is_empty():
+		water_tex = ImageTexture.create_from_image(water_img)
+		return
+	for cell in water:
+		var c := FloorGenerator.cell_center(cell)
+		_disc(water_img, c, 2.6)
+		for k in 4:
+			_disc(water_img, c + _rand_flat(rng.randf_range(0.8, 1.6)), rng.randf_range(1.3, 2.0))
+		for d in [Vector2i(1, 0), Vector2i(0, 1)]:
+			if water.has(cell + d) and not _walls.has(_key((c + FloorGenerator.cell_center(cell + d)) * 0.5)):
+				var b := FloorGenerator.cell_center(cell + d)
+				for i in 7:
+					_disc(water_img, c.lerp(b, i / 6.0), 2.0)
+	_blur(water_img)
+	water_tex = ImageTexture.create_from_image(water_img)
+
+
+## 0..1 at a world position (0 outside the map).
+func mask_at(img: Image, pos: Vector3) -> float:
+	if img == null:
+		return 0.0
+	var x := int(pos.x * PPM)
+	var y := int(pos.z * PPM)
+	if x < 0 or y < 0 or x >= img.get_width() or y >= img.get_height():
+		return 0.0
+	return img.get_pixel(x, y).r
+
+
+func in_water(pos: Vector3) -> bool:
+	return mask_at(water_img, pos) > 0.5
+
+
+# ------------------------------------------------------------------ camera fade
+
+## Tall props standing between the camera and the hero become see-through.
+func update_fade(hero: Vector3, cam: Vector3, delta: float) -> void:
+	var to_cam := Vector3(cam.x - hero.x, 0, cam.z - hero.z)
+	var reach := to_cam.length()
+	if reach < 0.01:
+		return
+	to_cam /= reach
+	for o in occluders:
+		var n: Node3D = o["node"]
+		if not is_instance_valid(n):
+			continue
+		var v := Vector3(n.position.x - hero.x, 0, n.position.z - hero.z)
+		var target := 0.0
+		if v.length_squared() < 64.0:
+			var along := v.dot(to_cam)
+			var perp := (v - to_cam * along).length()
+			if along > -0.6 and along < 6.0 and perp < 2.2:
+				target = 0.72
+		var a: float = o["alpha"]
+		if absf(a - target) < 0.01:
+			continue
+		a = move_toward(a, target, delta * 4.0)
+		o["alpha"] = a
+		for m in o["meshes"]:
+			(m as GeometryInstance3D).transparency = a

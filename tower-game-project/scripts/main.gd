@@ -19,6 +19,7 @@ const Ambience := preload("res://scripts/ambience.gd")
 const Juice := preload("res://scripts/juice.gd")
 const LevelArt := preload("res://scripts/level_art.gd")
 const UiTheme := preload("res://scripts/ui_theme.gd")
+const Forest := preload("res://scripts/forest.gd")
 const GameState := preload("res://scripts/game_state.gd")
 const Camp := preload("res://scripts/camp.gd")
 const CampUI := preload("res://scripts/camp_ui.gd")
@@ -122,6 +123,9 @@ var _guardian = null
 var _dist_from_start: Dictionary = {}
 ## Flooded cells of the current floor.
 var _water: Dictionary = {}
+## The floor's forest (thickets, trails, ponds, camera fade); null in the camp.
+var _forest
+var _ground_mat: ShaderMaterial
 ## Strong elite in the middle of floor 4.
 var _elite = null
 var _boss_bar_for = null
@@ -279,6 +283,7 @@ func enter_camp() -> void:
 	if _motes:
 		_motes.queue_free()
 		_motes = null
+	_forest = null
 	_camp = Camp.build(_level, rng)
 	# the river trader restocks after every climb
 	camp_ui.stock = []
@@ -328,6 +333,7 @@ func start_floor(n: int) -> void:
 	_elite = null
 	_boss_bar_for = null
 	_water = {}
+	_forest = null
 	player.terrain_mult = 1.0
 	hud.set_effects("")
 	if _level:
@@ -366,14 +372,14 @@ func _build_maze_floor(info: Dictionary) -> void:
 	_cells = maze["cells"]
 	_dist_from_start = maze["dist_from_start"]
 	var theme: Dictionary = info["theme"]
-	_build_ground(maze["size"], theme)
-	_build_walls(maze["walls"], theme)
 	# flooded cells (never the start, the key or the door)
 	_water = {}
 	var wet: float = info.get("water", 0.0)
 	for c in _cells:
 		if wet > 0.0 and c != maze["start"] and c != maze["door"] and rng.randf() < wet:
 			_water[c] = true
+	_build_ground(maze["size"], theme)
+	_build_forest(maze["walls"], info["cols"], info["rows"], theme, true, [maze["start"], maze["key"], maze["door"]])
 	_build_water()
 	_decorate(maze["cells"], theme)
 
@@ -440,7 +446,7 @@ func _build_maze_floor(info: Dictionary) -> void:
 		if c != maze["start"] and c != maze["key"] and c != maze["door"]:
 			altar_cells.append(c)
 	var ids := GameData.ALTARS.keys()
-	_build_altar(FloorGenerator.cell_center(altar_cells[rng.randi() % altar_cells.size()]) + Vector3(1.5, 0, 1.5), ids[rng.randi() % ids.size()])
+	_build_altar(_forest.free_spot(FloorGenerator.cell_center(altar_cells[rng.randi() % altar_cells.size()])), ids[rng.randi() % ids.size()])
 
 	_spawn_remains_if_here()
 	hud.set_key_text(_key_hint())
@@ -453,7 +459,7 @@ func _build_boss_floor(info: Dictionary) -> void:
 	_cells = arena["cells"]
 	_water = {}
 	_build_ground(arena["size"], info["theme"])
-	_build_walls(arena["walls"], info["theme"])
+	_build_forest(arena["walls"], info["cols"], info["rows"], info["theme"], false)  # a clearing ringed by jungle
 	_decorate(arena["cells"], info["theme"])
 	# four carved stone totems as cover
 	var s := FloorGenerator.CELL_SIZE
@@ -479,7 +485,8 @@ func _build_boss_floor(info: Dictionary) -> void:
 
 
 func _build_ground(area: Vector2, theme: Dictionary) -> void:
-	var ground := FX.mesh_instance(FX.box(Vector3(area.x + 4, 0.5, area.y + 4)), LevelArt.ground_material(theme))
+	_ground_mat = LevelArt.ground_material(theme)
+	var ground := FX.mesh_instance(FX.box(Vector3(area.x + 16, 0.5, area.y + 16)), _ground_mat)
 	ground.position = Vector3(area.x * 0.5, -0.25, area.y * 0.5)
 	_level.add_child(ground)
 	_build_atmosphere(area, theme)
@@ -503,27 +510,12 @@ func _build_atmosphere(area: Vector2, theme: Dictionary) -> void:
 		_motes.position.y = 1.2
 
 
-func _build_walls(boxes: Array, theme: Dictionary) -> void:
-	var wall_mat := LevelArt.wall_material(theme)  # old wet stone, streaks, moss on top
-	var moss_mat := FX.mat(Color(theme["moss"]).darkened(0.35))
-	moss_mat.roughness = 1.0
-	for b in boxes:
-		var size: Vector3 = b["size"]
-		var body := StaticBody3D.new()
-		body.collision_layer = FX.LAYER_WORLD
-		body.collision_mask = 0
-		body.position = b["center"]
-		var shape := CollisionShape3D.new()
-		var bs := BoxShape3D.new()
-		bs.size = size
-		shape.shape = bs
-		body.add_child(shape)
-		body.add_child(FX.mesh_instance(FX.box(size), wall_mat))
-		# ragged moss overhanging the top edge
-		var cap := FX.mesh_instance(FX.box(Vector3(size.x + 0.12, 0.12, size.z + 0.12)), moss_mat, Vector3(0, size.y * 0.5 + 0.02, 0))
-		cap.material_override = moss_mat
-		body.add_child(cap)
-		_level.add_child(body)
+## No walls in a jungle: the maze walls become thickets, trees and boulders (forest.gd),
+## with winding trails painted between the clearings and organic ponds.
+func _build_forest(boxes: Array, cols: int, rows: int, theme: Dictionary, islands: bool, reserved: Array = []) -> void:
+	_forest = Forest.new(_level, rng, _prop)
+	_forest.build(boxes, cols, rows, theme, _water, islands, reserved)
+	LevelArt.set_ground_masks(_ground_mat, _forest.trail_tex, _forest.water_tex, _forest.area, theme)
 
 
 ## Short carved stone totem (kept low so it never hides the hero from the camera).
@@ -548,6 +540,16 @@ func _build_totem(pos: Vector3) -> void:
 
 ## Flooded cells: dark still water with reeds. Slows the hero (see _process).
 func _build_water() -> void:
+	if _water.is_empty():
+		return
+	if _forest:
+		# one sheet over the floor, cut into ponds by the forest's water mask
+		var plane := PlaneMesh.new()
+		plane.size = _forest.area
+		var m := FX.mesh_instance(plane, LevelArt.water_material(_forest.water_tex, _forest.area), Vector3(_forest.area.x * 0.5, 0.06, _forest.area.y * 0.5))
+		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_level.add_child(m)
+		return
 	var water := LevelArt.water_material()  # dark ripples that catch the torchlight
 	var s := FloorGenerator.CELL_SIZE
 	for c in _water:
@@ -556,6 +558,8 @@ func _build_water() -> void:
 
 
 func in_water(pos: Vector3) -> bool:
+	if _forest and not _water.is_empty():
+		return _forest.in_water(pos)  # the pond shapes, not the grid
 	var s := FloorGenerator.CELL_SIZE
 	return _water.has(Vector2i(int(pos.x / s), int(pos.z / s)))
 
@@ -596,8 +600,6 @@ func _decorate(cells: Array, theme: Dictionary = {}) -> void:
 				var lf := FX.mesh_instance(FX.box(Vector3(rng.randf_range(0.12, 0.25), 0.015, rng.randf_range(0.08, 0.16))), leaf_mats[k % 3], rnd.call() + Vector3(0, 0.01, 0))
 				lf.rotation.y = rng.randf_range(0, TAU)
 				_level.add_child(lf)
-		if rng.randf() < theme.get("trees", 0.45):
-			_prop("kapok" if rng.randf() < theme.get("kapok", 0.3) else "dead_tree", edge.call(), Vector2(0.8, 1.15))
 		if not wet and rng.randf() < theme.get("logs", 0.0):
 			_prop("log" if rng.randf() < 0.75 else "stump", rnd.call())
 		if not wet and rng.randf() < theme.get("roots", 0.0):
@@ -605,8 +607,8 @@ func _decorate(cells: Array, theme: Dictionary = {}) -> void:
 		if not wet and rng.randf() < theme.get("ferns", 0.0):
 			for k in rng.randi_range(1, 3):
 				_prop("fern", rnd.call(), Vector2(0.7, 1.3))
-		if rng.randf() < theme.get("rocks", 0.0):
-			_prop("rock", edge.call(), Vector2(0.7, 1.6))
+		if rng.randf() < theme.get("rocks", 0.0) * 0.5:
+			_prop("rock", edge.call(), Vector2(0.4, 0.8))  # small stones only: big ones are barriers
 		if wet and rng.randf() < theme.get("reeds", 0.0):
 			for k in rng.randi_range(1, 3):
 				_prop("reeds", rnd.call(), Vector2(0.8, 1.3))
@@ -770,6 +772,8 @@ func _process(delta: float) -> void:
 		_update_camp(delta)
 	else:
 		_update_lightning(delta)
+		if _forest:
+			_forest.update_fade(player.global_position, camera.global_position, delta)
 		player.terrain_mult = 0.65 if in_water(player.global_position) else 1.0
 		hud.set_effects(player.effects_text())
 		_update_boss_bar()

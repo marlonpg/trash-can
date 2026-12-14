@@ -26,24 +26,43 @@ uniform float wet = 0.5;
 uniform sampler2D noise : repeat_enable, filter_linear_mipmap;
 uniform sampler2D detail : repeat_enable, filter_linear_mipmap;
 uniform sampler2D nrm : hint_normal, repeat_enable, filter_linear_mipmap;
+uniform sampler2D trail_mask : filter_linear, repeat_disable;
+uniform sampler2D water_mask : filter_linear, repeat_disable;
+uniform vec2 mask_size = vec2(1.0);
+uniform float use_masks = 0.0;
+uniform vec3 trail_color : source_color = vec3(0.16, 0.11, 0.07);
 varying vec3 wpos;
 void vertex() {
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 }
 void fragment() {
 	vec2 uv = wpos.xz;
+	vec2 muv = wpos.xz / mask_size;
+	float inside = step(0.0, muv.x) * step(0.0, muv.y) * step(muv.x, 1.0) * step(muv.y, 1.0);
+	float wobble = texture(noise, uv * 0.35).r - 0.5;
+	float tr = smoothstep(0.25, 0.6, texture(trail_mask, muv).r + wobble * 0.35) * use_masks * inside;
+	float bank = smoothstep(0.15, 0.5, texture(water_mask, muv).r + wobble * 0.2) * use_masks;
 	float n = texture(noise, uv * 0.05).r;
 	float m = texture(noise, uv * 0.11 + vec2(0.37, 0.11)).r;
 	float d = texture(detail, uv * 0.6).r;
 	vec3 c = mix(dark_color, base_color, smoothstep(0.3, 0.7, n));
 	c = mix(c, moss_color, smoothstep(0.75 - moss_amount * 0.3, 0.9, m) * 0.85);
-	c *= 0.82 + 0.32 * d;
-	float puddle = smoothstep(0.66, 0.74, 1.0 - n) * wet;
+	// off the trails: dark undergrowth and leaf litter; outside the map: deep shadow
+	float wild = use_masks * (1.0 - tr);
+	c = mix(c, mix(dark_color, moss_color * 0.5, 0.5) * 0.8, wild * 0.55);
+	c = mix(c, c * 0.35, use_masks * (1.0 - inside));
+	// beaten earth on the trails: smoother, browner, no moss
+	vec3 earth = trail_color * (0.75 + 0.5 * n);
+	c = mix(c, earth, tr * 0.85);
+	c *= 0.82 + 0.32 * mix(d, 0.6, tr * 0.5);
+	// muddy banks around the ponds
+	c = mix(c, c * 0.4, bank * 0.8);
+	float puddle = max(smoothstep(0.66, 0.74, 1.0 - n) * wet * (0.5 + tr), bank * 0.7);
 	ALBEDO = mix(c, c * 0.45, puddle);
 	ROUGHNESS = mix(0.92, 0.12, puddle);
 	SPECULAR = mix(0.3, 0.7, puddle);
 	NORMAL_MAP = texture(nrm, uv * 0.6).rgb;
-	NORMAL_MAP_DEPTH = mix(0.55, 0.1, puddle);
+	NORMAL_MAP_DEPTH = mix(0.55, 0.1, puddle) * (1.0 - tr * 0.5);
 }
 """
 
@@ -89,12 +108,18 @@ render_mode blend_mix, cull_back, specular_schlick_ggx, depth_draw_always;
 uniform vec3 deep : source_color = vec3(0.02, 0.05, 0.05);
 uniform vec3 sheen : source_color = vec3(0.05, 0.12, 0.12);
 uniform sampler2D nrm : hint_normal, repeat_enable, filter_linear_mipmap;
+uniform sampler2D mask : filter_linear, repeat_disable;
+uniform vec2 mask_size = vec2(1.0);
+uniform float use_mask = 0.0;
 varying vec3 wpos;
 void vertex() {
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 }
 void fragment() {
 	vec2 uv = wpos.xz * 0.22;
+	float m = mix(1.0, texture(mask, wpos.xz / mask_size).r, use_mask);
+	float edge = smoothstep(0.45, 0.58, m);
+	if (edge < 0.01) discard;
 	vec3 a = texture(nrm, uv + TIME * vec2(0.021, 0.013)).rgb;
 	vec3 b = texture(nrm, uv * 1.8 - TIME * vec2(0.015, 0.02)).rgb;
 	NORMAL_MAP = normalize(mix(a, b, 0.5));
@@ -105,7 +130,7 @@ void fragment() {
 	METALLIC = 0.3;
 	SPECULAR = 0.9;
 	EMISSION = sheen * (0.25 + fres);
-	ALPHA = mix(0.8, 0.97, fres);
+	ALPHA = mix(0.8, 0.97, fres) * edge;
 }
 """
 
@@ -208,12 +233,26 @@ static func wall_material(theme: Dictionary) -> ShaderMaterial:
 	return m
 
 
-static func water_material() -> ShaderMaterial:
+static func water_material(mask: Texture2D = null, mask_size := Vector2.ONE) -> ShaderMaterial:
 	_textures()
 	var m := ShaderMaterial.new()
 	m.shader = _shader(WATER_SHADER)
 	m.set_shader_parameter("nrm", _normal_tex)
+	if mask:
+		m.set_shader_parameter("mask", mask)
+		m.set_shader_parameter("mask_size", mask_size)
+		m.set_shader_parameter("use_mask", 1.0)
 	return m
+
+
+## Paths and pond banks painted by forest.gd on the ground.
+static func set_ground_masks(m: ShaderMaterial, trail: Texture2D, water: Texture2D, size: Vector2, theme: Dictionary) -> void:
+	m.set_shader_parameter("trail_mask", trail)
+	m.set_shader_parameter("water_mask", water)
+	m.set_shader_parameter("mask_size", size)
+	m.set_shader_parameter("use_masks", 1.0)
+	var g: Color = theme["ground"]
+	m.set_shader_parameter("trail_color", g.lerp(Color(0.2, 0.13, 0.07), 0.5))
 
 
 ## Big flat sheets of mist a little above the ground, over the whole floor.

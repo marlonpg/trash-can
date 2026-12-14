@@ -109,11 +109,23 @@ func _process(_delta: float) -> bool:
 					tityus = x
 			check(ants >= 30, "floor 1 swarms with bullet ants (%d)" % ants)
 			var missing_props := []
-			for id in ["kapok", "dead_tree", "stump", "log", "rock", "roots", "fern", "mushrooms", "reeds", "skeleton"]:
+			for id in ["kapok", "dead_tree", "stump", "log", "rock", "roots", "fern", "mushrooms", "reeds", "skeleton", "bush", "thicket", "boulders"]:
 				if not ResourceLoader.exists("res://assets/models/props/%s.glb" % id):
 					missing_props.append(id)
 			check(missing_props.is_empty() and main._motes != null, "the floor is dressed with Blender props and floating motes (missing: %s)" % [missing_props])
 			check(tityus != null and tityus.rank == "boss" and tityus.level == 5, "Tityus obscurus is the floor 1 boss (level 5)")
+			var forest = main._forest
+			var boxes := 0
+			for n in main._level.get_children():
+				if n is StaticBody3D:
+					for sh in n.get_children():
+						if sh is CollisionShape3D and sh.shape is BoxShape3D:
+							boxes += 1
+			check(forest != null and forest.blobs.size() > 100 and boxes <= 1, "no walls: the maze is lined with thickets and trees (%d blobs)" % (forest.blobs.size() if forest else 0))
+			check(forest.mask_at(forest.trail_img, main.player.global_position) > 0.4, "winding trails are painted on the ground")
+			check(forest.occluders.size() > 20, "tall trees can fade out of the camera's way")
+			var start_clear: bool = forest.is_clear(main.player.global_position, 0.5)
+			check(start_clear, "the start clearing is free of undergrowth")
 			check(pickups("key").is_empty() and main._guardian == tityus, "the key is carried by the floor boss")
 			check(enemies()[0]._anim != null and tityus._anim != null, "ants and the scorpion use their rigged models")
 			var lv_min := 99
