@@ -554,6 +554,7 @@ func test_floor_features() -> void:
 	test_animals()
 	test_cover()
 	test_minimap()
+	test_performance()
 	p.hp = 50000.0
 	tp(base_pos)
 	var shot = main.player.rig.tree.tree_root.get_node("attack")
@@ -901,6 +902,43 @@ func test_minimap() -> void:
 	check(not mm._big.visible, "and closes")
 	var g: Rect2 = mm.get_global_rect()
 	check(main.hud.touch._over_no_joystick(main.hud.touch.get_global_transform().affine_inverse() * g.get_center()), "tapping the minimap does not grab the joystick")
+
+
+## Phone performance rules found with tests/stress_test.gd (see README "Performance").
+func test_performance() -> void:
+	print("Performance")
+	var fps = main.hud.fps
+	var vp: Rect2 = main.hud._safe.get_global_rect()
+	check(fps != null and fps.visible and vp.encloses(fps.get_global_rect()), "the FPS meter is on screen (F3 hides it)")
+	check(fps.get_global_rect().position.y >= main.hud.minimap.get_global_rect().end.y, "the FPS meter sits under the minimap")
+	check(ProjectSettings.get_setting("physics/3d/physics_engine") == "Jolt Physics", "physics runs on Jolt (half the cost of a crowd)")
+	var crowd_e = null
+	for e in enemies():
+		if e.rank == "normal" and e.champion == "" and not e.hidden:
+			crowd_e = e
+			break
+	var shadows := 0
+	for g in crowd_e.find_children("*", "GeometryInstance3D", true, false):
+		if g.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
+			shadows += 1
+	var shape = crowd_e.find_children("*", "CollisionShape3D", true, false)[0].shape
+	check(shadows == 0 and shape is CapsuleShape3D, "common monsters: capsule collider, no shadow casting")
+	var champ = main._spawn_enemy(crowd_e.def["type"], crowd_e.global_position + Vector3(2, 0, 0), "forte")
+	var champ_shadow := false
+	for g in champ.find_children("*", "GeometryInstance3D", true, false):
+		champ_shadow = champ_shadow or g.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	check(champ_shadow, "champions keep their shadow")
+	champ.remove_from_group("enemies")
+	champ.queue_free()
+	var Juice = load("res://scripts/juice.gd")
+	for i in Juice.MAX_SPLATS + 20:
+		Juice.splat(main._level, main.player.global_position, Color.RED, 0.3, 30.0)
+	var live := 0
+	for sp in Juice.inst._splats:
+		if is_instance_valid(sp) and not sp.is_queued_for_deletion():
+			live += 1
+	check(live <= Juice.MAX_SPLATS, "blood stains are capped (%d live)" % live)
+	check(main.has_method("_warmup_shaders"), "effects are drawn once behind the fade-in (shader warm-up)")
 
 
 ## The forest is solid: sight, attacks and chasing respect the thickets. Dropped items stay put.

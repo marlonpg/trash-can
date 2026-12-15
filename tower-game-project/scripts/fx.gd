@@ -76,6 +76,7 @@ static func glow_mat(color: Color, energy := 4.0) -> StandardMaterial3D:
 ## `pop`: punches in big, then settles (crits and hits on the hero).
 static func floating_text(parent: Node, pos: Vector3, text: String, color: Color, size := 48, pop := false) -> void:
 	var l := Label3D.new()
+	l.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	l.text = text
 	l.modulate = color
 	l.font_size = size

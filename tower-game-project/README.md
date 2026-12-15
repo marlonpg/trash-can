@@ -119,6 +119,41 @@ godot --headless --path . -s res://tests/smoke_test.gd
 godot --path . -s res://tests/screenshot.gd -- <output_folder>
 ```
 
+## Performance
+
+In the game, the label under the minimap shows **FPS, the average frame time and the worst frame**
+of the last half second (green = smooth, yellow = some frames over 33 ms, red = under 30 FPS).
+**F3** hides it.
+
+On the PC, `tests/stress_test.gd` plays scripted fights and reports where the time goes
+(it opens a window and turns VSync off, so the numbers are the real cost):
+
+```bash
+# all scenarios on floor 2 with 25 monsters around the hero
+godot --path . -s res://tests/stress_test.gd
+# options: floor=N crowd=N only=crowd,kills enemy_shadows=0
+godot --path . -s res://tests/stress_test.gd -- floor=1 crowd=40 only=crowd,attack
+```
+
+Each scenario prints a `STRESS` line: frame time (avg / p95 / max), spikes over 33 ms (with what
+happened just before), GPU time, draw calls, triangles, plus the cost of single game calls
+(one attack, one loot drop, one skill). `crowd-noai` and `crowd-frozen` split a crowd's cost into
+AI + physics, animation and drawing; `parts` times each effect alone; `firsts` shows the hitch of
+each effect's first use (delete the `shader_cache` and `vulkan` folders in the game's user data
+folder first to see what a fresh phone install sees). `tests/perf_probe.gd` prints the static
+cost (draws, triangles, lights) of the camp and floors 1-5.
+
+What it found, and the rules that came out of it (the smoke test guards them):
+
+- **First use of an effect compiled its shader on the spot** (first glowing burst 79 ms, first
+  blood stain 77 ms on an RTX 3070 PC, far worse on a phone). `main._warmup_shaders()` draws every
+  effect, telegraph, damage-number size and loot kind once behind the black fade-in of each floor.
+- **Monsters' cost is mostly `move_and_slide`.** Physics runs on **Jolt** and monsters use
+  **capsule** colliders: about half the cost per monster.
+- **Common monsters cast no shadows** (they doubled the triangles of a fight); champions, elites
+  and bosses keep theirs. Effects, damage numbers, telegraphs and HP bars never cast shadows.
+- **Blood stains are capped** (`Juice.MAX_SPLATS`): each is a see-through draw call.
+
 ## Code map
 
 | File | What it does |

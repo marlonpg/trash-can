@@ -155,10 +155,12 @@ func _ready() -> void:
 
 	var size: float = def["size"]
 	var shape := CollisionShape3D.new()
-	var cyl := CylinderShape3D.new()
-	cyl.radius = radius
-	cyl.height = 1.6 * size
-	shape.shape = cyl
+	# capsule, not cylinder: with Jolt it halves the cost of move_and_slide, which is most of
+	# what a monster costs per frame (tests/stress_test.gd)
+	var cap := CapsuleShape3D.new()
+	cap.radius = radius
+	cap.height = maxf(1.6 * size, radius * 2.0)
+	shape.shape = cap
 	shape.position.y = 0.8 * size
 	add_child(shape)
 
@@ -167,6 +169,13 @@ func _ready() -> void:
 	_body_mat = FX.mat(_base_color)
 	_build_visual(size)
 	_build_hp_bar(size)
+	if rank == "normal" and champion == "":
+		# the common crowd casts no shadow (it doubled their triangles: torch + moon passes);
+		# champions, elites and bosses keep theirs
+		for g in find_children("*", "GeometryInstance3D", true, false):
+			g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for g in _hp_bar_root.find_children("*", "GeometryInstance3D", true, false):
+		g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF  # nobody's HP bar casts one
 	if _anim:
 		_anim.play("Idle")
 		_anim.seek(randf() * _anim.current_animation_length)

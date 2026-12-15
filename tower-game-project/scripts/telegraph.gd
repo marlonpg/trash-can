@@ -57,11 +57,13 @@ static func _spawn(parent: Node, pos: Vector3, dir: Vector3, outline: Mesh, fill
 	if dir.length() > 0.01:
 		root.rotation.y = atan2(dir.x, dir.z)
 	var o := MeshInstance3D.new()
+	o.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	o.mesh = outline
 	o.material_override = _mat(OUTLINE_ALPHA, color)
 	o.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(o)
 	var f := MeshInstance3D.new()
+	f.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	f.mesh = fill
 	f.material_override = _mat(FILL_ALPHA, color)
 	f.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

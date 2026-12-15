@@ -30,6 +30,10 @@ var _spark_mesh: BoxMesh
 var _drop_mat: StandardMaterial3D
 var _arc_mesh: ArrayMesh
 var _rng := RandomNumberGenerator.new()
+## Blood stains on the ground, oldest first: each one is a see-through draw call, so a long
+## fight would pile up hundreds; past MAX_SPLATS the oldest goes.
+const MAX_SPLATS := 40
+var _splats: Array = []
 
 
 func _enter_tree() -> void:
@@ -119,6 +123,7 @@ static func burst(parent: Node, pos: Vector3, color: Color, amount := 14, speed 
 	if inst == null or parent == null:
 		return
 	var p := CPUParticles3D.new()
+	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF  # effects: no shadow passes
 	p.mesh = inst._spark_mesh
 	p.amount = amount
 	p.one_shot = true
@@ -162,7 +167,15 @@ static func splat(parent: Node, pos: Vector3, color: Color, radius := 0.6, life 
 	var m := FX.mat(Color(color.r * 0.6, color.g * 0.6, color.b * 0.6, 0.85))
 	m.roughness = 0.15
 	var mi := FX.mesh_instance(c, m)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(mi)
+	inst._splats.append(mi)
+	if inst._splats.size() > MAX_SPLATS:
+		inst._splats = inst._splats.filter(func(s): return is_instance_valid(s))
+	while inst._splats.size() > MAX_SPLATS:
+		var old = inst._splats.pop_front()
+		if is_instance_valid(old):
+			old.queue_free()
 	mi.global_position = Vector3(pos.x, 0.025 + inst._rng.randf() * 0.01, pos.z)
 	mi.scale = Vector3(0.3, 1, 0.3)
 	mi.rotation.y = inst._rng.randf() * TAU
@@ -186,6 +199,7 @@ static func slash(parent: Node, pos: Vector3, dir: Vector3, color: Color, radius
 	m.vertex_color_use_as_albedo = true
 	m.albedo_color = color
 	var mi := MeshInstance3D.new()
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.mesh = inst._arc_mesh
 	mi.material_override = m
 	parent.add_child(mi)
@@ -216,6 +230,7 @@ static func ring(parent: Node, pos: Vector3, color: Color, radius := 2.0, time :
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	var mi := FX.mesh_instance(t, m)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(mi)
 	mi.global_position = Vector3(pos.x, 0.08, pos.z)
 	mi.scale = Vector3(0.2, 0.05, 0.2)

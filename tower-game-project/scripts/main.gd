@@ -17,6 +17,7 @@ const Hud := preload("res://scripts/hud.gd")
 const Atmosphere := preload("res://scripts/atmosphere.gd")
 const Ambience := preload("res://scripts/ambience.gd")
 const Juice := preload("res://scripts/juice.gd")
+const Telegraph := preload("res://scripts/telegraph.gd")
 const LevelArt := preload("res://scripts/level_art.gd")
 const StairsGate := preload("res://scripts/stairs_gate.gd")
 const UiTheme := preload("res://scripts/ui_theme.gd")
@@ -258,6 +259,7 @@ func _setup_input() -> void:
 	_add_action("interact", [KEY_E, KEY_ENTER])
 	_add_action("inventory", [KEY_I, KEY_TAB])
 	_add_action("map", [KEY_M])
+	_add_action("fps", [KEY_F3])
 
 
 func _add_action(action: String, keys: Array) -> void:
@@ -351,6 +353,7 @@ func enter_camp() -> void:
 	player.velocity = Vector3.ZERO
 	_snap_camera()
 	atmosphere.fade_in()
+	_warmup_shaders()
 	if not _intro_shown:
 		_intro_shown = true
 		hud.toast("Lost in the Amazon, you found this cave... and the others who are trapped here.", Color(0.8, 0.72, 0.6), 4.5)
@@ -415,6 +418,7 @@ func start_floor(n: int) -> void:
 	hud.minimap.setup(_forest)  # fresh fog of war for the new floor
 	_snap_camera()
 	atmosphere.fade_in()
+	_warmup_shaders()
 
 
 ## Highest monster level on a floor: the item level of chests and of the trader's goods.
@@ -933,6 +937,8 @@ func _physics_process(_delta: float) -> void:
 
 
 func _process(delta: float) -> void:
+	if Input.is_action_just_pressed("fps"):
+		hud.fps.visible = not hud.fps.visible
 	_locked_msg_cooldown = max(0.0, _locked_msg_cooldown - delta)
 	# smooth camera follow
 	var target := player.global_position + camera.global_transform.basis.z * CAM_DIST + Vector3(0, 1.0, 0)
@@ -1129,6 +1135,58 @@ func _on_hp_changed(hp: float, max_hp: float) -> void:
 	var danger := clampf((0.4 - ratio) / 0.4, 0.0, 1.0) if hp > 0.0 else 0.0
 	atmosphere.set_danger(danger)
 	ambience.heartbeat = danger > 0.0
+
+
+## Phones compile a shader the first time a kind of material is drawn, and that stalls the
+## game for a moment (measured on PC with an empty shader cache: first glowing burst 79 ms,
+## first blood stain 77 ms; phones are several times slower). So, while the screen is still
+## black from the fade-in, every effect the fight can make is drawn once in front of the
+## camera and thrown away: the first real hit, kill or loot drop then costs nothing extra.
+## tests/stress_test.gd (only=firsts) measures it.
+func _warmup_shaders() -> void:
+	var holder := Node3D.new()
+	holder.name = "ShaderWarmup"
+	_level.add_child(holder)
+	var at := player.global_position
+	holder.global_position = at
+	var up := at + Vector3(0, 1.0, 0)
+	# combat effects (Juice)
+	Juice.burst(holder, up, Color(0.5, 0.0, 0.0), 4, 1.0, 0.5)
+	Juice.burst(holder, up, Color(0.5, 0.8, 1.0), 4, 1.0, 0.5, true)
+	Juice.splat(holder, at, Color(0.5, 0.0, 0.0), 0.4, 1.0)
+	Juice.slash(holder, at, Vector3.FORWARD, Color.WHITE, 1.0)
+	Juice.ring(holder, at, Color.WHITE, 1.0, 0.3)
+	# enemy attack telegraphs
+	Telegraph.cone(holder, at, Vector3.FORWARD, 2.0, 90.0, 0.3)
+	Telegraph.line(holder, at, Vector3.FORWARD, 2.0, 1.0, 0.3)
+	Telegraph.circle(holder, at, 1.5, 0.3)
+	# material kinds made in code: plain, see-through, unshaded, glowing, additive overlay
+	var kinds: Array = [FX.mat(Color.GRAY), FX.mat(Color(1, 1, 1, 0.5)), FX.mat(Color.GRAY, true),
+		FX.mat(Color(1, 1, 1, 0.5), true), FX.glow_mat(Color.RED)]
+	var add := StandardMaterial3D.new()
+	add.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	add.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	kinds.append(add)
+	for i in kinds.size():
+		var mi := FX.mesh_instance(FX.box(Vector3.ONE * 0.2), kinds[i], Vector3(i * 0.1 - 0.3, 1.0, 0))
+		mi.material_overlay = add  # monsters flash with an additive overlay pass
+		holder.add_child(mi)
+	# damage numbers / loot text at every size the game uses (glyphs are rasterized per size)
+	for fs in [32, 40, 44, 48, 52, 72]:
+		FX.floating_text(holder, up, "0123456789!+ xp gold", Color.WHITE, fs, fs == 72)
+	# every kind of loot on the ground (left in place: "dropped" pickups never fly or collect)
+	for kind in ["gold", "potion", "jewel", "item", "key", "chest", "corpse"]:
+		var p := Pickup.new()
+		p.kind = kind
+		p.data = {"dropped": true, "amount": 1, "jewel": "lapis",
+			"item": GameData.random_item(1, rng)}
+		holder.add_child(p)
+		p.remove_from_group("pickups")  # not real loot: no minimap dot, no PICK UP button
+		p.global_position = at
+	# a few frames are enough to draw them all (real time: hitstop can't stretch it)
+	get_tree().create_timer(0.2, true, false, true).timeout.connect(func():
+		if is_instance_valid(holder):
+			holder.queue_free())
 
 
 func _snap_camera() -> void:

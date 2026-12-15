@@ -42,6 +42,7 @@ var _camp_btn: Button
 var _bag_btn: Button
 var _pick_btn: Button
 var minimap: Minimap
+var fps: FpsMeter
 
 
 func _ready() -> void:
@@ -177,6 +178,11 @@ func _ready() -> void:
 	_pick_btn.pressed.connect(func(): pick_button_pressed.emit())
 	UiTheme.juicy(_pick_btn)
 	_safe.add_child(_pick_btn)
+
+	# --- FPS meter under the minimap (F3 toggles it) ---
+	fps = FpsMeter.new()
+	fps.position = Vector2(22, 290)
+	_safe.add_child(fps)
 
 	# --- toast ---
 	_toast = _label("", 26)
@@ -355,6 +361,52 @@ func show_overlay(title: String, subtitle: String, button_text: String, title_co
 func hide_overlay() -> void:
 	_overlay.visible = false
 	touch.visible = true
+
+
+## Frame-rate meter: FPS, average frame time and the worst frame of the last half second,
+## measured in real time (hitstop slows the game clock, not this). Green = smooth,
+## yellow = some frames over 33 ms, red = under 30 FPS.
+class FpsMeter extends Label:
+	const WINDOW := 0.5
+	var _last_us := 0
+	var _acc_us := 0
+	var _frames := 0
+	var _worst_us := 0
+	var _spikes := 0
+
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_theme_font_size_override("font_size", 15)
+		add_theme_color_override("font_outline_color", Color.BLACK)
+		add_theme_constant_override("outline_size", 5)
+		text = "-- fps"
+
+	func _process(_delta: float) -> void:
+		var now := Time.get_ticks_usec()
+		if _last_us == 0:
+			_last_us = now
+			return
+		var dt := now - _last_us
+		_last_us = now
+		_acc_us += dt
+		_frames += 1
+		_worst_us = maxi(_worst_us, dt)
+		if dt > 33000:
+			_spikes += 1
+		if _acc_us >= WINDOW * 1000000.0:
+			var avg_ms := _acc_us / 1000.0 / _frames
+			var fps_v := 1000.0 / avg_ms
+			text = "%d fps  %.1f ms  worst %d ms" % [roundi(fps_v), avg_ms, roundi(_worst_us / 1000.0)]
+			var c := Color(0.45, 1.0, 0.45)
+			if fps_v < 30.0:
+				c = Color(1.0, 0.35, 0.3)
+			elif _spikes > 0 or fps_v < 50.0:
+				c = Color(1.0, 0.85, 0.3)
+			add_theme_color_override("font_color", c)
+			_acc_us = 0
+			_frames = 0
+			_worst_us = 0
+			_spikes = 0
 
 
 ## Bronze medallion with the hero level, an XP ring around it and a red glow
