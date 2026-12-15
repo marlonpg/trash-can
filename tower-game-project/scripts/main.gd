@@ -222,7 +222,7 @@ func _ready() -> void:
 	camp_ui.toast.connect(func(t, c): hud.toast(t, c))
 	camp_ui.closed.connect(_on_panel_closed)
 	camp_ui.drop_item.connect(_drop_item)
-	hud.touch.blockers = [camp_ui._inv, camp_ui._panel, camp_ui._tip]
+	hud.touch.blockers = [camp_ui._inv, camp_ui._panel, camp_ui._tip, camp_ui._tip_worn]
 
 	player = Player.new()
 	player.state = state

@@ -7,7 +7,7 @@ extends Node3D
 ##   * Each equipment slot in GameData.SLOTS names its socket. The item's model
 ##     (res://assets/models/items/<model>.glb) is added to that socket as-is.
 ##   * Slots/items can hide body parts (separate meshes in the model, e.g. "Hood").
-##   * Upgraded items shine like in Mu (GameData.glow_tier): +7 a faint shine, +11 reflective with
+##   * Upgraded items shine like in Mu (GameData.glow_tier): below +7 dull, +7 a faint shine, +11 reflective with
 ##     a soft rim of light, +15 blazing with sparkles. A full armor set at +11 / +15 gives the hero
 ##     a faint / strong aura hugging his body (GameData.set_aura), never on the ground.
 ## Items without a model yet simply show nothing; the game keeps working.
@@ -194,8 +194,7 @@ func _show_item(slot: String, item: Dictionary) -> void:
 	var glow: Material = rim_material(tier) if tier >= 2 else null
 	var meshes: Array = parts if socket_name == "" else node.find_children("*", "MeshInstance3D", true, false)
 	for m in meshes:
-		if tier > 0:
-			_brighten(m, tier)
+		_brighten(m, tier)
 		m.set_meta("glow", glow)
 		m.material_overlay = _flash_mat if _flashing else glow
 		_set_layers(m)
@@ -252,7 +251,8 @@ static func rim_material(tier: int) -> ShaderMaterial:
 	return _rim_mats[tier]
 
 
-## Upgraded gear: the same colors, brighter (+7), then shiny metal (+11), then glowing (+15).
+## Gear below +7 is dull and matte (no shine at all); upgraded gear keeps the same colors,
+## faintly shining (+7), then shiny metal (+11), then glowing (+15).
 ## The tuned copies are shared by every model wearing the same piece at the same tier.
 func _brighten(m: MeshInstance3D, tier: int) -> void:
 	if m.mesh == null:
@@ -264,6 +264,14 @@ func _brighten(m: MeshInstance3D, tier: int) -> void:
 		var key := "%d/%d" % [base.get_instance_id(), tier]
 		if not _bright_cache.has(key):
 			var b: StandardMaterial3D = base.duplicate()
+			if tier == 0:
+				b.metallic = minf(base.metallic, 0.1)
+				b.roughness = 1.0
+				b.metallic_specular = 0.1
+				b.emission_enabled = false
+				_bright_cache[key] = b
+				m.set_surface_override_material(i, b)
+				continue
 			b.albedo_color = base.albedo_color.lightened([0.0, 0.08, 0.2, 0.3][tier])
 			b.emission_enabled = true
 			b.emission = base.albedo_color

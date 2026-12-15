@@ -111,7 +111,7 @@ func _process(_delta: float) -> bool:
 			while main.state.vault.size() < GameState.VAULT_SIZE:
 				main.state.vault.append(GameData.random_item(3, main.rng))
 			ui_checks = [["inventory", ""], ["inventory", "vault"], ["vault", ""], ["blacksmith", ""],
-				["merchant", ""], ["merchant", "stock"], ["healer", ""], ["gate", ""]]
+				["merchant", ""], ["merchant", "stock"], ["inventory", "compare"], ["healer", ""], ["gate", ""]]
 			step = 50
 			wait = 1
 		50:
@@ -139,6 +139,9 @@ func _process(_delta: float) -> bool:
 				main.camp_ui.open(c[0])
 				if c[1] == "vault":
 					main.camp_ui._toggle_vault_view()
+				if c[1] == "compare":  # a bag helmet next to the worn one: two cards side by side
+					main.state.bag[0] = GameData.make_armor("elmo", "Elmo", 5.0, "magic", [{"id": "life", "value": 20}])
+					main.state.equipment["helmet"] = GameData.make_armor("capuz", "Capuz", 2.0, "common")
 				main.camp_ui._sel = {"where": "stock" if c[1] == "stock" else "bag", "key": 0}
 				main.camp_ui.refresh()
 				step = 51
@@ -146,6 +149,13 @@ func _process(_delta: float) -> bool:
 		51:
 			var c: Array = ui_checks.pop_front()
 			var ui = main.camp_ui
+			if c[1] == "compare":
+				var tr: Rect2 = ui._tip.get_global_rect()
+				check(ui._tip_worn.visible and not tr.intersects(ui._tip_worn.get_global_rect()) and ui._tip_worn.modulate.a > 0.9,
+					"the EQUIPPED card sits next to the selected item's card")
+				check(not ui.clicks_away(tr.get_center()) and not ui.clicks_away(ui._tip_worn.get_global_rect().get_center())
+					and ui.clicks_away(Vector2(ui._root.size.x * 0.25, ui._root.size.y * 0.9)), "clicks on the cards keep them, a click on the world does not")
+				main.state.equipment.erase("helmet")
 			check(ui.fits() and (not ui._panel.visible or ui._panel.modulate.a > 0.9) and (not ui._inv.visible or ui._inv.modulate.a > 0.9), "the %s%s panel fits the screen (scale %.2f)" % [c[0], (" / " + c[1]) if c[1] != "" else "", ui.fit_scale])
 			step = 50
 			wait = 1
@@ -848,6 +858,37 @@ func test_inventory_ui() -> void:
 	ui._tap("bag", 0)
 	check(st.equipment.get("helmet", {}) == helm and ui._preview.rig.item_node("helmet") != null, "double-tap equips: the doll wears it")
 	ui._last_tap["ms"] = -10000
+	# the card closes on a slow second tap on the same item, or a click on nothing
+	ui._tap("worn", "helmet")
+	check(ui._tip.visible and not ui._tip_worn.visible, "a worn item's card has no comparison")
+	ui._last_tap["ms"] = -10000
+	ui._tap("worn", "helmet")
+	check(ui._sel.is_empty() and not ui._tip.visible, "tapping the selected item again (slowly) closes its card")
+	ui._tap("worn", "helmet")
+	ui._tap("worn", "weapon")
+	check(ui._sel.get("key") == "weapon" and ui._tip.visible, "tapping another item shows that item's card")
+	var away := Vector2(4, ui._root.size.y - 4)
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	click.position = away
+	ui._input(click)
+	check(ui._sel.is_empty() and not ui._tip.visible, "clicking anywhere else closes the card")
+	ui._last_tap["ms"] = -10000
+	# Diablo 3: a bag helmet next to the worn one shows both cards and the stat changes
+	var helm2 := GameData.make_armor("elmo", "Elmo", 1.0, "common")
+	st.bag.append(helm2)
+	ui.refresh()
+	ui._tap("bag", st.bag.size() - 1)
+	check(ui._tip_worn.visible and ui._tip.visible, "a bag item shows the EQUIPPED card of the same slot next to it")
+	var texts := ""
+	for l in ui._tip_box.find_children("*", "Label", true, false):
+		texts += l.text + "|"
+	check(texts.contains("IF YOU WEAR IT") and texts.contains("Defense"), "the card lists how the stats change (%s)" % texts)
+	st.bag.erase(helm2)
+	ui._sel = {}
+	ui._last_tap["ms"] = -10000
+	ui.refresh()
 	var data := {"kind": "item", "where": "worn", "key": "helmet"}
 	check(ui._can_drop_cell(Vector2.ZERO, data, "bag", 0), "a worn item can be dragged to the bag")
 	ui._drop_cell(Vector2.ZERO, data, "bag", 0)
@@ -929,7 +970,22 @@ func test_click_to_pick() -> void:
 	main.state.bag.clear()
 	var item: Dictionary = GameData.random_item(2, main.rng)
 	item["rarity"] = "magic"
+	# 3 m away in a direction with nothing in the way (the floor layout is random)
+	var from: Vector3 = main.player.global_position + Vector3(0, 0.6, 0)
 	var at: Vector3 = main.player.global_position + main.player.facing() * 3.0
+	var space: PhysicsDirectSpaceState3D = main.player.get_world_3d().direct_space_state
+	for i in 16:
+		var dir: Vector3 = main.player.facing().rotated(Vector3.UP, TAU * i / 16.0)
+		var q := PhysicsShapeQueryParameters3D.new()
+		var sphere := SphereShape3D.new()
+		sphere.radius = 0.5
+		q.shape = sphere
+		q.motion = dir * 3.4
+		q.transform = Transform3D(Basis(), from)
+		q.exclude = [main.player.get_rid()]
+		if space.cast_motion(q)[0] >= 1.0:
+			at = main.player.global_position + dir * 3.0
+			break
 	var p = main._spawn_pickup("item", {"item": item}, at)
 	p.global_position.y = 0.0
 	main._snap_camera()
@@ -1570,7 +1626,11 @@ func test_equipment_visuals() -> void:
 	st.weapon["plus"] = 3
 	st.notify()
 	mesh = rig.item_node("weapon").find_children("*", "MeshInstance3D", true, false)[0]
-	check(mesh.material_overlay == null, "a +3 weapon does not glow")
+	var dull := true
+	for m in rig.item_node("weapon").find_children("*", "MeshInstance3D", true, false):
+		var mat = m.get_surface_override_material(0)
+		dull = dull and mat is StandardMaterial3D and not mat.emission_enabled and mat.roughness >= 0.99 and mat.metallic <= 0.1
+	check(mesh.material_overlay == null and dull, "a +3 weapon does not glow: dull and matte")
 
 	st.unequip("helmet")
 	st.notify()

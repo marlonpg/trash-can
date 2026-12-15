@@ -169,7 +169,7 @@ or armor piece, worn or in the bag (not amulets or rings). Each + gives +10% dam
 Lapis to +6 (safe), Carnelian +6 → +9 (50%, failure drops one level), Obsidian +9 → +15
 (40% down to 15%, failure destroys the item; a destroyed weapon leaves the rusty facão).
 
-**Upgrade looks (`GameData.glow_tier`, Mu Online style):** +7 a faint shine; +11 polished and reflective
+**Upgrade looks (`GameData.glow_tier`, Mu Online style):** +0…+6 dull and matte (no shine); +7 a faint shine; +11 polished and reflective
 with a soft rim of light; +15 blazing, with a strong rim and glints.
 
 **Sets and auras (`GameData.SETS`, `set_aura`):** Couro (Capuz, Gibão, Luvas, Calça, Botas de

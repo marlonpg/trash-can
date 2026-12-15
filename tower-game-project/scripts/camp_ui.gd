@@ -6,7 +6,9 @@ extends CanvasLayer
 ## Inventory: Diablo 3 style hero stats on the left of the paper doll (gear around the
 ## hero) and the bag below it, where every jewel kind is a stack in one square (the vault
 ## too). The game keeps running while it is open. Every item is a square with its icon:
-##   tap = details (tooltip next to the panel)   double-tap = equip / take off / take / buy
+##   tap = details (a card next to the panel; tap it again or anywhere else to close; an item
+##   you could wear also shows the one you wear now on an EQUIPPED card, Diablo 3 style)
+##   double-tap = equip / take off / take / buy
 ##   right-click = sell at the trader, store/take at the vault   drag = move, equip, sell,
 ##   store, drop on the ground (in the tower), or drop a jewel on an item to use it.
 ## Selecting an item shows how your stats would change wearing it.
@@ -75,6 +77,9 @@ var _inv_result: Label
 ## The selected item's card.
 var _tip: PanelContainer
 var _tip_box: VBoxContainer
+## Diablo 3 style: the item you wear in that slot, shown next to the selected item's card.
+var _tip_worn: PanelContainer
+var _tip_worn_box: VBoxContainer
 ## Scales used to make everything fit (see _layout).
 var fit_scale := 1.0
 var inv_scale := 1.0
@@ -113,7 +118,6 @@ func _ready() -> void:
 	add_child(_root)
 	# dropping an item outside the panels = on the ground (in the tower)
 	_root.set_drag_forwarding(Callable(), _can_drop_world, _drop_world)
-	_root.gui_input.connect(_on_root_input)
 	get_viewport().size_changed.connect(func(): _layout())
 	if state:
 		state.changed.connect(_on_state_changed)
@@ -173,6 +177,13 @@ func _ready() -> void:
 	_tip_box = VBoxContainer.new()
 	_tip_box.add_theme_constant_override("separation", 3)
 	_tip.add_child(_tip_box)
+	_tip_worn = _make_panel(Color(0.035, 0.03, 0.03, 0.97))
+	_tip_worn.custom_minimum_size.x = TIP_W
+	_tip_worn.visible = false
+	_root.add_child(_tip_worn)
+	_tip_worn_box = VBoxContainer.new()
+	_tip_worn_box.add_theme_constant_override("separation", 3)
+	_tip_worn.add_child(_tip_worn_box)
 
 
 func _make_panel(bg := Color(0.07, 0.055, 0.045, 0.96)) -> PanelContainer:
@@ -226,7 +237,7 @@ func _notification(what: int) -> void:
 	if data == null or not _root.visible or get_viewport().gui_is_drag_successful():
 		return
 	var at := get_viewport().get_mouse_position()
-	for c in [_inv, _panel, _tip]:
+	for c in [_inv, _panel, _tip, _tip_worn]:
 		if c.visible and c.get_global_rect().has_point(at):
 			return
 	if _can_drop_world(at, data):
@@ -251,6 +262,7 @@ func open(id: String) -> void:
 	_panel.modulate.a = 0.0  # shown once fitted to the screen
 	_inv.modulate.a = 0.0
 	_tip.modulate.a = 0.0
+	_tip_worn.modulate.a = 0.0
 	refresh()
 
 
@@ -379,21 +391,39 @@ func _place_tip() -> void:
 	var s := inv_scale if _inv.visible else fit_scale
 	_tip.scale = Vector2(s, s)
 	_tip.size = Vector2.ZERO
+	_tip_worn.scale = Vector2(s, s)
+	_tip_worn.size = Vector2.ZERO
 	await get_tree().process_frame
 	if not _root.visible or not _tip.visible:
 		return
 	var vp := _root.size
+	var left_of_inv: bool = _inv.visible and _sel.get("where", "") in ["bag", "worn", "jewel"]
+	if _tip_worn.visible:
+		# both cards side by side: shrink the pair if the room next to it is too narrow
+		var room := (_inv.position.x if left_of_inv else vp.x) - MARGIN - 14.0
+		var both := _tip.size.x + _tip_worn.size.x + 6.0
+		s = minf(s, room / both)
+		_tip.scale = Vector2(s, s)
+		_tip_worn.scale = Vector2(s, s)
 	var tsz := _tip.size * s
 	var r := Rect2(_inv.position, Vector2.ZERO)
 	if is_instance_valid(_sel_cell) and _sel_cell.is_inside_tree():
 		r = _sel_cell.get_global_rect()
 	var x: float
-	if _inv.visible and _sel.get("where", "") in ["bag", "worn", "jewel"]:
+	if left_of_inv:
 		x = _inv.position.x - tsz.x - 8.0
 	else:
 		x = r.end.x + 10.0
 	x = clampf(x, MARGIN, vp.x - MARGIN - tsz.x)
 	var y := clampf(r.position.y - 30.0, MARGIN, vp.y - MARGIN - tsz.y)
+	if _tip_worn.visible:
+		var wsz := _tip_worn.size * s
+		var wx := x - wsz.x - 6.0
+		if wx < MARGIN:  # no room on the left: the worn card goes first, the selected one after it
+			wx = MARGIN
+			x = wx + wsz.x + 6.0
+		_tip_worn.position = Vector2(wx, clampf(y, MARGIN, vp.y - MARGIN - wsz.y))
+		_tip_worn.modulate.a = 1.0
 	_tip.position = Vector2(x, y)
 	_tip.modulate.a = 1.0
 
@@ -406,9 +436,11 @@ func fits() -> bool:
 	if _inv.visible:
 		var need := (_inv_box.get_combined_minimum_size().y + 28.0) * inv_scale
 		ok = ok and need <= _root.size.y - MARGIN * 2.0 + 2.0 and _inv.get_global_rect().end.x <= _root.size.x + 1.0
-	if _tip.visible:
-		var tr := _tip.get_global_rect()
-		ok = ok and tr.position.y >= 0.0 and tr.end.y <= _root.size.y + 1.0
+	for c in [_tip, _tip_worn]:
+		if c.visible:
+			var tr: Rect2 = c.get_global_rect()
+			ok = ok and tr.position.y >= 0.0 and tr.end.y <= _root.size.y + 1.0 and tr.position.x >= 0.0 \
+				and tr.end.x <= _root.size.x + 1.0
 	return ok
 
 
@@ -418,11 +450,28 @@ func _unhandled_input(event: InputEvent) -> void:
 		close_panel()
 
 
-func _on_root_input(event: InputEvent) -> void:
-	# a tap on the world (outside the panels) clears the selection
-	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and not _sel.is_empty():
-		_sel = {}
-		refresh()
+## The item card closes on a click anywhere else: the world, a panel's background, an empty
+## spot. Clicks on the cards themselves or on any square / button keep it (those decide).
+func _input(event: InputEvent) -> void:
+	if not (_root.visible and not _sel.is_empty() and event is InputEventMouseButton
+			and event.pressed and event.button_index == MOUSE_BUTTON_LEFT):
+		return
+	if not clicks_away(event.position):
+		return
+	_sel = {}
+	_result_text = ""
+	refresh()
+
+
+## True when a click at `at` (screen) lands on nothing that keeps the card open.
+func clicks_away(at: Vector2) -> bool:
+	for c in [_tip, _tip_worn]:
+		if c.visible and c.get_global_rect().has_point(at):
+			return false
+	for b in _root.find_children("*", "BaseButton", true, false):
+		if b.is_visible_in_tree() and b.get_global_rect().has_point(at):
+			return false
+	return true
 
 
 # ------------------------------------------------------------------ the inventory (right)
@@ -754,8 +803,10 @@ func _tap(where: String, key) -> void:
 		_activate(where, key)
 		return
 	if _sel.get("where", "") == where and _sel.get("key") == key:
-		return  # keep it selected (the second tap may be coming)
-	_sel = {"where": where, "key": key}
+		_last_tap["ms"] = -10000  # a slow second tap on the same item closes its card
+		_sel = {}
+	else:
+		_sel = {"where": where, "key": key}
 	_result_text = ""
 	refresh()
 
@@ -837,42 +888,37 @@ func _selected_valid() -> bool:
 
 
 func _build_tip() -> void:
-	for c in _tip_box.get_children():
-		_tip_box.remove_child(c)
-		c.queue_free()
+	for box in [_tip_box, _tip_worn_box]:
+		for c in box.get_children():
+			box.remove_child(c)
+			c.queue_free()
 	_tip.visible = not _sel.is_empty()
+	_tip_worn.visible = false
 	if _sel.is_empty():
 		return
 	_tip.modulate.a = 0.0
+	_tip_worn.modulate.a = 0.0
 	if _sel["where"] in ["jewel", "vjewel"]:
 		_jewel_tip(_sel["key"], _sel["where"])
 		return
 	var item := _selected_item()
 	var where: String = _sel["where"]
 	var key = _sel["key"]
-	var title := _label(item["name"] + (" +%d" % item["plus"] if item.get("plus", 0) > 0 else ""), 20, GameData.RARITY_COLORS[item["rarity"]])
-	_wrap(title, TIP_W - 28.0)
-	_tip_box.add_child(title)
-	_tip_box.add_child(_label(GameData.item_kind_line(item), 14, PARCHMENT))
-	var dur_color := BAD if item["durability"] <= item["max_durability"] * 0.2 else PARCHMENT
-	_tip_box.add_child(_label("Durability %d / %d%s" % [ceil(item["durability"]), item["max_durability"], "  BROKEN" if item["durability"] <= 0.0 else ""], 14, dur_color))
-	for line in GameData.affix_lines(item):
-		_tip_box.add_child(_label("  " + line, 15, AFFIX))
-	var set_id := GameData.item_set(item)
-	if set_id != "":
-		var aura := GameData.set_aura(state.equipment)
-		var worn_n: int = aura["pieces"] if aura["set"] == set_id else 0
-		_tip_box.add_child(_wrap(_label("%s set · you wear %d/%d · all at +11: aura" % [
-			GameData.SETS[set_id]["name"], worn_n, GameData.SET_SLOTS.size()], 13, GameData.SETS[set_id]["color"]), TIP_W - 28.0))
+	var worn_now: Dictionary = state.equipment.get(GameData.item_slot(item), {}) if where != "worn" else {}
+	_card(_tip_box, item, worn_now)
 	if _current == "blacksmith" and where in ["bag", "worn"] and GameData.can_upgrade(item):
 		_tip_box.add_child(_label("← Arumã can upgrade this", 13, GOLD))
 	if where != "worn":
-		var worn_now: Dictionary = state.equipment.get(GameData.item_slot(item), {})
-		if GameData.item_power(item) > GameData.item_power(worn_now):
-			_tip_box.add_child(_label("▲ better than what you wear", 15, GOOD))
-		var wl := _label("Worn: " + (GameData.item_label(worn_now) if not worn_now.is_empty() else "nothing"), 13, DIM)
-		_wrap(wl, TIP_W - 28.0)
-		_tip_box.add_child(wl)
+		if worn_now.is_empty():
+			_tip_box.add_child(_label("You wear nothing there", 13, DIM))
+		else:
+			# Diablo 3: what you wear now, on its own card next to this one
+			_tip_worn.visible = true
+			var head := _label("EQUIPPED", 14, SECTION)
+			head.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			_tip_worn_box.add_child(head)
+			_card(_tip_worn_box, worn_now)
+		_wear_diff(item)
 	if where == "stock":
 		_tip_box.add_child(_label("Price %d gold" % state.buy_price(item), 15, GOLD))
 	elif where == "bag" and _current == "merchant":
@@ -909,6 +955,55 @@ func _build_tip() -> void:
 		_tip_box.add_child(hb)
 	if where in ["bag", "worn"]:
 		_craft_row(item, where, key)
+
+
+## An item's card: name, kind and base stat, durability, affixes, set. With `vs` (the item worn
+## in that slot) the base stat shows the difference, Diablo 3 style.
+func _card(box: VBoxContainer, item: Dictionary, vs: Dictionary = {}) -> void:
+	var title := _label(item["name"] + (" +%d" % item["plus"] if item.get("plus", 0) > 0 else ""), 20, GameData.RARITY_COLORS[item["rarity"]])
+	_wrap(title, TIP_W - 28.0)
+	box.add_child(title)
+	var kind := HBoxContainer.new()
+	kind.add_theme_constant_override("separation", 6)
+	kind.add_child(_label(GameData.item_kind_line(item), 14, PARCHMENT))
+	if not vs.is_empty() and not GameData.is_jewelry(item):
+		var weapon := GameData.item_slot(item) == "weapon"
+		var diff: float = GameData.weapon_damage(item) - GameData.weapon_damage(vs) if weapon \
+			else GameData.armor_value(item) - GameData.armor_value(vs)
+		if absf(diff) >= 0.5:
+			kind.add_child(_label("(%+d)" % roundi(diff), 14, GOOD if diff > 0.0 else BAD))
+	box.add_child(kind)
+	var dur_color := BAD if item["durability"] <= item["max_durability"] * 0.2 else PARCHMENT
+	box.add_child(_label("Durability %d / %d%s" % [ceil(item["durability"]), item["max_durability"], "  BROKEN" if item["durability"] <= 0.0 else ""], 14, dur_color))
+	for line in GameData.affix_lines(item):
+		box.add_child(_label("  " + line, 15, AFFIX))
+	var set_id := GameData.item_set(item)
+	if set_id != "":
+		var aura := GameData.set_aura(state.equipment)
+		var worn_n: int = aura["pieces"] if aura["set"] == set_id else 0
+		box.add_child(_wrap(_label("%s set · you wear %d/%d · all at +11: aura" % [
+			GameData.SETS[set_id]["name"], worn_n, GameData.SET_SLOTS.size()], 13, GameData.SETS[set_id]["color"]), TIP_W - 28.0))
+
+
+## "If you wear it": how each hero stat would change (green up, red down), and the verdict.
+func _wear_diff(item: Dictionary) -> void:
+	var now := _hero_stats()
+	if now.is_empty():
+		return
+	var then := _hero_stats(item)
+	var rows := [["Life", "life", "%+d"], ["Damage", "damage", "%+d"], ["Attacks/s", "aps", "%+.2f"],
+		["Crit", "crit", "%+d%%"], ["Defense", "defense", "%+d"], ["Blocks", "block", "%+d%%"]]
+	var lines: Array = []
+	for r in rows:
+		var diff: float = then[r[1]] - now[r[1]]
+		var dec: bool = r[2].contains(".")
+		if absf(diff) >= (0.005 if dec else 0.5):
+			lines.append(_label("  %s %s" % [r[2] % (diff if dec else roundi(diff)), r[0]], 15, GOOD if diff > 0.0 else BAD))
+	_tip_box.add_child(_label("IF YOU WEAR IT", 13, SECTION))
+	if lines.is_empty():
+		_tip_box.add_child(_label("  no change", 14, DIM))
+	for l in lines:
+		_tip_box.add_child(l)
 
 
 func _jewel_tip(id: String, where: String) -> void:

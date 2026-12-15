@@ -72,7 +72,9 @@ func _process(_delta: float) -> bool:
 		150:
 			_shot("gear_plus15.png")
 			_mark("inventory")
+			main.state.bag.append(GameData.make_armor("capuz", "Capuz", 3.0, "rare", [{"id": "life", "value": 25}]))
 			main.open_inventory()
+			main.camp_ui._tap("bag", main.state.bag.size() - 1)
 		180:
 			_shot("gear_plus15_inventory.png")
 			_mark("floor 1")
