@@ -7,9 +7,9 @@ extends Node3D
 ##   * Each equipment slot in GameData.SLOTS names its socket. The item's model
 ##     (res://assets/models/items/<model>.glb) is added to that socket as-is.
 ##   * Slots/items can hide body parts (separate meshes in the model, e.g. "Hood").
-##   * Upgraded items shine like in Mu (GameData.glow_tier): +7 brighter, +11 reflective with a
-##     soft rim of light, +15 very bright with sparkles. A full armor set at +11 / +15 gives the
-##     hero a small / huge aura (GameData.set_aura).
+##   * Upgraded items shine like in Mu (GameData.glow_tier): +7 a faint shine, +11 reflective with
+##     a soft rim of light, +15 blazing with sparkles. A full armor set at +11 / +15 gives the hero
+##     a faint / strong aura hugging his body (GameData.set_aura), never on the ground.
 ## Items without a model yet simply show nothing; the game keeps working.
 ##
 ## Animation (setup_animations): the legs play Idle/Run while one-shot actions (Attack, Hit)
@@ -38,32 +38,29 @@ void fragment() {
 }
 """
 
-const AURA_RING_SHADER := """
+## The set aura: a soft glow hugging the hero's body. A camera-facing card pushed a little behind
+## the hero, so his silhouette stands in front of it (nothing is drawn on the ground).
+const AURA_HALO_SHADER := """
 shader_type spatial;
 render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled;
 uniform vec4 color : source_color;
 uniform float strength = 1.0;
-void fragment() {
-	vec2 p = UV * 2.0 - 1.0;
-	float r = length(p);
-	float ring = smoothstep(1.0, 0.8, r) * smoothstep(0.45, 0.78, r);
-	float runes = 0.55 + 0.45 * sin(atan(p.y, p.x) * 10.0 + TIME * 1.6);
-	float fill = smoothstep(1.0, 0.0, r) * 0.3;
-	ALBEDO = color.rgb * (ring * runes + fill) * strength * (0.85 + 0.15 * sin(TIME * 2.4));
+uniform float push = 0.35;
+uniform float flames = 0.0;
+void vertex() {
+	MODELVIEW_MATRIX = VIEW_MATRIX * mat4(INV_VIEW_MATRIX[0], INV_VIEW_MATRIX[1], INV_VIEW_MATRIX[2], MODEL_MATRIX[3]);
+	VERTEX.z -= push;
 }
-"""
-
-const AURA_COLUMN_SHADER := """
-shader_type spatial;
-render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled;
-uniform vec4 color : source_color;
-uniform float strength = 1.0;
 void fragment() {
-	float edge = pow(abs(dot(NORMAL, VIEW)), 1.3);
-	// UV.y: 0 at the top of the cylinder, 1 at the bottom: bright at the feet, fading up
-	float rise = smoothstep(0.0, 0.85, UV.y) * smoothstep(1.0, 0.94, UV.y);
-	float streak = 0.55 + 0.45 * sin(UV.x * 6.2832 * 7.0 + UV.y * 9.0 - TIME * 2.2);
-	ALBEDO = color.rgb * edge * rise * streak * strength;
+	vec2 p = UV * 2.0 - 1.0;  // y: -1 top, 1 bottom
+	float r = length(p);
+	float glow = pow(clamp(1.0 - r, 0.0, 1.0), 1.5);
+	glow *= smoothstep(1.0, 0.45, p.y);  // fades out toward the feet
+	// +15: licks of light flowing up around the body
+	float a = atan(p.x, -p.y);
+	float wisp = 0.55 + 0.45 * sin(a * 9.0 + r * 7.0 - TIME * 3.0) * sin(a * 4.0 - TIME * 1.3);
+	float pulse = 0.85 + 0.15 * sin(TIME * 2.4);
+	ALBEDO = color.rgb * glow * mix(1.0, wisp, flames) * strength * pulse;
 }
 """
 
@@ -249,8 +246,8 @@ static func rim_material(tier: int) -> ShaderMaterial:
 		var m := ShaderMaterial.new()
 		m.shader = _shader(RIM_SHADER)
 		m.set_shader_parameter("color", RIM_COLORS[tier])
-		m.set_shader_parameter("strength", 0.7 if tier == 2 else 1.1)
-		m.set_shader_parameter("sparkle", 0.0 if tier == 2 else 1.8)
+		m.set_shader_parameter("strength", 0.7 if tier == 2 else 1.6)
+		m.set_shader_parameter("sparkle", 0.0 if tier == 2 else 2.6)
 		_rim_mats[tier] = m
 	return _rim_mats[tier]
 
@@ -267,12 +264,12 @@ func _brighten(m: MeshInstance3D, tier: int) -> void:
 		var key := "%d/%d" % [base.get_instance_id(), tier]
 		if not _bright_cache.has(key):
 			var b: StandardMaterial3D = base.duplicate()
-			b.albedo_color = base.albedo_color.lightened([0.0, 0.22, 0.2, 0.25][tier])
+			b.albedo_color = base.albedo_color.lightened([0.0, 0.08, 0.2, 0.3][tier])
 			b.emission_enabled = true
 			b.emission = base.albedo_color
 			if base.albedo_texture:
 				b.emission_texture = base.albedo_texture
-			b.emission_energy_multiplier = [0.0, 0.5, 0.4, 0.75][tier]
+			b.emission_energy_multiplier = [0.0, 0.15, 0.45, 1.1][tier]
 			if tier >= 2:
 				b.metallic = maxf(base.metallic, 0.75 if tier == 2 else 0.85)
 				b.roughness = minf(base.roughness, 0.28 if tier == 2 else 0.16)
@@ -281,7 +278,7 @@ func _brighten(m: MeshInstance3D, tier: int) -> void:
 		m.set_surface_override_material(i, _bright_cache[key])
 
 
-## A full armor set at +11 (small) or +15 (huge): light rising around the hero in the set's color.
+## A full armor set at +11 (faint) or +15 (strong): light around the hero's body in the set's color.
 func _update_aura(equipment: Dictionary) -> void:
 	var a := GameData.set_aura(equipment)
 	var key := "%s/%d" % [a["set"], a["tier"]]
@@ -324,41 +321,24 @@ static func build_aura(color: Color, tier: int) -> Node3D:
 	var root := Node3D.new()
 	root.name = "SetAura"
 	var big := tier >= 2
-	var ring_m := ShaderMaterial.new()
-	ring_m.shader = _shader(AURA_RING_SHADER)
-	ring_m.set_shader_parameter("color", color)
-	ring_m.set_shader_parameter("strength", 1.3 if big else 0.9)
-	var plane := PlaneMesh.new()
-	plane.size = Vector2.ONE * (3.0 if big else 1.7)
-	var ring := MeshInstance3D.new()
-	ring.mesh = plane
-	ring.material_override = ring_m
-	ring.position.y = 0.04
-	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	root.add_child(ring)
-	if big:
-		var col_m := ShaderMaterial.new()
-		col_m.shader = _shader(AURA_COLUMN_SHADER)
-		col_m.set_shader_parameter("color", color)
-		col_m.set_shader_parameter("strength", 0.8)
-		var cyl := CylinderMesh.new()
-		cyl.radial_segments = 20
-		cyl.rings = 1
-		cyl.top_radius = 0.55
-		cyl.bottom_radius = 1.15
-		cyl.height = 5.0
-		cyl.cap_top = false
-		cyl.cap_bottom = false
-		var column := MeshInstance3D.new()
-		column.mesh = cyl
-		column.material_override = col_m
-		column.position.y = 2.5
-		column.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		root.add_child(column)
-	# sparks rising from the feet
+	var halo_m := ShaderMaterial.new()
+	halo_m.shader = _shader(AURA_HALO_SHADER)
+	halo_m.set_shader_parameter("color", color)
+	halo_m.set_shader_parameter("strength", 1.5 if big else 0.45)
+	halo_m.set_shader_parameter("flames", 1.0 if big else 0.0)
+	var quad_h := QuadMesh.new()
+	quad_h.size = Vector2(1.9, 2.5) if big else Vector2(1.35, 2.1)
+	var halo := MeshInstance3D.new()
+	halo.name = "Halo"
+	halo.mesh = quad_h
+	halo.material_override = halo_m
+	halo.position.y = 1.05
+	halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(halo)
+	# motes of light drifting up around the body
 	var p := CPUParticles3D.new()
 	var quad := QuadMesh.new()
-	quad.size = Vector2(0.07, 0.07)
+	quad.size = Vector2.ONE * (0.06 if big else 0.04)
 	var pm := StandardMaterial3D.new()
 	pm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	pm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
@@ -368,25 +348,24 @@ static func build_aura(color: Color, tier: int) -> Node3D:
 	pm.albedo_texture = _soft_dot()
 	quad.material = pm
 	p.mesh = quad
-	p.amount = 28 if big else 10
-	p.lifetime = 2.2 if big else 1.2
-	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_RING
-	p.emission_ring_axis = Vector3.UP
-	p.emission_ring_radius = 0.9 if big else 0.6
-	p.emission_ring_inner_radius = 0.5 if big else 0.3
-	p.emission_ring_height = 0.05
+	p.amount = 22 if big else 6
+	p.lifetime = 1.8
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	p.emission_box_extents = Vector3(0.45, 0.75, 0.45) if big else Vector3(0.35, 0.65, 0.35)
 	p.direction = Vector3.UP
-	p.spread = 8.0
+	p.spread = 25.0
 	p.gravity = Vector3.ZERO
-	p.initial_velocity_min = 1.2 if big else 0.6
-	p.initial_velocity_max = 2.4 if big else 1.0
+	p.initial_velocity_min = 0.15
+	p.initial_velocity_max = 0.45 if big else 0.3
 	p.scale_amount_min = 0.6
 	p.scale_amount_max = 1.4
 	var g := Gradient.new()
-	g.set_color(0, Color(color.r, color.g, color.b, 1.0).lightened(0.4))
-	g.set_color(1, Color(color.r, color.g, color.b, 0.0))
+	var bright := Color(color.r, color.g, color.b, 1.0 if big else 0.5).lightened(0.45)
+	g.set_color(0, Color(bright, 0.0))
+	g.set_color(1, Color(bright, 0.0))
+	g.add_point(0.25, bright)
 	p.color_ramp = g
-	p.position.y = 0.1
+	p.position.y = 1.0
 	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(p)
 	return root

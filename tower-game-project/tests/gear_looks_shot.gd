@@ -1,6 +1,6 @@
 extends SceneTree
 ## Screenshots of upgraded gear (needs a window): the hero in a full Ferro set at +7, +11 and
-## +15 (the huge aura), in the camp and on floor 1:
+## +15 (the strong aura), in the camp and on floor 1:
 ##   godot --path . -s res://tests/gear_looks_shot.gd -- <output_dir>
 
 const TEST_SAVE := "user://screenshot_save.json"
