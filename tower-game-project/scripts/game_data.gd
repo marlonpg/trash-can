@@ -254,19 +254,19 @@ const ITEM_BASES := {
 	"lanca": {"slot": "weapon", "name": "Lança", "model": "lanca", "damage": 1.1},
 	"espada": {"slot": "weapon", "name": "Espada", "model": "espada", "damage": 1.15},
 	"machado": {"slot": "weapon", "name": "Machado", "model": "machado", "damage": 1.25, "min_level": 4},
-	"capuz": {"slot": "helmet", "name": "Capuz de Couro", "model": "helm_leather", "armor": 3},
-	"elmo": {"slot": "helmet", "name": "Elmo de Ferro", "model": "helm_iron", "armor": 6},
+	"capuz": {"slot": "helmet", "name": "Capuz de Couro", "model": "helm_leather", "armor": 3, "set": "couro"},
+	"elmo": {"slot": "helmet", "name": "Elmo de Ferro", "model": "helm_iron", "armor": 6, "set": "ferro"},
 	"elmo_cornudo": {"slot": "helmet", "name": "Elmo Cornudo", "model": "helm_horned", "armor": 9, "min_level": 4},
 	# body gear (models: art/scripts/body_gear.py). The leather jerkin keeps the cloth sleeves.
-	"gibao": {"slot": "armor", "name": "Gibão de Couro", "model": "gibao", "armor": 4, "hides": []},
-	"couraca": {"slot": "armor", "name": "Couraça de Ferro", "model": "couraca", "armor": 8, "min_level": 2},
+	"gibao": {"slot": "armor", "name": "Gibão de Couro", "model": "gibao", "armor": 4, "hides": [], "set": "couro"},
+	"couraca": {"slot": "armor", "name": "Couraça de Ferro", "model": "couraca", "armor": 8, "min_level": 2, "set": "ferro"},
 	"peitoral_onca": {"slot": "armor", "name": "Peitoral da Onça", "model": "peitoral_onca", "armor": 12, "min_level": 4},
-	"luvas_couro": {"slot": "gloves", "name": "Luvas de Couro", "model": "luvas_couro", "armor": 2},
-	"manoplas": {"slot": "gloves", "name": "Manoplas de Ferro", "model": "manoplas", "armor": 5, "min_level": 3},
-	"calca_couro": {"slot": "pants", "name": "Calça de Couro", "model": "calca_couro", "armor": 3},
-	"perneiras": {"slot": "pants", "name": "Perneiras de Malha", "model": "perneiras", "armor": 7, "min_level": 3},
-	"botas_couro": {"slot": "boots", "name": "Botas de Couro", "model": "botas_couro", "armor": 2},
-	"grevas": {"slot": "boots", "name": "Grevas de Ferro", "model": "grevas", "armor": 5, "min_level": 3},
+	"luvas_couro": {"slot": "gloves", "name": "Luvas de Couro", "model": "luvas_couro", "armor": 2, "set": "couro"},
+	"manoplas": {"slot": "gloves", "name": "Manoplas de Ferro", "model": "manoplas", "armor": 5, "min_level": 3, "set": "ferro"},
+	"calca_couro": {"slot": "pants", "name": "Calça de Couro", "model": "calca_couro", "armor": 3, "set": "couro"},
+	"perneiras": {"slot": "pants", "name": "Perneiras de Malha", "model": "perneiras", "armor": 7, "min_level": 3, "set": "ferro"},
+	"botas_couro": {"slot": "boots", "name": "Botas de Couro", "model": "botas_couro", "armor": 2, "set": "couro"},
+	"grevas": {"slot": "boots", "name": "Grevas de Ferro", "model": "grevas", "armor": 5, "min_level": 3, "set": "ferro"},
 	# jewelry: no armor, always magic or better (Diablo rule)
 	"dente_onca": {"slot": "amulet", "name": "Dente de Onça", "model": "dente_onca"},
 	"muiraquita": {"slot": "amulet", "name": "Muiraquitã", "model": "muiraquita", "min_level": 3},
@@ -403,15 +403,58 @@ static func item_hides(item: Dictionary) -> Array:
 	return base.get("hides", SLOTS[item_slot(item)]["hides"])
 
 
-## Mu-style upgrade glow: 0 none, 1 at +7, 2 at +9, 3 at +12.
+## Mu Online style look of upgraded gear (weapon and armor pieces, character_rig.gd):
+## 0 plain, 1 at +7 brighter, 2 at +11 shiny and reflective with a soft rim of light,
+## 3 at +15 very bright, strong rim and sparkles.
 static func glow_tier(plus: int) -> int:
-	if plus >= 12:
+	if plus >= 15:
 		return 3
-	if plus >= 9:
+	if plus >= 11:
 		return 2
 	if plus >= 7:
 		return 1
 	return 0
+
+
+## Armor sets: the same family on all five pieces. With every piece at +11 the hero gets a
+## small aura, at +15 a huge one (the weapon doesn't count). Mu Online's set glow.
+const SETS := {
+	"couro": {"name": "Couro", "color": Color(1.0, 0.62, 0.25)},
+	"ferro": {"name": "Ferro", "color": Color(0.5, 0.75, 1.0)},
+}
+const SET_SLOTS := ["helmet", "armor", "gloves", "pants", "boots"]
+const AURA_SMALL_PLUS := 11
+const AURA_BIG_PLUS := 15
+
+
+static func item_set(item: Dictionary) -> String:
+	return ITEM_BASES.get(item.get("base", ""), {}).get("set", "")
+
+
+## {"set": id or "", "tier": 0 none / 1 small / 2 huge, "pieces": worn pieces of the most-worn set}
+static func set_aura(equipment: Dictionary) -> Dictionary:
+	var counts := {}
+	for slot in SET_SLOTS:
+		var id := item_set(equipment.get(slot, {}))
+		if id != "":
+			counts[id] = counts.get(id, 0) + 1
+	var best := ""
+	for id in counts:
+		if best == "" or counts[id] > counts[best]:
+			best = id
+	var out := {"set": best, "tier": 0, "pieces": counts.get(best, 0)}
+	if out["pieces"] < SET_SLOTS.size():
+		return out
+	var low := 999
+	for slot in SET_SLOTS:
+		low = mini(low, int(equipment[slot].get("plus", 0)))
+	out["tier"] = 2 if low >= AURA_BIG_PLUS else (1 if low >= AURA_SMALL_PLUS else 0)
+	return out
+
+
+## Weapons and armor pieces can be upgraded with jewels; amulets and rings can't.
+static func can_upgrade(item: Dictionary) -> bool:
+	return not item.is_empty() and not is_jewelry(item)
 
 
 static func bases_for(slot: String, ilvl: int) -> Array:

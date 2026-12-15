@@ -267,8 +267,14 @@ func wear_weapon(amount: float) -> bool:
 	return before > 0.0 and weapon["durability"] <= 0.0
 
 
-func upgrade_info() -> Dictionary:
-	var rule := GameData.upgrade_rule(int(weapon["plus"]))
+## What upgrading `item` (default: the weapon) needs. {"maxed": true} when it can't go further
+## (or is an amulet / ring, which can't be upgraded at all: "jewelry": true).
+func upgrade_info(item: Dictionary = {}) -> Dictionary:
+	if item.is_empty():
+		item = weapon
+	if not GameData.can_upgrade(item):
+		return {"maxed": true, "jewelry": true}
+	var rule := GameData.upgrade_rule(int(item["plus"]))
 	if rule.is_empty():
 		return {"maxed": true}
 	var info := rule.duplicate()
@@ -278,12 +284,18 @@ func upgrade_info() -> Dictionary:
 	return info
 
 
-## Tries to upgrade the equipped weapon.
+## Tries to upgrade an item: worn (`key` = slot, default the weapon) or in the bag (`key` =
+## index). Any weapon or armor piece; never amulets or rings.
 ## Returns {result: "success"|"fail"|"drop"|"destroyed"|"error", message}.
-func upgrade() -> Dictionary:
-	var info := upgrade_info()
+func upgrade(where := "worn", key = "weapon") -> Dictionary:
+	var item := item_at(where, key)
+	if item.is_empty():
+		return {"result": "error", "message": "Nothing to upgrade."}
+	var info := upgrade_info(item)
+	if info.get("jewelry", false):
+		return {"result": "error", "message": "Amulets and rings can't be upgraded."}
 	if info.get("maxed", false):
-		return {"result": "error", "message": "This weapon can't be improved any further."}
+		return {"result": "error", "message": "This can't be improved any further."}
 	var jewel_name: String = GameData.JEWELS[info["jewel"]]["name"]
 	if info["have"] <= 0:
 		return {"result": "error", "message": "You need a %s." % jewel_name}
@@ -291,19 +303,27 @@ func upgrade() -> Dictionary:
 		return {"result": "error", "message": "Not enough gold."}
 	jewels[info["jewel"]] -= 1
 	gold -= info["fee"]
+	var is_weapon := GameData.item_slot(item) == "weapon"
 	var result := {}
 	if rng.randf() < info["chance"]:
-		weapon["plus"] = int(weapon["plus"]) + 1
-		result = {"result": "success", "message": "Success! %s" % GameData.weapon_label(weapon)}
+		item["plus"] = int(item["plus"]) + 1
+		result = {"result": "success", "message": "Success! %s" % (GameData.weapon_label(item) if is_weapon else GameData.item_label(item))}
 	else:
 		match info["fail"]:
 			"drop":
-				weapon["plus"] = max(0, int(weapon["plus"]) - 1)
-				result = {"result": "drop", "message": "The jewel cracked... the weapon dropped to +%d." % weapon["plus"]}
+				item["plus"] = max(0, int(item["plus"]) - 1)
+				result = {"result": "drop", "message": "The jewel cracked... it dropped to +%d." % item["plus"]}
 			"destroy":
-				var lost: String = weapon["name"]
-				weapon = GameData.starter_weapon()
-				result = {"result": "destroyed", "message": "The Abyss consumed your %s! You're left with a rusty facão." % lost}
+				var lost: String = item["name"]
+				if where == "worn" and key == "weapon":
+					weapon = GameData.starter_weapon()
+					result = {"result": "destroyed", "message": "The Abyss consumed your %s! You're left with a rusty facão." % lost}
+				else:
+					if where == "worn":
+						equipment.erase(key)
+					else:
+						bag.remove_at(key)
+					result = {"result": "destroyed", "message": "The Abyss consumed your %s!" % lost}
 			_:
 				result = {"result": "fail", "message": "The upgrade failed."}
 	notify()

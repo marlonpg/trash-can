@@ -858,6 +858,14 @@ func _build_tip() -> void:
 	_tip_box.add_child(_label("Durability %d / %d%s" % [ceil(item["durability"]), item["max_durability"], "  BROKEN" if item["durability"] <= 0.0 else ""], 14, dur_color))
 	for line in GameData.affix_lines(item):
 		_tip_box.add_child(_label("  " + line, 15, AFFIX))
+	var set_id := GameData.item_set(item)
+	if set_id != "":
+		var aura := GameData.set_aura(state.equipment)
+		var worn_n: int = aura["pieces"] if aura["set"] == set_id else 0
+		_tip_box.add_child(_wrap(_label("%s set · you wear %d/%d · all at +11: aura" % [
+			GameData.SETS[set_id]["name"], worn_n, GameData.SET_SLOTS.size()], 13, GameData.SETS[set_id]["color"]), TIP_W - 28.0))
+	if _current == "blacksmith" and where in ["bag", "worn"] and GameData.can_upgrade(item):
+		_tip_box.add_child(_label("← Arumã can upgrade this", 13, GOLD))
 	if where != "worn":
 		var worn_now: Dictionary = state.equipment.get(GameData.item_slot(item), {})
 		if GameData.item_power(item) > GameData.item_power(worn_now):
@@ -1223,38 +1231,54 @@ func _do_stat(id: String, amount: int) -> void:
 func _build_blacksmith() -> void:
 	_subtitle.text = "\"Forty years digging for gold, and I end up fixing blades in a hole. Bring me jewels and I'll make that steel sing.\""
 	var w: Dictionary = state.weapon
-	_section("YOUR WEAPON")
-	var name_l := _label(GameData.weapon_label(w), 24, GameData.RARITY_COLORS[w["rarity"]])
-	name_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_content.add_child(name_l)
-	for line in GameData.affix_lines(w):
-		_content.add_child(_label("   " + line, 18, AFFIX))
 	var dur_color := BAD if w["durability"] <= w["max_durability"] * 0.2 else PARCHMENT
 	var cost: int = state.repair_cost()
-	_row("Durability %d / %d" % [ceil(w["durability"]), w["max_durability"]], dur_color,
+	_row("Your weapon: durability %d / %d" % [ceil(w["durability"]), w["max_durability"]], dur_color,
 		[["REPAIR (%d gold)" % cost if cost > 0 else "REPAIRED", _do_repair, cost == 0 or state.gold < cost]])
 
-	_section("UPGRADE WITH JEWELS")
-	_content.add_child(_label("Your upgrade jewels: " + GameData.jewel_summary(state.jewels, "upgrade"), 18, PARCHMENT))
-	var info: Dictionary = state.upgrade_info()
+	var target := _smith_target()
+	var item: Dictionary = target["item"]
+	_section("UPGRADE WITH JEWELS  —  tap a weapon or armor piece in your inventory")
+	var name_l := _label(GameData.weapon_label(item) if GameData.item_slot(item) == "weapon" else GameData.item_label(item), 24, GameData.RARITY_COLORS[item["rarity"]])
+	name_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_content.add_child(name_l)
+	_content.add_child(_label(("worn · " if target["where"] == "worn" else "in your bag · ") + GameData.item_kind_line(item), 15, DIM))
+	_content.add_child(_label("Your upgrade jewels: " + GameData.jewel_summary(state.jewels, "upgrade"), 17, PARCHMENT))
+	var info: Dictionary = state.upgrade_info(item)
+	if info.get("jewelry", false):
+		_content.add_child(_label("\"Amulets and rings? Those I don't touch. Bring me steel or leather.\"", 18, GOLD))
+		return
 	if info.get("maxed", false):
-		_content.add_child(_label("This weapon is at its maximum: +%d." % GameData.MAX_PLUS, 20, GOLD))
+		_content.add_child(_label("This is at its maximum: +%d." % GameData.MAX_PLUS, 20, GOLD))
 		return
 	var jewel: Dictionary = GameData.JEWELS[info["jewel"]]
 	var risk := "Safe: cannot fail."
 	var risk_color := GOOD
 	if info["fail"] == "drop":
-		risk = "On failure: the weapon DROPS one level."
+		risk = "On failure: it DROPS one level."
 		risk_color = GOLD
 	elif info["fail"] == "destroy":
-		risk = "On failure: the weapon is DESTROYED!"
+		risk = "On failure: it is DESTROYED!"
 		risk_color = BAD
 	var need := _label("+%d  →  +%d      Needs 1 %s (you have %d) + %d gold" % [
-		w["plus"], w["plus"] + 1, jewel["name"], info["have"], info["fee"]], 20, jewel["color"])
+		item["plus"], item["plus"] + 1, jewel["name"], info["have"], info["fee"]], 20, jewel["color"])
 	need.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_content.add_child(need)
 	_row("Chance: %d%%.  %s" % [roundi(info["chance"] * 100.0), risk], risk_color,
 		[["UPGRADE", _do_upgrade, not info["can"]]])
+	var looks := _label("+7 shines brighter · +11 polished, with a rim of light · +15 blazing.\n" +
+		"A full Couro or Ferro set (helmet, armor, gloves, pants, boots) all at +11 gives an aura; at +15 a pillar of light.", 14, DIM)
+	looks.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_content.add_child(looks)
+
+
+## What the blacksmith works on: the item selected in the inventory (bag or worn) or the weapon.
+func _smith_target() -> Dictionary:
+	if _sel.get("where", "") in ["bag", "worn"]:
+		var it := _selected_item()
+		if not it.is_empty():
+			return {"where": _sel["where"], "key": _sel["key"], "item": it}
+	return {"where": "worn", "key": "weapon", "item": state.weapon}
 
 
 func _do_repair() -> void:
@@ -1262,7 +1286,10 @@ func _do_repair() -> void:
 
 
 func _do_upgrade() -> void:
-	var r: Dictionary = state.upgrade()
+	var t := _smith_target()
+	var r: Dictionary = state.upgrade(t["where"], t["key"])
+	if r["result"] == "destroyed":
+		_sel = {}
 	var color := GOOD
 	match r["result"]:
 		"drop", "fail": color = GOLD
@@ -1374,7 +1401,9 @@ func _buttons(list: Array) -> HBoxContainer:
 
 
 func _section(text: String, box: Control = null) -> void:
-	(box if box else _content).add_child(_label(text, 16, SECTION))
+	var l := _label(text, 16, SECTION)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	(box if box else _content).add_child(l)
 
 
 func _row(text: String, color: Color, buttons: Array, box: Control = null, font := 18) -> void:

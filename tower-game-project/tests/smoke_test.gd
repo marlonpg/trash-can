@@ -8,6 +8,7 @@ extends SceneTree
 ## Uses its own save file, so your real save is never touched.
 
 const GameState := preload("res://scripts/game_state.gd")
+const CharacterRig := preload("res://scripts/character_rig.gd")
 const GameData := preload("res://scripts/game_data.gd")
 const Telegraph := preload("res://scripts/telegraph.gd")
 const FloorGenerator := preload("res://scripts/floor_generator.gd")
@@ -98,6 +99,7 @@ func _process(_delta: float) -> bool:
 			test_balance()
 			test_hardcore_and_vault()
 			test_equipment_visuals()
+			test_gear_upgrades_and_sets()
 			print("UI fits the screen")
 			# worst case: full bag and vault, a selected item
 			while main.state.bag.size() < GameState.BAG_SIZE:
@@ -952,6 +954,86 @@ func test_click_to_pick() -> void:
 	r.queue_free()
 
 
+## Every weapon and armor piece can be upgraded (not jewelry); +7/+11/+15 looks; set auras.
+func test_gear_upgrades_and_sets() -> void:
+	print("Gear upgrades and sets")
+	var s := GameState.new()
+	s.save_path = "user://test_sets.json"
+	s.gold = 100000
+	s.jewels["lapis"] = 10
+	var helm := GameData.make_armor("capuz", "Capuz Teste", 3.0, "common")
+	s.equip_item(helm)
+	var armor0: float = GameData.armor_value(helm)
+	check(s.upgrade("worn", "helmet")["result"] == "success" and helm["plus"] == 1 and GameData.armor_value(helm) > armor0, "a helmet can be upgraded with jewels (+1, more armor)")
+	var ring := GameData.random_armor("ring", 3, s.rng)
+	s.bag.append(ring)
+	check(s.upgrade("bag", 0)["result"] == "error" and ring["plus"] == 0, "rings and amulets can't be upgraded")
+	s.bag.clear()
+	var boots := GameData.make_armor("grevas", "Grevas Teste", 5.0, "magic")
+	boots["plus"] = 12
+	s.bag.append(boots)
+	s.jewels["obsidian"] = 50
+	var destroyed := false
+	for i in 60:
+		if s.bag.is_empty():
+			destroyed = true
+			break
+		boots["plus"] = 12
+		s.upgrade("bag", 0)
+	check(destroyed, "a high upgrade can destroy armor in the bag too")
+	# sets
+	var eq := {"weapon": GameData.starter_weapon()}
+	var bases := {"helmet": "capuz", "armor": "gibao", "gloves": "luvas_couro", "pants": "calca_couro", "boots": "botas_couro"}
+	for slot in bases:
+		eq[slot] = GameData.make_armor(bases[slot], "x", 3.0, "common")
+		eq[slot]["plus"] = 11
+	check(GameData.set_aura(eq)["tier"] == 1 and GameData.set_aura(eq)["set"] == "couro", "full Couro set at +11: small aura")
+	eq["boots"]["plus"] = 10
+	check(GameData.set_aura(eq)["tier"] == 0, "one piece below +11: no aura")
+	for slot in bases:
+		eq[slot]["plus"] = 15
+	check(GameData.set_aura(eq)["tier"] == 2, "full set at +15: the huge aura (the weapon doesn't matter)")
+	eq["boots"] = GameData.make_armor("grevas", "x", 5.0, "common")
+	eq["boots"]["plus"] = 15
+	check(GameData.set_aura(eq)["tier"] == 0, "mixing Couro and Ferro pieces: no aura")
+	eq["boots"] = GameData.make_armor("botas_couro", "x", 2.0, "common")
+	eq["boots"]["plus"] = 15
+	# on the hero: brighter / shiny materials, the rim, the aura
+	var rig = main.player.rig
+	var saved: Dictionary = main.state.equipment.duplicate()
+	main.state.equipment = eq
+	rig.set_equipment(eq)
+	check(rig.aura_tier() == 2, "the hero wears the huge aura")
+	var shiny := false
+	var rimmed := false
+	for m in rig.item_node("helmet").find_children("*", "MeshInstance3D", true, false):
+		var mat = m.get_surface_override_material(0)
+		shiny = shiny or (mat is StandardMaterial3D and mat.emission_enabled and mat.metallic >= 0.8)
+		rimmed = rimmed or m.material_overlay == CharacterRig.rim_material(3)
+	check(shiny and rimmed, "+15 gear shines (emissive, polished, rim of light)")
+	eq["helmet"]["plus"] = 7
+	rig.set_equipment(eq)
+	var bright := false
+	var no_rim := true
+	for m in rig.item_node("helmet").find_children("*", "MeshInstance3D", true, false):
+		var mat = m.get_surface_override_material(0)
+		bright = bright or (mat is StandardMaterial3D and mat.emission_enabled)
+		no_rim = no_rim and m.material_overlay == null
+	check(bright and no_rim and rig.aura_tier() == 0, "+7 is only brighter; the set aura goes away below +11")
+	main.state.equipment = saved
+	rig.set_equipment(saved)
+	# the blacksmith works on what you select
+	var ui = main.camp_ui
+	main.state.equip_item(GameData.make_armor("elmo", "Elmo Teste", 6.0, "common"))
+	ui.open("blacksmith")
+	ui._sel = {"where": "worn", "key": "helmet"}
+	check(ui._smith_target()["item"] == main.state.equipment["helmet"], "the blacksmith upgrades the item selected in the inventory")
+	ui.close_panel()
+	main.state.equipment.erase("helmet")
+	main.state.equipment.merge(saved, true)
+	rig.set_equipment(main.state.equipment)
+
+
 ## XP curve, attributes, monster levels and loot (the numbers in BALANCE.md).
 func test_balance() -> void:
 	print("Balance")
@@ -1477,10 +1559,10 @@ func test_equipment_visuals() -> void:
 	check(hp_before - p.hp < loss_bare - 0.5, "armor reduces damage (%.1f -> %.1f)" % [loss_bare, hp_before - p.hp])
 	rig.flash(false)  # end the hit flash so the glow checks see the real overlay
 
-	st.weapon["plus"] = 9
+	st.weapon["plus"] = 11
 	st.notify()
 	var mesh = rig.item_node("weapon").find_children("*", "MeshInstance3D", true, false)[0]
-	check(mesh.material_overlay != null and mesh.material_overlay.blend_mode == BaseMaterial3D.BLEND_MODE_ADD, "a +9 weapon glows (Mu style)")
+	check(mesh.material_overlay == CharacterRig.rim_material(2), "a +11 weapon gets the rim of light (Mu style)")
 	st.weapon["plus"] = 3
 	st.notify()
 	mesh = rig.item_node("weapon").find_children("*", "MeshInstance3D", true, false)[0]

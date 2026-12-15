@@ -163,6 +163,21 @@ Items remember their item level (`ilvl`), which sets the affix ranges of craftin
 - **Starting weapon:** the rusty Facão (6 damage).
 - **River trader:** sells items at the highest monster level of your best floor.
 
+**Upgrades (+1 … +15, `GameState.upgrade`, `GameData.upgrade_rule`):** Arumã upgrades any weapon
+or armor piece, worn or in the bag (not amulets or rings). Each + gives +10% damage (weapons) or
++10% armor (armor pieces). The jewel, chance and fee depend only on the current +:
+Lapis to +6 (safe), Carnelian +6 → +9 (50%, failure drops one level), Obsidian +9 → +15
+(40% down to 15%, failure destroys the item; a destroyed weapon leaves the rusty facão).
+
+**Upgrade looks (`GameData.glow_tier`, Mu Online style):** +7 brighter; +11 polished and reflective
+with a soft rim of light; +15 blazing, with a strong rim and glints.
+
+**Sets and auras (`GameData.SETS`, `set_aura`):** Couro (Capuz, Gibão, Luvas, Calça, Botas de
+Couro) and Ferro (Elmo, Couraça, Manoplas, Perneiras, Grevas). Wearing all five pieces of one
+set with every piece at +11 or more gives a small aura (a glowing ring and rising sparks in the
+set's color); every piece at +15 gives the huge aura, a pillar of light from the ground up.
+The weapon doesn't count. Elmo Cornudo and Peitoral da Onça belong to no set yet.
+
 ## Hardcore death
 
 **Bag:** 24 squares. An item takes one; each jewel kind you carry is one stack (one square,

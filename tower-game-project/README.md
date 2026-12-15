@@ -11,7 +11,7 @@ people trapped there. The only way out is to climb the tower.
 ### The cave camp (hub)
 | Who | What |
 |---|---|
-| **Arumã**, o ferreiro (the blacksmith) | Repairs your weapon; upgrades it with jewels |
+| **Arumã**, o ferreiro (the blacksmith) | Repairs your weapon; upgrades any weapon or armor piece with jewels (+1…+15). +7 shines, +11 gleams, +15 blazes; a full Couro or Ferro set at +11 / +15 gives an aura |
 | **Ubirajara**, o comerciante (the trader) | Sells items (restocks after each climb), shown next to your inventory: drag or double-tap to buy, right-click or drag to his panel to sell |
 | **Potira**, a curandeira (the healer) | Heals for free; sells potions (25 gold) |
 | **The Tower Gate** | Start on any floor you have already reached |

@@ -26,6 +26,7 @@ const WildsGenerator := preload("res://scripts/wilds_generator.gd")
 const GameState := preload("res://scripts/game_state.gd")
 const Camp := preload("res://scripts/camp.gd")
 const CampUI := preload("res://scripts/camp_ui.gd")
+const CharacterRig := preload("res://scripts/character_rig.gd")
 
 const BOSS_FLOOR := 5
 ## The tower's first floors follow the Amazon from the forest floor up to the giants
@@ -1292,6 +1293,27 @@ func _warmup_shaders() -> void:
 		var mi := FX.mesh_instance(FX.box(Vector3.ONE * 0.2), kinds[i], Vector3(i * 0.1 - 0.3, 1.0, 0))
 		mi.material_overlay = add  # monsters flash with an additive overlay pass
 		holder.add_child(mi)
+	# upgraded gear: shiny emissive metal, the +11 / +15 rim of light, the set auras
+	# (the real item materials, brightened like character_rig does: every variant they compile to)
+	var rig_mats: Array = []
+	for m in player.rig._all_meshes():
+		if m.mesh:
+			for i in m.mesh.get_surface_count():
+				var base = m.get_active_material(i)
+				if base is StandardMaterial3D and not rig_mats.has(base):
+					rig_mats.append(base)
+	for base in rig_mats.slice(0, 6):
+		for tier in [1, 3]:
+			var shiny: StandardMaterial3D = base.duplicate()
+			shiny.emission_enabled = true
+			if base.albedo_texture:
+				shiny.emission_texture = base.albedo_texture
+			shiny.metallic = 0.8 if tier == 3 else base.metallic
+			var gear_box := FX.mesh_instance(FX.box(Vector3.ONE * 0.2), shiny, up)
+			gear_box.material_overlay = CharacterRig.rim_material(3) if tier == 3 else null
+			holder.add_child(gear_box)
+	for t in [1, 2]:
+		holder.add_child(CharacterRig.build_aura(Color.WHITE, t))
 	# damage numbers / loot text at every size the game uses (glyphs are rasterized per size)
 	for fs in [32, 40, 44, 48, 52, 72]:
 		FX.floating_text(holder, up, "0123456789!+ xp gold", Color.WHITE, fs, fs == 72)

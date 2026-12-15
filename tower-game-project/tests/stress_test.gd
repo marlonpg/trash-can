@@ -58,6 +58,7 @@ func _initialize() -> void:
 		{"name": "drops", "frames": 300, "setup": _clear_enemies, "tick": _tick_drops},
 		{"name": "skill", "frames": 300, "setup": _setup_crowd.bind(false), "tick": _tick_skill},
 		{"name": "crowd-inv", "frames": 240, "setup": _setup_crowd_inventory, "tick": _tick_crowd_inventory},
+		{"name": "crowd-aura", "frames": 240, "setup": _setup_crowd_aura, "tick": func(_f): return ""},
 		{"name": "crowd-noai", "frames": 240, "setup": _setup_crowd_mode.bind("noai"), "tick": func(_f): return ""},
 		{"name": "crowd-frozen", "frames": 240, "setup": _setup_crowd_mode.bind("frozen"), "tick": func(_f): return ""},
 		{"name": "camp", "frames": 240, "setup": func(): main.enter_camp(), "tick": _tick_walk},
@@ -194,6 +195,18 @@ func _setup_crowd(kill_easy: bool) -> void:
 	_clear_enemies()
 	for i in crowd:
 		_spawn_near(kill_easy)
+
+
+## A crowd around a hero in a full +15 Ferro set: shiny gear, rim of light and the huge aura.
+func _setup_crowd_aura() -> void:
+	_setup_crowd(false)
+	var GD = load("res://scripts/game_data.gd")
+	for base in ["elmo", "couraca", "manoplas", "perneiras", "grevas"]:
+		var it: Dictionary = GD.make_armor(base, "x", 8.0, "magic")
+		it["plus"] = 15
+		main.state.equip_item(it)
+	main.state.weapon["plus"] = 15
+	main.state.notify()
 
 
 ## A crowd fighting you while the inventory is open (the game no longer pauses for it): the
