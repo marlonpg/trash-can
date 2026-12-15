@@ -246,33 +246,25 @@ const SLOTS := {
 ##   model: res://assets/models/items/<model>.glb (built by art/scripts/build_items.py)
 ##   damage: weapon damage multiplier; armor: helmet base armor
 ##   min_level: only drops from monsters of this level up; hides: overrides the slot's "hides"
-## To add an item: model it in build_items.py, export it (make_models.py), add a line here.
-const ITEM_BASES := {
-	"facao": {"slot": "weapon", "name": "Facão", "model": "facao", "damage": 1.0},
-	"adaga": {"slot": "weapon", "name": "Adaga", "model": "adaga", "damage": 0.85},
-	"clava": {"slot": "weapon", "name": "Clava", "model": "clava", "damage": 1.05},
-	"lanca": {"slot": "weapon", "name": "Lança", "model": "lanca", "damage": 1.1},
-	"espada": {"slot": "weapon", "name": "Espada", "model": "espada", "damage": 1.15},
-	"machado": {"slot": "weapon", "name": "Machado", "model": "machado", "damage": 1.25, "min_level": 4},
-	"capuz": {"slot": "helmet", "name": "Capuz de Couro", "model": "helm_leather", "armor": 3, "set": "couro"},
-	"elmo": {"slot": "helmet", "name": "Elmo de Ferro", "model": "helm_iron", "armor": 6, "set": "ferro"},
-	"elmo_cornudo": {"slot": "helmet", "name": "Elmo Cornudo", "model": "helm_horned", "armor": 9, "min_level": 4},
-	# body gear (models: art/scripts/body_gear.py). The leather jerkin keeps the cloth sleeves.
-	"gibao": {"slot": "armor", "name": "Gibão de Couro", "model": "gibao", "armor": 4, "hides": [], "set": "couro"},
-	"couraca": {"slot": "armor", "name": "Couraça de Ferro", "model": "couraca", "armor": 8, "min_level": 2, "set": "ferro"},
-	"peitoral_onca": {"slot": "armor", "name": "Peitoral da Onça", "model": "peitoral_onca", "armor": 12, "min_level": 4},
-	"luvas_couro": {"slot": "gloves", "name": "Luvas de Couro", "model": "luvas_couro", "armor": 2, "set": "couro"},
-	"manoplas": {"slot": "gloves", "name": "Manoplas de Ferro", "model": "manoplas", "armor": 5, "min_level": 3, "set": "ferro"},
-	"calca_couro": {"slot": "pants", "name": "Calça de Couro", "model": "calca_couro", "armor": 3, "set": "couro"},
-	"perneiras": {"slot": "pants", "name": "Perneiras de Malha", "model": "perneiras", "armor": 7, "min_level": 3, "set": "ferro"},
-	"botas_couro": {"slot": "boots", "name": "Botas de Couro", "model": "botas_couro", "armor": 2, "set": "couro"},
-	"grevas": {"slot": "boots", "name": "Grevas de Ferro", "model": "grevas", "armor": 5, "min_level": 3, "set": "ferro"},
-	# jewelry: no armor, always magic or better (Diablo rule)
-	"dente_onca": {"slot": "amulet", "name": "Dente de Onça", "model": "dente_onca"},
-	"muiraquita": {"slot": "amulet", "name": "Muiraquitã", "model": "muiraquita", "min_level": 3},
-	"anel_osso": {"slot": "ring", "name": "Anel de Osso", "model": "anel_osso"},
-	"anel_ouro": {"slot": "ring", "name": "Anel de Ouro", "model": "anel_ouro", "min_level": 3},
-}
+## To add an item: use the backoffice (or model it in build_items.py, export it with
+## make_models.py and add an entry to data/items.json).
+const ITEMS_JSON := "res://data/items.json"
+## Item bases are data: data/items.json (managed by the backoffice, see backoffice/README.md).
+## Each entry: id, slot, name, model, damage (weapons) or armor, optional set, min_level, hides, desc.
+static var ITEM_BASES: Dictionary = _load_item_bases()
+
+
+static func _load_item_bases() -> Dictionary:
+	var out := {}
+	var res: JSON = load(ITEMS_JSON)
+	for entry in res.data["items"]:
+		var b: Dictionary = entry.duplicate()
+		var id: String = b["id"]
+		b.erase("id")
+		if b.has("min_level"):
+			b["min_level"] = int(b["min_level"])
+		out[id] = b
+	return out
 const RARE_NAMES := {
 	"weapon": ["Presa de Jaguar", "Raiz Ancestral", "Fúria do Igapó", "Lâmina da Lua"],
 	"helmet": ["Coroa de Espinhos", "Elmo do Afogado", "Máscara do Pajé", "Crânio do Caçador"],

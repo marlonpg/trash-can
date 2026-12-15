@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tower Backoffice — Items</title>
+<link rel="stylesheet" href="/static/style.css">
+<script type="module" src="https://ajax.googleapis.com/ajax/libs/model-viewer/3.5.0/model-viewer.min.js"></script>
+</head>
+<body>
+<header>
+  <h1>Tower Backoffice <span>items</span></h1>
+  <div id="tools"></div>
+  <button id="smoke" title="Run the game's headless smoke test">Run smoke test</button>
+</header>
+<main>
+  <aside>
+    <div class="filters">
+      <input id="search" placeholder="Search name or id…">
+      <select id="f-slot"><option value="">All slots</option></select>
+      <select id="f-status"><option value="">All statuses</option></select>
+    </div>
+    <button id="new" class="primary">+ New item</button>
+    <ul id="list"></ul>
+  </aside>
+  <section id="detail">
+    <div class="empty">Pick an item on the left, or create a new one.</div>
+  </section>
+</main>
+
+<template id="tpl-detail">
+  <div class="head">
+    <img class="icon" alt="">
+    <div>
+      <h2 class="title"></h2>
+      <div class="sub"></div>
+    </div>
+    <div class="pipeline"></div>
+  </div>
+  <div class="cols">
+    <form class="card form">
+      <h3>Details</h3>
+      <div class="grid">
+        <label>Id <input name="id" required pattern="[a-z][a-z0-9_]{1,40}"></label>
+        <label>Model id <input name="model" pattern="[a-z][a-z0-9_]{1,40}"></label>
+        <label class="wide">Name (in game) <input name="name" required></label>
+        <label>Slot <select name="slot"></select></label>
+        <label>Set <select name="set_id"><option value="">— none —</option></select></label>
+        <label class="stat-damage">Damage × <input name="damage" type="number" step="0.05" min="0.3" max="3"></label>
+        <label class="stat-armor">Base armor <input name="armor" type="number" step="0.5" min="0" max="200"></label>
+        <label>Min. level <input name="min_level" type="number" min="1" max="99" placeholder="1"></label>
+        <label>Status <select name="status"></select></label>
+        <label class="wide">Description <small>(on the item card in game)</small>
+          <textarea name="desc" rows="2"></textarea></label>
+        <label class="wide">Art brief <small>(what it looks like: shapes, materials, colors)</small>
+          <textarea name="art_brief" rows="3"></textarea></label>
+        <label class="wide">Notes <small>(design notes, ideas)</small>
+          <textarea name="notes" rows="2"></textarea></label>
+      </div>
+      <div class="row">
+        <button type="submit" class="primary">Save</button>
+        <button type="button" class="danger delete">Delete</button>
+        <span class="msg"></span>
+      </div>
+      <details class="json"><summary>What the game gets (data/items.json)</summary><pre></pre></details>
+    </form>
+
+    <div class="card art">
+      <h3>Art</h3>
+      <div class="steps">
+        <div class="step">
+          <b>1 · Concept</b>
+          <div class="shot concept"><span>no concept yet</span></div>
+          <div class="row">
+            <button class="gen-concept" title="Claude draws a pixel-art concept with LibreSprite">Generate (AI)</button>
+            <label class="button">Upload PNG <input type="file" accept="image/png" class="upload" hidden></label>
+          </div>
+        </div>
+        <div class="step">
+          <b>2 · 3D model</b>
+          <div class="shot viewer"><span>no model yet</span></div>
+          <div class="row">
+            <button class="gen-model" title="Claude writes the Blender builder and exports the model + icon">Build model (AI)</button>
+            <button class="gen-preview" title="Render the hero wearing it (Blender, no AI)">Re-render previews</button>
+          </div>
+        </div>
+        <div class="step">
+          <b>3 · On the hero</b>
+          <div class="previews">
+            <div class="shot pv-game"><span>game camera</span></div>
+            <div class="shot pv-front"><span>front</span></div>
+          </div>
+        </div>
+      </div>
+      <label class="wide">Feedback for the next AI run <small>(e.g. "blade longer, darker wood, add a feather")</small>
+        <textarea class="feedback" rows="2"></textarea></label>
+      <div class="problems"></div>
+      <div class="row">
+        <button class="publish primary">Publish to game</button>
+        <button class="unpublish">Remove from game</button>
+      </div>
+    </div>
+  </div>
+  <div class="card jobs">
+    <h3>Jobs</h3>
+    <ul class="job-list"></ul>
+    <pre class="log"></pre>
+  </div>
+</template>
+<script src="/static/app.js"></script>
+</body>
+</html>

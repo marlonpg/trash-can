@@ -87,6 +87,48 @@ def clava(P):
     return parts
 
 
+def arco_curto(P):
+    """Arco Curto: short recurve hunting bow of dark wood, palm-fiber bindings, bone tips.
+    The bow lies in the XZ plane so its curve reads from the high camera: the grip is at the
+    origin, the limbs sweep back towards -X (the string side, away from the hero's body when in
+    the right hand) and the recurved tips flick forward again. ~1.1 m tip to tip."""
+    def limb_pts(s):
+        # s = +1 upper limb, -1 lower limb
+        return [(-d, 0.0, z * s) for d, z in ((0.0, 0.065), (0.018, 0.17), (0.05, 0.28), (0.085, 0.38),
+                                               (0.1, 0.44), (0.095, 0.49), (0.075, 0.525))]
+
+    radii = [0.016, 0.015, 0.013, 0.011, 0.009, 0.0075, 0.006]
+    parts = [lathe("grip", [(-0.085, 0.02, 0.017), (-0.06, 0.023, 0.02), (0.06, 0.023, 0.02),
+                            (0.085, 0.02, 0.017)], P["WOOD"], segs=8)]
+    for s in (1, -1):
+        limb = tube(f"limb{s}", limb_pts(s), radii, P["WOOD"], segs=6)
+        for v in limb.data.vertices:  # limbs are flat: wide across Y, thin in the bow plane
+            v.co.y *= 1.5
+        parts.append(limb)
+        tip_base = limb_pts(s)[-1]
+        tip = lathe(f"tip{s}", [(0.0, 0.009, 0.009), (0.03, 0.0035, 0.0035), (0.045, 0.0, 0.0)],
+                    P["BONE"], segs=6)
+        place_along(tip, (tip_base[0] - 0.003, 0.0, tip_base[2] - 0.006 * s),
+                    (tip_base[0] + 0.035, 0.0, tip_base[2] + 0.03 * s))
+        parts.append(tip)
+        # palm-fiber lashing where the limb leaves the grip and below the tip
+        parts.append(tube(f"lash{s}", [(-0.004, 0.0, 0.085 * s), (-0.012, 0.0, 0.13 * s)],
+                          [0.019, 0.017], P["LEATHER"], segs=6, smooth=False))
+        parts.append(tube(f"knot{s}", [(-0.098, 0.0, 0.425 * s), (-0.1, 0.0, 0.45 * s)],
+                          [0.012, 0.011], P["LEATHER"], segs=6, smooth=False))
+    # palm-fiber wrap on the grip and a short dangling tassel
+    parts.append(lathe("wrap", [(-0.065, 0.026, 0.023), (-0.02, 0.027, 0.024), (0.02, 0.027, 0.024),
+                                (0.065, 0.026, 0.023)], P["LEATHER"], segs=8))
+    parts.append(tube("tassel", [(0.0, -0.024, -0.03), (0.0, -0.034, -0.08), (0.0, -0.03, -0.13)],
+                      [0.006, 0.005, 0.002], P["LEATHER"], segs=4, smooth=False))
+    # sinew string between the tips (on the -X side)
+    top, bottom = limb_pts(1)[-1], limb_pts(-1)[-1]
+    parts.append(tube("string", [(top[0] - 0.006, 0.0, top[2] - 0.004), (-0.08, 0.0, 0.0),
+                                 (bottom[0] - 0.006, 0.0, bottom[2] + 0.004)],
+                      [0.0035, 0.0035, 0.0035], P["BONE"], segs=4, smooth=False))
+    return parts
+
+
 # ----------------------------------------------------------------------------- helmets
 
 def helm_leather(P):
@@ -159,6 +201,7 @@ ITEMS = {
     "lanca": (lanca, "weapon"),
     "machado": (machado, "weapon"),
     "clava": (clava, "weapon"),
+    "arco_curto": (arco_curto, "weapon"),
     "helm_leather": (helm_leather, "helmet"),
     "helm_iron": (helm_iron, "helmet"),
     "helm_horned": (helm_horned, "helmet"),

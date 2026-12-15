@@ -977,6 +977,9 @@ func _card(box: VBoxContainer, item: Dictionary, vs: Dictionary = {}) -> void:
 	box.add_child(_label("Durability %d / %d%s" % [ceil(item["durability"]), item["max_durability"], "  BROKEN" if item["durability"] <= 0.0 else ""], 14, dur_color))
 	for line in GameData.affix_lines(item):
 		box.add_child(_label("  " + line, 15, AFFIX))
+	var desc: String = GameData.ITEM_BASES.get(item.get("base", ""), {}).get("desc", "")
+	if desc != "":
+		box.add_child(_wrap(_label(desc, 13, DIM), TIP_W - 28.0))
 	var set_id := GameData.item_set(item)
 	if set_id != "":
 		var aura := GameData.set_aura(state.equipment)

@@ -963,6 +963,16 @@ func test_inventory_ui() -> void:
 		if not ResourceLoader.exists("res://assets/icons/items/%s.png" % GameData.ITEM_BASES[id]["model"]):
 			no_icon.append(id)
 	check(no_icon.is_empty(), "every item base has an inventory icon %s" % str(no_icon))
+	var bad_bases: Array = []
+	for id in GameData.ITEM_BASES:
+		var b: Dictionary = GameData.ITEM_BASES[id]
+		if not GameData.SLOTS.has(b.get("slot", "")) or b.get("name", "") == "" or b.get("desc", "") == "" \
+				or (b["slot"] == "weapon" and not b.has("damage")) \
+				or (not GameData.SLOTS[b["slot"]].get("jewelry", false) and b["slot"] != "weapon" and not b.has("armor")) \
+				or (b.has("set") and not GameData.SETS.has(b["set"])):
+			bad_bases.append(id)
+	check(GameData.ITEM_BASES.size() >= 22 and bad_bases.is_empty(),
+		"data/items.json loads %d item bases, each with slot, name, stat and description %s" % [GameData.ITEM_BASES.size(), bad_bases])
 
 
 ## Path of Exile / Mu style loot: tap an item's name, the hero walks over and takes it.

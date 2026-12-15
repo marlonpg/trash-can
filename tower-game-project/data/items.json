@@ -1,0 +1,197 @@
+{
+ "version": 1,
+ "items": [
+  {
+   "id": "facao",
+   "slot": "weapon",
+   "name": "Facão",
+   "model": "facao",
+   "damage": 1.0,
+   "desc": "A rusty machete, the tool every lost traveller carries into the forest."
+  },
+  {
+   "id": "adaga",
+   "slot": "weapon",
+   "name": "Adaga",
+   "model": "adaga",
+   "damage": 0.85,
+   "desc": "A short blade, light and quick. Hunters use it to finish what they trap."
+  },
+  {
+   "id": "clava",
+   "slot": "weapon",
+   "name": "Clava",
+   "model": "clava",
+   "damage": 1.05,
+   "desc": "Hardwood club in the old Tupi way, heavy at the head."
+  },
+  {
+   "id": "lanca",
+   "slot": "weapon",
+   "name": "Lança",
+   "model": "lanca",
+   "damage": 1.1,
+   "desc": "A long fishing spear with a bone tip; keeps teeth and claws away."
+  },
+  {
+   "id": "espada",
+   "slot": "weapon",
+   "name": "Espada",
+   "model": "espada",
+   "damage": 1.15,
+   "desc": "An old colonial sword, still sharp under the rust."
+  },
+  {
+   "id": "machado",
+   "slot": "weapon",
+   "name": "Machado",
+   "model": "machado",
+   "damage": 1.25,
+   "min_level": 4,
+   "desc": "A woodcutter's axe that has cut more than trees."
+  },
+  {
+   "id": "capuz",
+   "slot": "helmet",
+   "name": "Capuz de Couro",
+   "model": "helm_leather",
+   "armor": 3,
+   "set": "couro",
+   "desc": "A leather hood, stained by rain and smoke."
+  },
+  {
+   "id": "elmo",
+   "slot": "helmet",
+   "name": "Elmo de Ferro",
+   "model": "helm_iron",
+   "armor": 6,
+   "set": "ferro",
+   "desc": "A dented iron helm from a forgotten expedition."
+  },
+  {
+   "id": "elmo_cornudo",
+   "slot": "helmet",
+   "name": "Elmo Cornudo",
+   "model": "helm_horned",
+   "armor": 9,
+   "min_level": 4,
+   "desc": "An iron helm crowned with the horns of a forest beast."
+  },
+  {
+   "id": "gibao",
+   "slot": "armor",
+   "name": "Gibão de Couro",
+   "model": "gibao",
+   "armor": 4,
+   "set": "couro",
+   "hides": [],
+   "desc": "A padded leather jerkin, stitched by the survivors in the cave."
+  },
+  {
+   "id": "couraca",
+   "slot": "armor",
+   "name": "Couraça de Ferro",
+   "model": "couraca",
+   "armor": 8,
+   "set": "ferro",
+   "min_level": 2,
+   "desc": "An iron breastplate, heavy and rust-streaked."
+  },
+  {
+   "id": "peitoral_onca",
+   "slot": "armor",
+   "name": "Peitoral da Onça",
+   "model": "peitoral_onca",
+   "armor": 12,
+   "min_level": 4,
+   "desc": "Plates sewn onto jaguar hide. Its old owner still seems to watch."
+  },
+  {
+   "id": "luvas_couro",
+   "slot": "gloves",
+   "name": "Luvas de Couro",
+   "model": "luvas_couro",
+   "armor": 2,
+   "set": "couro",
+   "desc": "Worn leather gloves for gripping wet wood and hilts."
+  },
+  {
+   "id": "manoplas",
+   "slot": "gloves",
+   "name": "Manoplas de Ferro",
+   "model": "manoplas",
+   "armor": 5,
+   "set": "ferro",
+   "min_level": 3,
+   "desc": "Iron gauntlets with riveted fingers."
+  },
+  {
+   "id": "calca_couro",
+   "slot": "pants",
+   "name": "Calça de Couro",
+   "model": "calca_couro",
+   "armor": 3,
+   "set": "couro",
+   "desc": "Thick leather leggings against thorns and ant bites."
+  },
+  {
+   "id": "perneiras",
+   "slot": "pants",
+   "name": "Perneiras de Malha",
+   "model": "perneiras",
+   "armor": 7,
+   "set": "ferro",
+   "min_level": 3,
+   "desc": "Chainmail leggings, they clink in the dark."
+  },
+  {
+   "id": "botas_couro",
+   "slot": "boots",
+   "name": "Botas de Couro",
+   "model": "botas_couro",
+   "armor": 2,
+   "set": "couro",
+   "desc": "Leather boots made for mud and roots."
+  },
+  {
+   "id": "grevas",
+   "slot": "boots",
+   "name": "Grevas de Ferro",
+   "model": "grevas",
+   "armor": 5,
+   "set": "ferro",
+   "min_level": 3,
+   "desc": "Iron greaves that guard the shins from snakes."
+  },
+  {
+   "id": "dente_onca",
+   "slot": "amulet",
+   "name": "Dente de Onça",
+   "model": "dente_onca",
+   "desc": "A jaguar fang on a cord: courage for whoever wears it."
+  },
+  {
+   "id": "muiraquita",
+   "slot": "amulet",
+   "name": "Muiraquitã",
+   "model": "muiraquita",
+   "min_level": 3,
+   "desc": "A green stone frog amulet, a gift of the Icamiabas for luck."
+  },
+  {
+   "id": "anel_osso",
+   "slot": "ring",
+   "name": "Anel de Osso",
+   "model": "anel_osso",
+   "desc": "A ring carved from bone."
+  },
+  {
+   "id": "anel_ouro",
+   "slot": "ring",
+   "name": "Anel de Ouro",
+   "model": "anel_ouro",
+   "min_level": 3,
+   "desc": "A gold ring found on the hand of a climber who never came down."
+  }
+ ]
+}
