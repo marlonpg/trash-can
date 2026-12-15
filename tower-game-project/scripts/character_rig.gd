@@ -33,7 +33,9 @@ var _move_target := 0.0
 var _model: Node3D
 var _sockets := {}    # socket name -> Node3D
 var _parts := {}      # body part name -> MeshInstance3D
-var _equipped := {}   # slot -> {"key": String, "node": Node3D, "glow": Material}
+var _equipped := {}   # slot -> {"key": String, "node": Node3D, "glow": Material, "parts": [MeshInstance3D]}
+var _skeleton: Skeleton3D
+var _bone_att := {}   # bone name -> BoneAttachment3D carrying body gear
 var _flash_mat: StandardMaterial3D
 var _flashing := false
 var _t := 0.0
@@ -53,6 +55,9 @@ static func item_scene(model: String) -> PackedScene:
 func setup(model_scene: PackedScene) -> void:
 	_model = model_scene.instantiate()
 	add_child(_model)
+	var skels := _model.find_children("*", "Skeleton3D", true, false)
+	if not skels.is_empty():
+		_skeleton = skels[0]
 	var players := _model.find_children("*", "AnimationPlayer", true, false)
 	if not players.is_empty():
 		anim = players[0]
@@ -111,22 +116,65 @@ func _show_item(slot: String, item: Dictionary) -> void:
 		return
 	if _equipped.has(slot):
 		var old: Node3D = _equipped[slot]["node"]
-		old.get_parent().remove_child(old)
+		if old.get_parent():
+			old.get_parent().remove_child(old)
 		old.queue_free()
+		for part in _equipped[slot]["parts"]:
+			part.queue_free()
 		_equipped.erase(slot)
 	var scene := item_scene(model)
-	var socket: Node3D = _sockets.get(GameData.SLOTS[slot]["socket"], null)
-	if scene == null or socket == null:
+	var socket_name: String = GameData.SLOTS[slot]["socket"]
+	var socket: Node3D = _sockets.get(socket_name, null)
+	if scene == null or (socket == null and socket_name != ""):
 		return
 	var node: Node3D = scene.instantiate()
 	node.name = "item_" + slot
-	socket.add_child(node)
+	var parts: Array = []
+	if socket_name == "":
+		if _skeleton == null:
+			node.free()
+			return
+		parts = _hang_on_bones(node)
+		_skeleton.add_child(node)  # the empty holder stays in the tree, so it is freed with the hero
+	else:
+		socket.add_child(node)
 	var glow: Material = _glow_material(tier) if tier > 0 else null
-	for m in node.find_children("*", "MeshInstance3D", true, false):
+	var meshes: Array = parts if socket_name == "" else node.find_children("*", "MeshInstance3D", true, false)
+	for m in meshes:
 		m.set_meta("glow", glow)
 		m.material_overlay = _flash_mat if _flashing else glow
-	_equipped[slot] = {"key": key, "node": node, "glow": glow}
+		_set_layers(m)
+	_equipped[slot] = {"key": key, "node": node, "glow": glow, "parts": parts}
 	_set_layers(node)
+
+
+## Body gear: the item scene's pieces are named gear_<bone> (gear_shin_L = bone "shin.L") and were
+## modeled around the body in its rest pose; each moves onto a BoneAttachment3D of that bone,
+## keeping where it sits relative to the bone. `holder` (now empty) stays as the item's node.
+func _hang_on_bones(holder: Node3D) -> Array:
+	var parts: Array = []
+	for c in holder.get_children():
+		if not (c is MeshInstance3D and String(c.name).begins_with("gear_")):
+			continue
+		var bone := String(c.name).substr(5)
+		if bone.ends_with("_L") or bone.ends_with("_R"):
+			bone = bone.substr(0, bone.length() - 2) + "." + bone.right(1)
+		var idx := _skeleton.find_bone(bone)
+		if idx < 0:
+			continue
+		if not _bone_att.has(bone):
+			var att := BoneAttachment3D.new()
+			att.name = "gear_" + bone.replace(".", "_")
+			att.bone_name = bone
+			_skeleton.add_child(att)
+			_bone_att[bone] = att
+		var xf: Transform3D = c.transform
+		c.owner = null
+		holder.remove_child(c)
+		_bone_att[bone].add_child(c)
+		c.transform = _skeleton.get_bone_global_rest(idx).affine_inverse() * xf
+		parts.append(c)
+	return parts
 
 
 func _glow_material(tier: int) -> StandardMaterial3D:
@@ -248,6 +296,7 @@ func _all_meshes() -> Array:
 	var out: Array = _parts.values()
 	for slot in _equipped:
 		out.append_array(_equipped[slot]["node"].find_children("*", "MeshInstance3D", true, false))
+		out.append_array(_equipped[slot]["parts"])
 	return out
 
 

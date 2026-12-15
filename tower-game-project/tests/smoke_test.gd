@@ -1285,6 +1285,48 @@ func test_equipment_visuals() -> void:
 	st.unequip("helmet")
 	st.notify()
 	check(rig.item_node("helmet") == null and rig.part_visible("Hood"), "taking off the helmet shows the hood again")
+
+	# body gear: pieces hang on bones, the survivor's rags under them hide
+	check(rig.part_visible("Hands") and rig.part_visible("Feet") and rig.part_visible("Sleeves"), "the plain survivor shows wrapped hands, feet and cloth sleeves")
+	var rng := RandomNumberGenerator.new()
+	for base in ["couraca", "manoplas", "perneiras", "grevas", "muiraquita", "anel_ouro"]:
+		var slot: String = GameData.ITEM_BASES[base]["slot"]
+		var gear := GameData.make_armor(base, GameData.ITEM_BASES[base]["name"], 5.0, "magic")
+		st.equip_item(gear)
+	st.notify()
+	var on_bones := {}
+	for slot in ["armor", "gloves", "pants", "boots", "amulet", "ring"]:
+		var parts: Array = rig._equipped.get(slot, {}).get("parts", [])
+		var ok := not parts.is_empty()
+		for part in parts:
+			ok = ok and part.get_parent() is BoneAttachment3D and part.layers == 2
+			on_bones[part.get_parent().bone_name] = true
+		check(ok, "%s: %d pieces hang on the hero's bones" % [slot, parts.size()])
+	check(on_bones.has("shin.L") and on_bones.has("foot.R") and on_bones.has("chest") and on_bones.has("hand.L"), "gear follows shins, feet, chest and hands")
+	var shin_part = null
+	for part in rig._equipped["boots"]["parts"]:
+		if part.get_parent().bone_name == "shin.L":
+			shin_part = part
+	var ankle_y: float = shin_part.global_position.y - rig.global_position.y
+	check(ankle_y > -0.1 and ankle_y < 0.6, "the left boot sits at the left foot (%.2f m up)" % ankle_y)
+	check(not rig.part_visible("Hands") and not rig.part_visible("Feet") and not rig.part_visible("Sleeves"), "gloves, boots and the cuirass hide the rags under them")
+	check(st.armor() > 15.0, "every piece adds armor (%.0f)" % st.armor())
+	check(GameData.item_kind_line(st.equipment.get("ring", {})).begins_with("Ring"), "jewelry shows as Ring / Amulet, without armor")
+	for slot in ["armor", "gloves", "pants", "boots", "amulet", "ring"]:
+		st.unequip(slot)
+	st.notify()
+	check(rig._bone_att.values().all(func(a): return a.get_child_count() == 0 or a.get_children().all(func(c): return c.is_queued_for_deletion())), "taking gear off removes its pieces")
+	check(rig.part_visible("Hands") and rig.part_visible("Feet"), "and the rags show again")
+	var slots_seen := {}
+	for i in 400:
+		slots_seen[GameData.item_slot(GameData.random_item(5, rng))] = true
+	check(slots_seen.size() == GameData.SLOTS.size(), "every slot can drop (%s)" % str(slots_seen.keys()))
+	var plain := 0
+	for i in 200:
+		var j := GameData.random_armor("ring", 3, rng)
+		if j["rarity"] == "common":
+			plain += 1
+	check(plain == 0, "rings and amulets are always magic or better")
 	st.bag.clear()
 	st.weapon = GameData.starter_weapon()
 	p.hp = p.max_hp

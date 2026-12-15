@@ -36,6 +36,8 @@ func _process(_delta: float) -> bool:
 			var axe: Dictionary = GameData.make_weapon("Machado", 14.0, "magic", [], "machado")
 			axe["plus"] = 9
 			main.state.equip_item(axe)
+			for base in ["couraca", "manoplas", "perneiras", "grevas", "muiraquita", "anel_ouro"]:
+				main.state.equip_item(GameData.make_armor(base, GameData.ITEM_BASES[base]["name"], 8.0, "magic"))
 			main.state.notify()
 			main._snap_camera()
 		120:

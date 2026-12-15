@@ -163,3 +163,10 @@ ITEMS = {
     "helm_iron": (helm_iron, "helmet"),
     "helm_horned": (helm_horned, "helmet"),
 }
+
+# body equipment (armor, gloves, pants, boots, amulets, rings): pieces tagged with bones,
+# see body_gear.py
+import body_gear  # noqa: E402
+
+for _id, (_builder, _slot) in body_gear.GEAR.items():
+    ITEMS[_id] = (body_gear.with_extra(_builder), _slot)

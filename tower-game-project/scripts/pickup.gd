@@ -53,6 +53,8 @@ func _ready() -> void:
 				var model: Node3D = scene.instantiate()
 				model.scale = Vector3.ONE * (1.4 if GameData.item_slot(item) == "weapon" else 1.8)
 				model.position.y = -0.3 if GameData.item_slot(item) == "weapon" else 0.0
+				if GameData.SLOTS[GameData.item_slot(item)]["socket"] == "":
+					_center_gear(model)
 				_visual.add_child(model)
 			else:
 				_visual.add_child(FX.mesh_instance(FX.box(Vector3(0.12, 0.12, 1.1)), FX.mat(c)))
@@ -98,6 +100,23 @@ func _ready() -> void:
 			_magnet = false
 			_visual.add_child(FX.mesh_instance(FX.box(Vector3(1.0, 0.6, 0.7)), FX.mat(Color(0.5, 0.3, 0.1)), Vector3(0, -0.3, 0)))
 			_visual.add_child(FX.mesh_instance(FX.box(Vector3(1.05, 0.15, 0.75)), FX.mat(Color(1, 0.8, 0.2))))
+
+
+## Body gear is modeled where it sits on the body (boots at the feet, armor at the chest):
+## center it on the pickup and size it so the biggest side is about 0.8 m.
+func _center_gear(model: Node3D) -> void:
+	var box := AABB()
+	var first := true
+	for c in model.get_children():
+		if c is MeshInstance3D:
+			var b: AABB = c.transform * c.get_aabb()
+			box = b if first else box.merge(b)
+			first = false
+	if first:
+		return
+	var k := clampf(0.8 / maxf(box.get_longest_axis_size(), 0.01), 1.0, 6.0)
+	model.scale = Vector3.ONE * k
+	model.position = -box.get_center() * k
 
 
 func _process(delta: float) -> void:

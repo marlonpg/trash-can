@@ -92,12 +92,13 @@ RIGID = [  # (name prefix, bone; "{s}" = side)
     ("Belt", "hips"), ("Buckle", "hips"), ("Pouch", "hips"), ("Skirt", "hips"), ("Tasset", "hips"),
     ("Sleeve", "upper_arm.{s}"), ("BracerBand", "forearm.{s}"), ("Bracer", "forearm.{s}"),
     ("Glove", "hand.{s}"), ("BootCuff", "shin.{s}"), ("Boot", "shin.{s}"), ("KneeCop", "shin.{s}"),
-    ("Foot", "foot.{s}"),
+    ("Foot", "foot.{s}"), ("HandWrap", "forearm.{s}"), ("Hand", "hand.{s}"), ("Wrap", "shin.{s}"),
 ]
 TORSO = [(1.42, "chest"), (1.22, "spine"), (1.02, "hips")]
 
-# Parts that stay separate meshes so equipment can hide them (Godot node name = object name).
-PARTS = ["Hood"]
+# Parts that stay separate meshes so equipment can hide them (Godot node name = part name):
+# part -> object name prefixes joined into it. Slots hide them (game_data.gd SLOTS "hides").
+PART_GROUPS = {"Hood": ("Hood",), "Sleeves": ("Sleeve",), "Hands": ("Hand",), "Feet": ("Foot", "Wrap")}
 
 meshes = [o for o in COL.objects if o.type == "MESH"]
 for ob in meshes:
@@ -124,14 +125,26 @@ bpy.context.view_layer.objects.active = rig
 bpy.ops.object.parent_set(type="ARMATURE_AUTO")
 assert len(body.vertex_groups) > 5, "automatic weights failed"
 
-for name in PARTS:
-    part = bpy.data.objects[name]
+PARTS = []
+for name, prefixes in PART_GROUPS.items():
+    members = [o for o in COL.objects if o.type == "MESH" and o not in PARTS and o.name.startswith(prefixes)]
+    if len(members) > 1:
+        bpy.ops.object.select_all(action="DESELECT")
+        for o in members:
+            o.select_set(True)
+        bpy.context.view_layer.objects.active = members[0]
+        bpy.ops.object.join()
+    part = bpy.context.view_layer.objects.active if len(members) > 1 else members[0]
+    part.name = name
+    part.data.name = name
     part.parent = rig
     part.modifiers.new("Armature", "ARMATURE").object = rig
+    PARTS.append(part)
+meshes = [o for o in COL.objects if o.type == "MESH" and o not in PARTS]
 
 bpy.ops.object.select_all(action="DESELECT")
 for ob in meshes:
-    if ob.name not in PARTS:
+    if ob not in PARTS:
         ob.select_set(True)
 bpy.context.view_layer.objects.active = body
 bpy.ops.object.join()

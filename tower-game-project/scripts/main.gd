@@ -1184,9 +1184,9 @@ func _warmup_shaders() -> void:
 		p.remove_from_group("pickups")  # not real loot: no minimap dot, no PICK UP button
 		p.global_position = at
 	# a few frames are enough to draw them all (real time: hitstop can't stretch it)
-	get_tree().create_timer(0.2, true, false, true).timeout.connect(func():
-		if is_instance_valid(holder):
-			holder.queue_free())
+	var tw := holder.create_tween().set_ignore_time_scale(true)  # dies with the holder
+	tw.tween_interval(0.2)
+	tw.tween_callback(holder.queue_free)
 
 
 func _snap_camera() -> void:

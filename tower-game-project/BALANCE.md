@@ -136,9 +136,15 @@ Champions add two "normal" rolls with +50% magic find, plus a 40% chance of a je
 **Items:** the item level equals the monster's level.
 
 - **Weapon damage** = (5 + 1.6 × item level + 0–2) × the base's multiplier (Adaga 0.85 … Machado 1.25). Magic weapons get +10%, rare +20%.
-- **Helmet armor** = base armor + 1.2 × item level + 0–1.5. Magic adds +1, rare +2.
+- **Armor pieces** = (base armor + 1.2 × item level + 0–1.5, magic +1, rare +2) × the slot's multiplier:
+  helmet 1.0, body armor 1.2, pants 0.6, boots 0.45, gloves 0.4.
+  Bases: Gibão 4 / Couraça 8 / Peitoral da Onça 12; gloves 2 / 5; pants 3 / 7; boots 2 / 5; helmets 3 / 6 / 9.
+  A full common set at item level 10 is about 63 armor (~51% of a level-10 monster's hit blocked).
+- **Jewelry** (amulet, ring): no armor, always magic or rare (only affixes).
+- **Which slot drops:** weapon 34%, helmet 12%, armor 12%, gloves / pants / boots 10% each, amulet / ring 6% each.
 - **Affix values** grow by their `per_floor` amount for every 2 item levels.
-- **Bases with `min_level`** (Machado, Elmo Cornudo) only drop from level 4+ monsters.
+- **Bases with `min_level`** only drop from monsters of that level up: Couraça 2; Manoplas, Perneiras,
+  Grevas, Muiraquitã, Anel de Ouro 3; Machado, Elmo Cornudo, Peitoral da Onça 4.
 - **Starting weapon:** the rusty Facão (6 damage).
 - **River trader:** sells items at the highest monster level of your best floor.
 

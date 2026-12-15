@@ -76,6 +76,11 @@ func _process(_delta: float) -> bool:
 		if _warm == 5:
 			main.player.max_hp = 1e9
 			main.player.hp = 1e9
+			# fully dressed: what a real hero costs to draw (every body slot hangs pieces on bones)
+			var gd = load("res://scripts/game_data.gd")
+			for base in ["elmo", "couraca", "manoplas", "perneiras", "grevas", "muiraquita", "anel_ouro"]:
+				main.state.equip_item(gd.make_armor(base, "test", 5.0, "magic"))
+			main.state.notify()
 			main.rng.seed = 12345  # same floor layout every run: numbers compare
 			seed(12345)
 			main.start_floor(floor_n)

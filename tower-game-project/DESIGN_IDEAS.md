@@ -83,7 +83,7 @@ Status marks: ✅ done · 🚧 in progress
 3. ✅ Altars (D1 shrines)
 4. 🔥 Gambling crates at Ubirajara, plus a stash chest
 5. ⭐ Unique items with folklore lore text, plus identifying items at Potira
-6. ⭐ Armor slot (and a helmet/amulet later), to make affixes and sets meaningful
+6. ✅ Gear slots: helmet, armor, gloves, pants, boots, amulet, ring (all shown on the hero)
 7. ⭐ Next boss and zone (floors 4–6): **Boitatá**, the fire serpent of the flooded forest
 8. ⭐ Sockets + gems, and the Shaman's Clay Pot (cube)
 9. ⭐ Classes and skill trees

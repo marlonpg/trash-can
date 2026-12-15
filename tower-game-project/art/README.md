@@ -8,7 +8,9 @@ in the `.blend` files, they are just saved for inspection.
 art/scripts/common.py       shared helpers + the dark-medieval palette
 art/scripts/build_hero.py   the hero mesh ("O Andarilho")
 art/scripts/rig_hero.py     skeleton, skinning, sockets, animations (Idle, Run, Attack, Hit, Die)
-art/scripts/build_items.py  one function per item model (weapons, helmets, ...)
+art/scripts/build_items.py  one function per item model (weapons, helmets, ...) + the body gear below
+art/scripts/hero_shape.py   the hero's joints (shared by the body and the armor that must fit it)
+art/scripts/body_gear.py    armor, gloves, pants, boots, amulets, rings: pieces tagged with bones
 art/scripts/icons.py        inventory icons: each item rendered to assets/icons/items/<id>.png
 art/scripts/creatures.py    monsters: rigid-skinned bugs (ant, scorpion) with their actions + the Creature rig class
 art/scripts/fauna.py        Amazon fauna of floors 2-4: armadeira, coral, jararaca, sucuri, poraque, piranha,
@@ -96,5 +98,15 @@ the parts the slot covers. Upgraded items glow: +7 blue, +9 gold, +12 red.
 2. Model the items and add bases with `"slot": "offhand"` (and `"armor"`).
    Equip/unequip, saving, the trader's bag, auto-equip and the visuals all follow `SLOTS`.
 
-Body armor that has to bend with the body (chest, gloves, boots) needs skinned meshes on the
-hero's skeleton instead of a socket; that is the next step for `character_rig.gd`.
+**Body gear** (armor, gloves, pants, boots, amulet, ring) has no socket (`"socket": ""` in `SLOTS`).
+The hero starts as a plain survivor (tunic, cloth sleeves, wrapped hands and feet); gear replaces
+those rags:
+1. In `body_gear.py`, build the pieces around the body **in its rest pose** using `hero_shape.J`
+   (world coordinates) and `tag(ob, "<bone>")` each one. Long shells are split at joints (the
+   cuirass is a spine half and a chest half). Stay a few mm outside the survivor's clothes.
+2. Add it to `GEAR` and run `make_items(["<id>"])`: the pieces of each bone are joined into one
+   object `gear_<bone>` (dots become underscores: `gear_shin_L`).
+3. In Godot, `character_rig.gd` moves each `gear_*` mesh onto a `BoneAttachment3D` of that bone,
+   keeping its offset from the bone's rest pose. Slots hide the survivor parts `Sleeves`, `Hands`,
+   `Feet` (separate meshes, `rig_hero.py PART_GROUPS`); a base can override with `"hides"`.
+4. `preview(gear=("couraca", "grevas"))` shows the hero wearing them in Blender.

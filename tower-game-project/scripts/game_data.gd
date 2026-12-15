@@ -223,14 +223,23 @@ const RARITY_COLORS := {
 ## Equipment slots (Mu Online style: everything you wear shows on the character).
 ##   socket: where the item's model attaches on the character (see art/scripts/rig_hero.py)
 ##   hides:  body parts hidden while something is worn there (a helmet replaces the hood)
+##   socket ""  = body gear: the model's pieces are named gear_<bone> and each hangs on that bone
+##                (art/scripts/body_gear.py, scripts/character_rig.gd)
 ##   ui:     where the slot sits around the hero in the inventory (fraction of the doll box);
-##           free spots for future slots: armor (0.5, 0.42) offhand (1, 0.38) gloves (0, 0.7)
-##           boots (1, 0.7) pants (0.5, 0.85) amulet (0.8, 0.08) ring (0.2, 0.08)
-## To add a slot (chest, gloves, boots, shield...): add it here, add a socket in the rig if it
+##           free spot for a future offhand/shield: (0.2, 0.0)
+##   armor:  multiplier of the armor formula for this slot (body armor protects most)
+##   chance: share of random item drops of this slot
+## To add a slot (shield, belt...): add it here, add a socket in the rig if it
 ## needs one, and give some ITEM_BASES that slot. Everything else follows automatically.
 const SLOTS := {
-	"weapon": {"name": "Weapon", "socket": "socket_hand_R", "hides": [], "ui": Vector2(0.0, 0.38)},
-	"helmet": {"name": "Helmet", "socket": "socket_head", "hides": ["Hood"], "ui": Vector2(0.5, 0.0)},
+	"weapon": {"name": "Weapon", "socket": "socket_hand_R", "hides": [], "ui": Vector2(0.0, 0.3), "chance": 0.34},
+	"helmet": {"name": "Helmet", "socket": "socket_head", "hides": ["Hood"], "ui": Vector2(0.5, 0.0), "armor": 1.0, "chance": 0.12},
+	"armor": {"name": "Armor", "socket": "", "hides": ["Sleeves"], "ui": Vector2(1.0, 0.3), "armor": 1.2, "chance": 0.12},
+	"gloves": {"name": "Gloves", "socket": "", "hides": ["Hands"], "ui": Vector2(0.0, 0.62), "armor": 0.4, "chance": 0.1},
+	"pants": {"name": "Pants", "socket": "", "hides": [], "ui": Vector2(1.0, 0.62), "armor": 0.6, "chance": 0.1},
+	"boots": {"name": "Boots", "socket": "", "hides": ["Feet"], "ui": Vector2(1.0, 0.94), "armor": 0.45, "chance": 0.1},
+	"amulet": {"name": "Amulet", "socket": "", "hides": [], "ui": Vector2(0.8, 0.0), "jewelry": true, "chance": 0.06},
+	"ring": {"name": "Ring", "socket": "", "hides": [], "ui": Vector2(0.0, 0.94), "jewelry": true, "chance": 0.06},
 }
 
 ## Item bases: what can drop or be sold.
@@ -248,12 +257,36 @@ const ITEM_BASES := {
 	"capuz": {"slot": "helmet", "name": "Capuz de Couro", "model": "helm_leather", "armor": 3},
 	"elmo": {"slot": "helmet", "name": "Elmo de Ferro", "model": "helm_iron", "armor": 6},
 	"elmo_cornudo": {"slot": "helmet", "name": "Elmo Cornudo", "model": "helm_horned", "armor": 9, "min_level": 4},
+	# body gear (models: art/scripts/body_gear.py). The leather jerkin keeps the cloth sleeves.
+	"gibao": {"slot": "armor", "name": "Gibão de Couro", "model": "gibao", "armor": 4, "hides": []},
+	"couraca": {"slot": "armor", "name": "Couraça de Ferro", "model": "couraca", "armor": 8, "min_level": 2},
+	"peitoral_onca": {"slot": "armor", "name": "Peitoral da Onça", "model": "peitoral_onca", "armor": 12, "min_level": 4},
+	"luvas_couro": {"slot": "gloves", "name": "Luvas de Couro", "model": "luvas_couro", "armor": 2},
+	"manoplas": {"slot": "gloves", "name": "Manoplas de Ferro", "model": "manoplas", "armor": 5, "min_level": 3},
+	"calca_couro": {"slot": "pants", "name": "Calça de Couro", "model": "calca_couro", "armor": 3},
+	"perneiras": {"slot": "pants", "name": "Perneiras de Malha", "model": "perneiras", "armor": 7, "min_level": 3},
+	"botas_couro": {"slot": "boots", "name": "Botas de Couro", "model": "botas_couro", "armor": 2},
+	"grevas": {"slot": "boots", "name": "Grevas de Ferro", "model": "grevas", "armor": 5, "min_level": 3},
+	# jewelry: no armor, always magic or better (Diablo rule)
+	"dente_onca": {"slot": "amulet", "name": "Dente de Onça", "model": "dente_onca"},
+	"muiraquita": {"slot": "amulet", "name": "Muiraquitã", "model": "muiraquita", "min_level": 3},
+	"anel_osso": {"slot": "ring", "name": "Anel de Osso", "model": "anel_osso"},
+	"anel_ouro": {"slot": "ring", "name": "Anel de Ouro", "model": "anel_ouro", "min_level": 3},
 }
-const HELMET_CHANCE := 0.3
 const RARE_NAMES := {
 	"weapon": ["Presa de Jaguar", "Raiz Ancestral", "Fúria do Igapó", "Lâmina da Lua"],
 	"helmet": ["Coroa de Espinhos", "Elmo do Afogado", "Máscara do Pajé", "Crânio do Caçador"],
+	"armor": ["Pele do Mapinguari", "Casca de Sumaúma", "Couro do Boitatá", "Manto da Cheia"],
+	"gloves": ["Garras do Gavião", "Mãos de Seringueiro", "Punhos da Tempestade", "Toque da Jararaca"],
+	"pants": ["Passos do Igarapé", "Perneiras do Caçador", "Raízes Andantes", "Calça do Garimpeiro"],
+	"boots": ["Rastro da Anta", "Pés de Curupira", "Botas do Atoleiro", "Pisada do Jacaré"],
+	"amulet": ["Olho de Boto", "Canto da Iara", "Coração da Mata", "Lágrima de Jaci"],
+	"ring": ["Aliança da Lua", "Elo de Guaraci", "Anel do Rio Negro", "Volta da Sucuri"],
 }
+
+
+static func is_jewelry(item: Dictionary) -> bool:
+	return SLOTS.get(item_slot(item), {}).get("jewelry", false)
 
 
 ## Jewels: the upgrade currency (Mu-style). They only drop from monsters,
@@ -317,6 +350,8 @@ static func item_icon(item: Dictionary) -> Texture2D:
 ## One line describing the item kind: "Weapon · Espada · 14 damage".
 static func item_kind_line(item: Dictionary) -> String:
 	var base: Dictionary = ITEM_BASES.get(item.get("base", ""), {})
+	if is_jewelry(item):
+		return "%s · %s" % [SLOTS[item_slot(item)]["name"], base.get("name", "?")]
 	var stat := "%d damage" % int(weapon_damage(item)) if item_slot(item) == "weapon" else "%d armor" % int(armor_value(item))
 	return "%s · %s · %s" % [SLOTS[item_slot(item)]["name"], base.get("name", "?"), stat]
 
@@ -396,6 +431,11 @@ static func item_power(item: Dictionary) -> float:
 		return 0.0
 	if item_slot(item) == "weapon":
 		return weapon_power(item)
+	if is_jewelry(item):
+		var total := 0.0
+		for a in item.get("affixes", []):
+			total += 3.0 + float(a["value"]) * 0.2
+		return total
 	return armor_value(item) * (1.0 + 0.15 * item.get("affixes", []).size())
 
 
@@ -421,9 +461,16 @@ static func is_starter(item: Dictionary) -> bool:
 
 ## Any random item of item level `ilvl` (= the level of the monster that dropped it).
 static func random_item(ilvl: int, rng: RandomNumberGenerator, magic_find := 0.0) -> Dictionary:
-	if rng.randf() < HELMET_CHANCE:
-		return random_armor("helmet", ilvl, rng, magic_find)
-	return random_weapon(ilvl, rng, magic_find)
+	var r := rng.randf()
+	var slot := "weapon"
+	for s in SLOTS:
+		r -= SLOTS[s].get("chance", 0.0)
+		if r < 0.0:
+			slot = s
+			break
+	if slot == "weapon" or bases_for(slot, ilvl).is_empty():
+		return random_weapon(ilvl, rng, magic_find)
+	return random_armor(slot, ilvl, rng, magic_find)
 
 
 ## Rolls rarity, affixes and name. Magic: 1-2 affixes (named after them).
@@ -431,6 +478,8 @@ static func random_item(ilvl: int, rng: RandomNumberGenerator, magic_find := 0.0
 static func _roll_quality(slot: String, base_name: String, ilvl: int, rng: RandomNumberGenerator, magic_find: float) -> Dictionary:
 	var roll := rng.randf()
 	var mf := 1.0 + magic_find / 100.0
+	if SLOTS[slot].get("jewelry", false) and roll >= 0.07 * mf:
+		roll = 0.07 * mf + 0.001  # jewelry is never plain: at least magic
 	var rarity := "common"
 	var item_name := base_name
 	var ids: Array = []
@@ -467,13 +516,17 @@ static func random_weapon(ilvl: int, rng: RandomNumberGenerator, magic_find := 0
 	return make_weapon(q["name"], dmg, q["rarity"], q["affixes"], base)
 
 
-## Armor = base armor + 1.2 x item level + 0..1.5 (+1 magic, +2 rare).
+## Armor = (base armor + 1.2 x item level + 0..1.5 (+1 magic, +2 rare)) x the slot's multiplier
+## (body armor 1.2, helmet 1, pants 0.6, boots 0.45, gloves 0.4). Jewelry has none.
 static func random_armor(slot: String, ilvl: int, rng: RandomNumberGenerator, magic_find := 0.0) -> Dictionary:
 	var bases := bases_for(slot, ilvl)
 	var base: String = bases[rng.randi() % bases.size()]
 	var q := _roll_quality(slot, ITEM_BASES[base]["name"], ilvl, rng, magic_find)
-	var armor: float = ITEM_BASES[base]["armor"] + 1.2 * ilvl + rng.randf_range(0.0, 1.5)
-	armor += {"common": 0.0, "magic": 1.0, "rare": 2.0}[q["rarity"]]
+	var armor := 0.0
+	if not SLOTS[slot].get("jewelry", false):
+		armor = ITEM_BASES[base]["armor"] + 1.2 * ilvl + rng.randf_range(0.0, 1.5)
+		armor += {"common": 0.0, "magic": 1.0, "rare": 2.0}[q["rarity"]]
+		armor *= SLOTS[slot].get("armor", 1.0)
 	return make_armor(base, q["name"], armor, q["rarity"], q["affixes"])
 
 
@@ -497,6 +550,8 @@ static func item_label(item: Dictionary) -> String:
 	if item_slot(item) == "weapon":
 		return weapon_label(item)
 	var plus: String = " +%d" % item["plus"] if item["plus"] > 0 else ""
+	if is_jewelry(item):
+		return "%s%s" % [item["name"], plus]
 	return "%s%s [armor %d]" % [item["name"], plus, int(armor_value(item))]
 
 
@@ -510,6 +565,8 @@ static func weapon_label(w: Dictionary) -> String:
 static func item_value(w: Dictionary) -> int:
 	var affix_bonus: float = 1.0 + 0.2 * w.get("affixes", []).size()
 	var power: float = w.get("damage", 0.0) * 2.0 + w.get("armor", 0.0) * 3.0
+	if is_jewelry(w):
+		power = 12.0  # paid for its affixes
 	return int(power * (1.0 + 0.5 * w["plus"]) * RARITY_VALUE[w["rarity"]] * affix_bonus)
 
 

@@ -25,22 +25,7 @@ globals().update(common.palette())  # IRON, BRONZE, LEATHER, CLOAK, ...
 
 # ----------------------------------------------------------------------------- body (skin modifier)
 
-J = {  # joints: name -> (pos, (radius_x, radius_y))
-    "pelvis": ((0, 0, 0.98), (0.13, 0.095)),
-    "spine": ((0, 0, 1.14), (0.12, 0.085)),
-    "chest": ((0, 0, 1.32), (0.155, 0.10)),
-    "neck": ((0, 0.005, 1.5), (0.048, 0.048)),
-    "head": ((0, 0.005, 1.56), (0.05, 0.05)),
-}
-for s, x in (("R", -1), ("L", 1)):
-    J[f"shoulder{s}"] = ((0.2 * x, 0.0, 1.44), (0.068, 0.068))
-    J[f"elbow{s}"] = ((0.29 * x, 0.02, 1.18), (0.052, 0.052))
-    J[f"wrist{s}"] = ((0.345 * x, -0.01, 0.95), (0.036, 0.03))
-    J[f"hand{s}"] = ((0.365 * x, -0.02, 0.86), (0.045, 0.025))
-    J[f"hip{s}"] = ((0.095 * x, 0.0, 0.94), (0.095, 0.095))
-    J[f"knee{s}"] = ((0.115 * x, -0.01, 0.52), (0.064, 0.064))
-    J[f"ankle{s}"] = ((0.125 * x, 0.01, 0.1), (0.042, 0.042))
-    J[f"toe{s}"] = ((0.13 * x, -0.12, 0.035), (0.04, 0.03))
+from hero_shape import J  # noqa: E402  (joints shared with body_gear.py)
 
 E = [("pelvis", "spine"), ("spine", "chest"), ("chest", "neck"), ("neck", "head")]
 for s in "RL":
@@ -101,28 +86,19 @@ mantle = lathe("Mantle", [(1.3, 0.29, 0.22, 0.03), (1.42, 0.24, 0.18, 0.02), (1.
                start=math.radians(50), sweep=math.radians(260))
 solidify(mantle, 0.015)
 
-# ----------------------------------------------------------------------------- armor
-
-cuirass = lathe("Cuirass", [
-    (0.99, 0.162, 0.118), (1.1, 0.165, 0.12, -0.005), (1.22, 0.182, 0.13, -0.012),
-    (1.33, 0.2, 0.138, -0.016), (1.42, 0.196, 0.128, -0.01), (1.48, 0.15, 0.1)],
-    IRON, segs=16, cap_top=False, cap_bottom=False, smooth=True)
-solidify(cuirass, 0.012)
-# center ridge and bronze chest trim
-ridge = box("Ridge", (0, -0.152, 1.23), (0.018, 0.02, 0.4), IRON_EDGE, bevel=0.006)
-ridge.rotation_euler.x = math.radians(-5)
-trim = lathe("ChestTrim", [(1.415, 0.2, 0.133, -0.011), (1.445, 0.188, 0.122, -0.009)],
-             BRONZE, segs=14, cap_top=False, cap_bottom=False)
-solidify(trim, 0.01)
-gorget = lathe("Gorget", [(1.45, 0.12, 0.1), (1.53, 0.085, 0.08)], IRON, segs=12,
-               cap_top=False, cap_bottom=False)
-solidify(gorget, 0.01)
+# ----------------------------------------------------------------------------- survivor clothes
+# He starts as a plain survivor: tunic, cloth sleeves, wrapped hands and feet. Armor, gloves,
+# boots and pants are items (body_gear.py) that replace these parts when worn (rig_hero PARTS).
 
 belt = lathe("Belt", [(0.97, 0.172, 0.13), (1.03, 0.17, 0.128)], LEATHER, segs=14,
              cap_top=False, cap_bottom=False)
 solidify(belt, 0.012)
 box("Buckle", (0, -0.142, 1.0), (0.06, 0.015, 0.05), BRONZE, bevel=0.005)
 box("Pouch", (0.14, -0.1, 0.95), (0.06, 0.04, 0.07), LEATHER_DARK, bevel=0.01)
+# rope tied across the chest: the only "armor" of a lost man
+rope = lathe("ChestTrim", [(1.36, 0.168, 0.112, -0.008), (1.375, 0.168, 0.112, -0.008)], LEATHER, segs=12,
+             cap_top=False, cap_bottom=False)
+solidify(rope, 0.01)
 
 # tunic skirt with tattered hem, split so legs can move
 skirt = lathe("Skirt", [(1.0, 0.168, 0.125), (0.85, 0.2, 0.15), (0.66, 0.225, 0.17)],
@@ -138,67 +114,29 @@ for v in bm.verts:
 bm.to_mesh(skirt.data)
 bm.free()
 solidify(skirt, 0.01)
-# leather tassets over the skirt
-for s in (-1, 1):
-    t = lathe(f"Tasset{s}", [(0.99, 0.175, 0.135), (0.88, 0.2, 0.16), (0.76, 0.215, 0.17)], IRON, segs=6,
-              start=math.radians(50 if s > 0 else -130), sweep=math.radians(80),
-              cap_top=False, cap_bottom=False)
-    solidify(t, 0.012)
 
-# pauldrons: two layered plates + spike
-for s, x in (("R", -1), ("L", 1)):
-    p1 = ellipsoid(f"Pauldron{s}", (0, 0, 0), (0.15, 0.15, 0.11), IRON, segs=14, rings=8, z_min=-0.15)
-    p1.location = (0.24 * x, 0.0, 1.46)
-    p1.rotation_euler = (0, math.radians(-28 * x), 0)
-    solidify(p1, 0.012)
-    p2 = ellipsoid(f"PauldronLow{s}", (0, 0, 0), (0.13, 0.14, 0.08), IRON, segs=14, rings=6,
-                   z_min=-0.1)
-    p2.location = (0.295 * x, 0.0, 1.36)
-    p2.rotation_euler = (0, math.radians(-40 * x), 0)
-    solidify(p2, 0.01)
-    rim = lathe(f"PauldronRim{s}", [(-0.012, 0.153, 0.153), (0.008, 0.153, 0.153)], BRONZE, segs=14,
-                cap_top=False, cap_bottom=False)
-    rim.location = p1.location
-    rim.rotation_euler = p1.rotation_euler
-    rim.location.z -= 0.012
-    spike = lathe(f"Spike{s}", [(0, 0.028, 0.028), (0.11, 0.003, 0.003)], IRON_EDGE, segs=6)
-    place_along(spike, (0.27 * x, 0.0, 1.54), (0.36 * x, 0.0, 1.65))
-
-# arms: leather bracers with bronze bands, gloves
 for s in "RL":
     w, e, h = Vector(J[f"wrist{s}"][0]), Vector(J[f"elbow{s}"][0]), Vector(J[f"hand{s}"][0])
-    L = (e - w).length
-    br = lathe(f"Bracer{s}", [(0.0, 0.042, 0.038), (L * 0.55, 0.05, 0.046), (L * 0.75, 0.05, 0.046)],
-               LEATHER, segs=10, cap_top=False, cap_bottom=False)
-    place_along(br, w - (e - w).normalized() * 0.02, e)
-    solidify(br, 0.008)
-    band = lathe(f"BracerBand{s}", [(0.0, 0.046, 0.042), (0.025, 0.047, 0.043)], BRONZE, segs=10,
-                 cap_top=False, cap_bottom=False)
-    place_along(band, w + (e - w).normalized() * 0.03, e)
-    solidify(band, 0.006)
     sh = Vector(J[f"shoulder{s}"][0])
-    sleeve = lathe(f"Sleeve{s}", [(0.0, 0.075, 0.075), ((e - sh).length * 0.8, 0.066, 0.066),
-                                  ((e - sh).length + 0.02, 0.06, 0.06)], MAIL, segs=10,
+    sleeve = lathe(f"Sleeve{s}", [(0.0, 0.072, 0.072), ((e - sh).length * 0.8, 0.063, 0.063),
+                                  ((e - sh).length + 0.02, 0.058, 0.058)], CLOTH, segs=10,
                    cap_top=False, cap_bottom=False, smooth=True)
     place_along(sleeve, sh, e)
     solidify(sleeve, 0.008)
-    glove = ellipsoid(f"Glove{s}", (0, 0, 0), (0.042, 0.03, 0.06), LEATHER_DARK, segs=8, rings=6)
-    place_along(glove, h + Vector((0, 0, 0.03)), h - Vector((0, 0, 0.1)))
-
-    # boots and knee cops
-    k, a, t = Vector(J[f"knee{s}"][0]), Vector(J[f"ankle{s}"][0]), Vector(J[f"toe{s}"][0])
-    boot = lathe(f"Boot{s}", [(0.0, 0.058, 0.062), (0.2, 0.06, 0.064), (0.33, 0.07, 0.072),
-                              (0.36, 0.075, 0.078)], LEATHER, segs=10, cap_top=False)
-    boot.location = (a.x, a.y + 0.005, 0.03)
-    foot = box(f"Foot{s}", (a.x, a.y - 0.06, 0.045), (0.1, 0.24, 0.09), LEATHER_DARK, bevel=0.02)
-    cuff = lathe(f"BootCuff{s}", [(0.33, 0.078, 0.082), (0.39, 0.086, 0.09)], LEATHER_DARK, segs=10,
+    # cloth-wrapped hands and forearms
+    hand = ellipsoid(f"Hand{s}", (0, 0, 0), (0.036, 0.026, 0.055), SKIN, segs=8, rings=6)
+    place_along(hand, h + Vector((0, 0, 0.02)), h - Vector((0, 0, 0.1)))
+    wrap = lathe(f"HandWrap{s}", [(0.0, 0.04, 0.036), (0.07, 0.042, 0.038)], CLOTH, segs=8,
                  cap_top=False, cap_bottom=False)
-    cuff.location = boot.location
-    solidify(cuff, 0.008)
-    knee = ellipsoid(f"KneeCop{s}", (0, 0, 0), (0.055, 0.04, 0.065), IRON, segs=10, rings=6, z_min=-0.2,
-                     smooth=False)
-    knee.location = (k.x, k.y - 0.04, k.z)
-    knee.rotation_euler = (math.radians(90), 0, 0)
+    place_along(wrap, w - (e - w).normalized() * 0.01, e)
+    solidify(wrap, 0.006)
+    # bare feet in rag wraps, rags around the shins
+    a = Vector(J[f"ankle{s}"][0])
+    box(f"Foot{s}", (a.x, a.y - 0.055, 0.04), (0.085, 0.22, 0.075), LEATHER_DARK, bevel=0.025)
+    shin_wrap = lathe(f"Wrap{s}", [(0.05, 0.05, 0.05), (0.2, 0.054, 0.054)], CLOTH, segs=8,
+                      cap_top=False, cap_bottom=False)
+    shin_wrap.location = (a.x, a.y, 0.0)
+    solidify(shin_wrap, 0.008)
 
 # ----------------------------------------------------------------------------- cloak
 

@@ -24,6 +24,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 import common  # noqa: E402
+import hero_shape  # noqa: E402
+import body_gear  # noqa: E402
 import build_items  # noqa: E402
 import creatures  # noqa: E402
 import fauna  # noqa: E402
@@ -33,6 +35,8 @@ import camp_art  # noqa: E402
 import icons  # noqa: E402
 
 importlib.reload(common)
+importlib.reload(hero_shape)
+importlib.reload(body_gear)
 importlib.reload(build_items)
 importlib.reload(creatures)
 importlib.reload(fauna)
@@ -72,13 +76,26 @@ def build_item(item_id):
     return common.join(parts, item_id)
 
 
+def build_item_parts(item_id):
+    """Like build_item, but body gear (pieces tagged with a bone) becomes one object per bone,
+    named gear_<bone> with dots as underscores (gear_shin_L): character_rig.gd hangs each on its bone."""
+    builder, _slot = build_items.ITEMS[item_id]
+    parts = builder(common.palette())
+    if not any("bone" in p for p in parts):
+        return [common.join(parts, item_id)]
+    groups = {}
+    for p in parts:
+        groups.setdefault(p["bone"], []).append(p)
+    return [common.join(obs, "gear_" + bone.replace(".", "_")) for bone, obs in groups.items()]
+
+
 def make_items(ids=None):
     """Exports assets/models/items/<id>.glb and its inventory icon assets/icons/items/<id>.png."""
     out = []
     for item_id in ids or list(build_items.ITEMS):
         common.new_scene()
-        ob = build_item(item_id)
-        out.append(common.export_glb(os.path.join(common.MODELS_DIR, "items", item_id + ".glb"), [ob]))
+        obs = build_item_parts(item_id)
+        out.append(common.export_glb(os.path.join(common.MODELS_DIR, "items", item_id + ".glb"), obs))
         make_icon(item_id)
     return out
 
@@ -170,9 +187,29 @@ def make_all():
     return {"hero": make_hero(), "items": make_items(), "monsters": make_monsters(), "props": make_props(), "camp": make_camp()}
 
 
-def preview(weapon=None, helmet=None, offhand=None, action="Idle", frame=0):
-    """Hero wearing items on his sockets (like the game does), posed at action/frame."""
+# body parts each gear slot hides (keep in sync with SLOTS in scripts/game_data.gd)
+GEAR_HIDES = {"armor": ["Sleeves"], "gloves": ["Hands"], "boots": ["Feet"], "pants": [], "amulet": [], "ring": []}
+
+
+def preview(weapon=None, helmet=None, offhand=None, gear=(), action="Idle", frame=0):
+    """Hero wearing items on his sockets and bones (like the game does), posed at action/frame.
+    gear: body gear ids, e.g. ("couraca", "grevas")."""
     ns = build_hero()
+    rig = ns["rig"]
+    for gear_id in gear:
+        for ob in build_item_parts(gear_id):
+            bone = ob.name[len("gear_"):]
+            bone = bone[:-2] + "." + bone[-1] if bone.endswith(("_L", "_R")) else bone
+            world = ob.matrix_world.copy()
+            ob.parent = rig
+            ob.parent_type = "BONE"
+            ob.parent_bone = bone
+            bpy.context.view_layer.update()
+            ob.matrix_world = world
+        for part in GEAR_HIDES[build_items.ITEMS[gear_id][1]]:
+            if gear_id != "gibao" or part != "Sleeves":
+                bpy.data.objects[part].hide_render = True
+                bpy.data.objects[part].hide_set(True)
     for item_id, socket, hides in ((weapon, "socket_hand_R", []), (offhand, "socket_hand_L", []),
                                    (helmet, "socket_head", ["Hood"])):
         if not item_id:
@@ -184,7 +221,6 @@ def preview(weapon=None, helmet=None, offhand=None, action="Idle", frame=0):
         for part in hides:
             bpy.data.objects[part].hide_render = True
             bpy.data.objects[part].hide_set(True)
-    rig = ns["rig"]
     rig.animation_data.action = bpy.data.actions[action]
     bpy.context.scene.frame_set(frame)
     return ns
