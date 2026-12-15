@@ -112,7 +112,11 @@ what a selected item would change (green/red). Below is the bag, where jewels ar
 to see its card. Double-tap equips it (or takes it off, takes it from the vault, or buys it).
 Drag and drop moves items, equips them, stores or takes them at the vault, buys and sells at the
 trader, and drops them on the ground (drag out of the panel, in the tower only). Drag a crafting
-jewel onto an item to use it. Right-click sells at the trader and stores at the vault.
+jewel onto an item to use it. Right-click only moves things to the other side: it sells at the
+trader and moves items between the bag and the vault. It never changes your gear.
+
+**Map** (**M** or tap the minimap): a see-through overlay with bright wall outlines (Path of
+Exile style). You keep playing with it open.
 The mouse also works as a finger: drag on the left side to move, and click the buttons.
 
 ## Automated tests

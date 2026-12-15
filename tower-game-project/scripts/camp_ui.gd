@@ -475,7 +475,7 @@ func _build_inventory() -> void:
 func _hint() -> String:
 	match _current:
 		"merchant":
-			return "Double-tap: equip / buy · Right-click or drag to the trader: sell"
+			return "Double-tap or drag: equip / buy · Right-click: sell (or buy from the trader)"
 		"vault":
 			return "Double-tap or right-click: store / take · Drag between bag and vault"
 	if in_tower:
@@ -788,15 +788,24 @@ func _activate(where: String, key) -> void:
 				_do_move_jewel(key, false)
 
 
-## Right-click: sell at the trader, store/take at the vault, otherwise like a double-tap.
+## Right-click moves an item to the other side: sell it at the trader, bag <-> vault at the
+## vault. It never changes your gear (that is double-click or drag).
 func _context(where: String, key) -> void:
 	match [_current, where]:
 		["merchant", "bag"]:
 			_do_sell(key)
+		["merchant", "stock"]:
+			_do_buy(key)
+		["vault", "bag"]:
+			_do_store(key)
 		["vault", "worn"]:
 			_do_store_worn(key)
-		_:
-			_activate(where, key)
+		["vault", "vault"]:
+			_do_take(key)
+		["vault", "jewel"]:
+			_do_move_jewel(key, true)
+		["vault", "vjewel"]:
+			_do_move_jewel(key, false)
 
 
 func _selected_item() -> Dictionary:

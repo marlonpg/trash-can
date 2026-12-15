@@ -68,6 +68,14 @@ func _process(_delta: float) -> bool:
 			print("Camp")
 			check(main.in_camp and main.floor_num == 0, "game starts in the survivors' camp")
 			check(enemies().is_empty(), "no monsters in the camp")
+			var particles: int = main._level.find_children("*", "CPUParticles3D", true, false).size()
+			var lit: int = main._level.find_children("*", "OmniLight3D", true, false).size()
+			var ground_mat = null
+			for mi in main._level.find_children("*", "MeshInstance3D", true, false):
+				if mi.mesh is CylinderMesh and mi.mesh.top_radius > main.Camp.RADIUS:
+					ground_mat = mi.material_override
+			check(ground_mat is ShaderMaterial and ground_mat.get_shader_parameter("use_masks") == 1.0 and particles >= 3 and lit >= 8,
+				"the cave is dressed: worn-path floor, embers and dust, braziers and glowing corners (%d lights)" % lit)
 			tp(main.Camp.NPCS["blacksmith"]["pos"] + Vector3(1.5, 0, 1.0))
 			step = 1
 			wait = 3
@@ -848,6 +856,11 @@ func test_inventory_ui() -> void:
 	ui._drop_cell(Vector2.ZERO, jdata, "bag", 1)
 	check(st.jewels["jade"] == 0 and helm["affixes"].size() == affixes + 1, "dropping Jade on the helmet adds an affix")
 	check(not ui._can_drop_world(Vector2.ZERO, {"kind": "item", "where": "bag", "key": 0}), "nothing is dropped on the ground in the camp")
+	var worn_before: Dictionary = st.equipment.duplicate()
+	var bag_before: int = st.bag.size()
+	ui._context("bag", 0)
+	ui._context("worn", "weapon")
+	check(st.equipment == worn_before and st.bag.size() == bag_before, "right-click in the inventory alone never changes your gear")
 	# jewels are stacks in the bag: each kind takes one square
 	var used: int = st.bag_used()
 	var had_amber: int = st.jewels.get("amber", 0)
@@ -880,6 +893,10 @@ func test_inventory_ui() -> void:
 	check(st.vault.size() == vn + 1 and st.bag.size() == 1, "right-click at the vault stores the item")
 	ui._activate("vault", st.vault.size() - 1)
 	check(st.vault.size() == vn and st.bag.size() == 2, "double-tap in the vault takes it back")
+	ui._context("bag", 0)
+	check(st.vault.size() == vn + 1 and st.bag.size() == 1, "right-click again: back to the vault")
+	ui._context("vault", st.vault.size() - 1)
+	check(st.vault.size() == vn and st.bag.size() == 2, "right-click an item in the vault: back to the bag")
 	var amber: int = st.jewels["amber"]
 	ui._context("jewel", "amber")
 	check(st.jewels["amber"] == 0 and st.vault_jewels["amber"] >= amber, "right-click a jewel stack at the vault stores it")

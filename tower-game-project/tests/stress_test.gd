@@ -60,6 +60,7 @@ func _initialize() -> void:
 		{"name": "crowd-inv", "frames": 240, "setup": _setup_crowd_inventory, "tick": _tick_crowd_inventory},
 		{"name": "crowd-noai", "frames": 240, "setup": _setup_crowd_mode.bind("noai"), "tick": func(_f): return ""},
 		{"name": "crowd-frozen", "frames": 240, "setup": _setup_crowd_mode.bind("frozen"), "tick": func(_f): return ""},
+		{"name": "camp", "frames": 240, "setup": func(): main.enter_camp(), "tick": _tick_walk},
 		{"name": "parts", "frames": 60, "setup": _setup_parts, "tick": func(_f): return ""},
 		{"name": "firsts", "frames": 15 * 16, "setup": _setup_firsts, "tick": _tick_firsts},
 	]

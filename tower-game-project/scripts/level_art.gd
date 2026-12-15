@@ -29,6 +29,7 @@ uniform sampler2D nrm : hint_normal, repeat_enable, filter_linear_mipmap;
 uniform sampler2D trail_mask : filter_linear, repeat_disable;
 uniform sampler2D water_mask : filter_linear, repeat_disable;
 uniform vec2 mask_size = vec2(1.0);
+uniform vec2 mask_origin = vec2(0.0);
 uniform float use_masks = 0.0;
 uniform sampler2D walk_mask : filter_linear, repeat_disable;
 uniform float use_walk = 0.0;
@@ -39,7 +40,7 @@ void vertex() {
 }
 void fragment() {
 	vec2 uv = wpos.xz;
-	vec2 muv = wpos.xz / mask_size;
+	vec2 muv = (wpos.xz - mask_origin) / mask_size;
 	float inside = step(0.0, muv.x) * step(0.0, muv.y) * step(muv.x, 1.0) * step(muv.y, 1.0);
 	float wobble = texture(noise, uv * 0.35).r - 0.5;
 	float tr = smoothstep(0.25, 0.6, texture(trail_mask, muv).r + wobble * 0.35) * use_masks * inside;

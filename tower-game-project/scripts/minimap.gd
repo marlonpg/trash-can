@@ -15,6 +15,13 @@ const MINI_SCALE := 4.0        # minimap px per metre
 const REVEAL_R := 11.0         # metres around the hero that get mapped
 const ENEMY_SHOW_R := 14.0     # monsters show up on the map this close
 
+## The big map is a see-through overlay (Path of Exile style): no dark backdrop, a faint map,
+## so you keep playing with it open.
+## Its own colors: a faint fill and bright outlines of the walls (Path of Exile overlay).
+const BIG_ALPHA := 1.0
+const B_GROUND := Color(0.75, 0.6, 0.4, 0.13)
+const B_WATER := Color(0.35, 0.6, 0.8, 0.3)
+const B_EDGE := Color(0.98, 0.86, 0.6, 0.75)
 const C_GROUND := Color(0.62, 0.47, 0.3, 0.9)
 const C_WATER := Color(0.25, 0.48, 0.62, 0.9)
 const C_EDGE := Color(0.16, 0.26, 0.12, 0.95)
@@ -29,6 +36,8 @@ var _h := 0
 var _seen := PackedByteArray()
 var _img: Image
 var _tex: ImageTexture
+var _img_big: Image
+var _tex_big: ImageTexture
 var _last_cell := Vector2i(-999, -999)
 ## Bounds of the explored cells in screen-rotated map space (the full map zooms to them).
 var _rmin := Vector2(INF, INF)
@@ -86,6 +95,9 @@ func setup(forest) -> void:
 	_img = Image.create(_w, _h, false, Image.FORMAT_RGBA8)
 	_img.fill(Color(0, 0, 0, 0))
 	_tex = ImageTexture.create_from_image(_img)
+	_img_big = Image.create(_w, _h, false, Image.FORMAT_RGBA8)
+	_img_big.fill(Color(0, 0, 0, 0))
+	_tex_big = ImageTexture.create_from_image(_img_big)
 
 
 func set_full(on: bool) -> void:
@@ -156,12 +168,14 @@ func _reveal(p: Vector3) -> void:
 			changed = true
 			var col := _cell_color(x, y)
 			_img.set_pixel(x, y, col)
+			_img_big.set_pixel(x, y, B_GROUND if col == C_GROUND else (B_WATER if col == C_WATER else (B_EDGE if col == C_EDGE else col)))
 			if col.a > 0.0:
 				var rp := Vector2(x + 0.5, y + 0.5).rotated(FX.CAM_YAW)
 				_rmin = _rmin.min(rp)
 				_rmax = _rmax.max(rp)
 	if changed:
 		_tex.update(_img)
+		_tex_big.update(_img_big)
 
 
 func _cell_color(x: int, y: int) -> Color:
@@ -199,7 +213,6 @@ func _draw_big() -> void:
 	if _forest == null:
 		return
 	var s := _big.size
-	_big.draw_rect(Rect2(Vector2.ZERO, s), Color(0, 0, 0, 0.25))
 	if _rmax.x < _rmin.x:
 		return
 	# zoom to what has been explored (already turned like the camera), leaving room for the HUD
@@ -223,7 +236,7 @@ func _draw_map(c: Control, origin: Vector2, scale: float, focus: Vector3, mini: 
 	if _forest == null or _tex == null:
 		return
 	c.draw_set_transform(origin, FX.CAM_YAW, Vector2(scale, scale))
-	c.draw_texture(_tex, Vector2(-focus.x, -focus.z), Color(1, 1, 1, 1.0 if mini else 0.6))
+	c.draw_texture(_tex if mini else _tex_big, Vector2(-focus.x, -focus.z), Color(1, 1, 1, 1.0 if mini else BIG_ALPHA))
 	c.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	var dot := 3.0 if mini else 4.0
 	var hero := _hero_pos()
