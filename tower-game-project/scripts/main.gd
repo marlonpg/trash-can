@@ -29,6 +29,9 @@ const CampUI := preload("res://scripts/camp_ui.gd")
 const CharacterRig := preload("res://scripts/character_rig.gd")
 
 const BOSS_FLOOR := 5
+## TEMPORARY, for testing upgrade looks and set auras: Ubirajara also sells full sets at
+## +7 (Couro), +11 (Couro) and +15 (Ferro) for 1 gold a piece. Set to false to remove.
+const TEST_SETS_IN_SHOP := true
 ## The tower's first floors follow the Amazon from the forest floor up to the giants
 ## (see BALANCE.md). Each maze floor:
 ##   levels: monster levels [near the start, deep inside] · braid: extra walls removed
@@ -353,6 +356,8 @@ func enter_camp() -> void:
 	camp_ui.stock = []
 	for i in 4:
 		camp_ui.stock.append(GameData.random_item(floor_item_level(state.best_floor), rng))
+	if TEST_SETS_IN_SHOP:
+		camp_ui.stock.append_array(_test_sets())
 	player.global_position = Camp.SPAWN
 	player.velocity = Vector3.ZERO
 	_snap_camera()
@@ -364,6 +369,22 @@ func enter_camp() -> void:
 	else:
 		hud.toast("Back in the cave. The fire is warm.", Color(0.8, 0.72, 0.6))
 	state.save()
+
+
+## The temporary test stock: three full armor sets (see TEST_SETS_IN_SHOP).
+func _test_sets() -> Array:
+	var out: Array = []
+	var sets := [["couro", 7], ["couro", 11], ["ferro", 15]]
+	for sp in sets:
+		for slot in GameData.SET_SLOTS:
+			for base in GameData.ITEM_BASES:
+				var b: Dictionary = GameData.ITEM_BASES[base]
+				if b.get("set", "") == sp[0] and b["slot"] == slot:
+					var it := GameData.make_armor(base, b["name"], float(b["armor"]), "magic")
+					it["plus"] = sp[1]
+					it["test_price"] = 1
+					out.append(it)
+	return out
 
 
 func _on_gate_chosen(n: int) -> void:

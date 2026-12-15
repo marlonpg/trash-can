@@ -165,6 +165,8 @@ func sell(index: int) -> int:
 
 
 func buy_price(w: Dictionary) -> int:
+	if w.has("test_price"):
+		return int(w["test_price"])  # temporary test stock (main.TEST_SETS_IN_SHOP)
 	return GameData.item_value(w) * 3
 
 
@@ -178,6 +180,7 @@ func buy(stock: Array, index: int) -> String:
 	if bag_full():
 		return "Your bag is full."
 	gold -= price
+	stock[index].erase("test_price")
 	bag.append(stock[index])
 	stock.remove_at(index)
 	notify()

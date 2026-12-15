@@ -93,7 +93,11 @@ func _process(_delta: float) -> bool:
 				main.camp_ui.open(id)
 				check(main.camp_ui.is_open(), "%s panel opens" % id)
 				main.camp_ui.close_panel()
-			check(main.camp_ui.stock.size() == 4, "river trader has 4 items for sale")
+			var test_n: int = 15 if main.TEST_SETS_IN_SHOP else 0
+			check(main.camp_ui.stock.size() == 4 + test_n, "river trader has 4 items for sale (+%d test set pieces)" % test_n)
+			if main.TEST_SETS_IN_SHOP:
+				var last: Dictionary = main.camp_ui.stock[main.camp_ui.stock.size() - 1]
+				check(main.state.buy_price(last) == 1 and last["plus"] == 15 and GameData.item_set(last) == "ferro", "test sets cost 1 gold (+7 / +11 Couro, +15 Ferro)")
 			test_inventory_ui()
 			test_state_rules()
 			test_balance()
