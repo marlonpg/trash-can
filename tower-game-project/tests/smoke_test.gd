@@ -555,6 +555,7 @@ func test_floor_features() -> void:
 	test_cover()
 	test_minimap()
 	test_performance()
+	test_jewels_and_loot_names()
 	p.hp = 50000.0
 	tp(base_pos)
 	var shot = main.player.rig.tree.tree_root.get_node("attack")
@@ -902,6 +903,72 @@ func test_minimap() -> void:
 	check(not mm._big.visible, "and closes")
 	var g: Rect2 = mm.get_global_rect()
 	check(main.hud.touch._over_no_joystick(main.hud.touch.get_global_transform().affine_inverse() * g.get_center()), "tapping the minimap does not grab the joystick")
+
+
+## Crafting jewels (PoE orbs + Mu's Jewel of Life) and the names of loot on the ground.
+func test_jewels_and_loot_names() -> void:
+	print("Crafting jewels and loot names")
+	var st = main.state
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 3
+	for id in GameData.jewels_of("craft"):
+		st.jewels[id] = 10
+	var plain := GameData.make_armor("botas_couro", "Botas de Couro", 4.0, "common")
+	plain["ilvl"] = 6
+	st.bag.clear()
+	st.bag.append(plain)
+	check(GameData.craft_problem(plain, "amber") != "" and GameData.craft_problem(plain, "emerald") != "", "Amber and Emerald refuse a plain item")
+	var r: Dictionary = st.use_jewel("bag", 0, "jade", rng)
+	var it: Dictionary = st.bag[0]
+	check(r["ok"] and it["rarity"] == "magic" and it["affixes"].size() == 1 and st.jewels["jade"] == 9, "Jade: plain -> magic with one affix (%s)" % it["name"])
+	st.use_jewel("bag", 0, "jade", rng)
+	check(it["affixes"].size() == 2 and GameData.craft_problem(it, "jade") != "", "a second Jade fills the magic item (1 prefix + 1 suffix), a third is refused")
+	st.use_jewel("bag", 0, "emerald", rng)
+	check(it["rarity"] == "rare" and it["affixes"].size() == 3 and it["name"] in GameData.RARE_NAMES["boots"], "Emerald: magic -> rare with a third affix (%s)" % it["name"])
+	var ids_before: Array = it["affixes"].map(func(a): return a["id"])
+	var changed := false
+	for i in 4:
+		st.use_jewel("bag", 0, "amber", rng)
+		changed = changed or it["affixes"].map(func(a): return a["id"]) != ids_before
+	check(changed and it["affixes"].size() == 3, "Amber rerolls the affixes, keeping their number")
+	var vals_before: Array = it["affixes"].map(func(a): return a["value"])
+	var total_before := 0
+	for v in vals_before:
+		total_before += int(v)
+	st.use_jewel("bag", 0, "garnet", rng)
+	var total_after := 0
+	for a in it["affixes"]:
+		total_after += int(a["value"])
+	check(total_after > total_before and it["life"] == 1, "Garnet of Life raises one affix (%d -> %d)" % [total_before, total_after])
+	st.use_jewel("bag", 0, "garnet", rng)
+	st.use_jewel("bag", 0, "garnet", rng)
+	check(not st.use_jewel("bag", 0, "garnet", rng)["ok"], "at most %d Garnets per item" % GameData.MAX_LIFE_JEWELS)
+	st.use_jewel("bag", 0, "pearl", rng)
+	check(it["life"] == 0, "Pearl rerolls the values (and washes the Garnets out)")
+	st.jewels["pearl"] = 0
+	check(not st.use_jewel("bag", 0, "pearl", rng)["ok"], "no jewel, no crafting")
+	var saved: Dictionary = st._fix_item(JSON.parse_string(JSON.stringify(it)))
+	check(int(saved["ilvl"]) == 6 and saved["affixes"].size() == 3, "item level and affixes survive a save")
+	var seen := {}
+	for i in 600:
+		seen[GameData.roll_jewel(6, rng)] = true
+	check(seen.size() == GameData.JEWELS.size(), "every jewel drops from level-6 monsters (%d kinds)" % seen.size())
+	var low := {}
+	for i in 300:
+		low[GameData.roll_jewel(1, rng)] = true
+	check(not low.has("obsidian") and not low.has("emerald") and low.has("jade"), "level-1 monsters drop only the humble jewels")
+	# names on the ground
+	var rare_item := GameData.random_item(5, rng, 5000.0)
+	var p_item = main._spawn_pickup("item", {"item": rare_item, "dropped": true}, main.player.global_position + Vector3(6, 0, 6))
+	var p_jewel = main._spawn_pickup("jewel", {"jewel": "garnet", "dropped": true}, main.player.global_position + Vector3(6, 0, 7))
+	check(p_item.name_label != null and p_item.name_label.text.begins_with(rare_item["name"]) and p_item.name_label.modulate == GameData.RARITY_COLORS[rare_item["rarity"]], "a dropped item shows its name in its rarity color")
+	check(p_jewel.name_label != null and p_jewel.name_label.text == "Garnet of Life" and p_jewel.name_label.modulate == GameData.JEWELS["garnet"]["color"], "a jewel shows its name in its own color")
+	check(p_item.name_label.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF and p_item.name_label.no_depth_test, "names read over the forest and cast no shadow")
+	p_item.queue_free()
+	p_jewel.queue_free()
+	st.bag.clear()
+	for id in GameData.jewels_of("craft"):
+		st.jewels[id] = 0
 
 
 ## Phone performance rules found with tests/stress_test.gd (see README "Performance").

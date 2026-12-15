@@ -6,6 +6,7 @@ const TouchControls := preload("res://scripts/touch_controls.gd")
 const UiBar := preload("res://scripts/ui_bar.gd")
 const UiTheme := preload("res://scripts/ui_theme.gd")
 const Minimap := preload("res://scripts/minimap.gd")
+const GameData := preload("res://scripts/game_data.gd")
 
 signal overlay_button_pressed
 signal camp_button_pressed
@@ -285,7 +286,11 @@ func set_xp(xp: int, xp_to_next: int, level: int) -> void:
 
 func set_inventory(gold: int, jewels: Dictionary, potions: int, bag: int, bag_size: int) -> void:
 	_inv_label.text = "Gold %d    Bag %d/%d" % [gold, bag, bag_size]
-	_jewel_label.text = "Lapis %d  ·  Carnelian %d  ·  Obsidian %d" % [jewels["lapis"], jewels["carnelian"], jewels["obsidian"]]
+	# compact: upgrade jewels Lapis / Carnelian / Obsidian, then all crafting jewels together
+	var craft := 0
+	for id in GameData.jewels_of("craft"):
+		craft += int(jewels.get(id, 0))
+	_jewel_label.text = "Jewels %d/%d/%d  ·  craft %d" % [jewels.get("lapis", 0), jewels.get("carnelian", 0), jewels.get("obsidian", 0), craft]
 	touch.potion_count = potions
 
 

@@ -15,7 +15,7 @@ const SAVE_VERSION := 3
 
 var gold := 0
 var potions := 3
-var jewels := {"lapis": 0, "carnelian": 0, "obsidian": 0}
+var jewels := GameData.jewel_dict()
 ## What the hero is wearing: slot -> item ({} or missing = nothing). See GameData.SLOTS.
 var equipment: Dictionary = {}
 ## Shortcut to the equipped weapon (there is always one).
@@ -33,7 +33,7 @@ var points := 0
 ## The vault in the camp: safe from death.
 var vault: Array = []
 var vault_gold := 0
-var vault_jewels := {"lapis": 0, "carnelian": 0, "obsidian": 0}
+var vault_jewels := GameData.jewel_dict()
 ## Hardcore death: everything carried stays where the hero died, until he recovers it.
 ## {} or {"floor", "dist", "equipment", "bag", "gold", "jewels", "potions"}.
 var corpse: Dictionary = {}
@@ -53,7 +53,7 @@ func _init() -> void:
 func new_game() -> void:
 	gold = 0
 	potions = 3
-	jewels = {"lapis": 0, "carnelian": 0, "obsidian": 0}
+	jewels = GameData.jewel_dict()
 	equipment = {"weapon": GameData.starter_weapon()}
 	bag = []
 	level = 1
@@ -63,7 +63,7 @@ func new_game() -> void:
 	points = 0
 	vault = []
 	vault_gold = 0
-	vault_jewels = {"lapis": 0, "carnelian": 0, "obsidian": 0}
+	vault_jewels = GameData.jewel_dict()
 	corpse = {}
 	best_floor = 1
 	curupira_defeated = false
@@ -112,6 +112,31 @@ func add_to_bag(w: Dictionary) -> bool:
 func add_jewel(kind: String, amount := 1) -> void:
 	jewels[kind] = jewels.get(kind, 0) + amount
 	notify()
+
+
+## The item at `where` ("bag" index or "worn" slot), or {}.
+func item_at(where: String, key) -> Dictionary:
+	if where == "bag":
+		return bag[key] if key is int and key >= 0 and key < bag.size() else {}
+	if where == "worn":
+		return equipment.get(key, {})
+	return {}
+
+
+## Uses a crafting jewel (Jade, Amber, Pearl, Emerald, Garnet) on an item in the bag or worn.
+## Returns {"ok": bool, "message": String}.
+func use_jewel(where: String, key, jewel: String, rng: RandomNumberGenerator) -> Dictionary:
+	var item := item_at(where, key)
+	if jewels.get(jewel, 0) <= 0:
+		return {"ok": false, "message": "You have no %s." % GameData.JEWELS.get(jewel, {}).get("name", "jewel")}
+	var problem := GameData.craft_problem(item, jewel)
+	if problem != "":
+		return {"ok": false, "message": problem}
+	jewels[jewel] -= 1
+	var msg := GameData.craft(item, jewel, rng)
+	notify()
+	save()
+	return {"ok": true, "message": msg}
 
 
 func sell(index: int) -> int:
@@ -312,7 +337,7 @@ func die(floor_num: int, dist: int) -> Dictionary:
 	equipment = {"weapon": GameData.starter_weapon()}
 	bag = []
 	gold = 0
-	jewels = {"lapis": 0, "carnelian": 0, "obsidian": 0}
+	jewels = GameData.jewel_dict()
 	potions = 0
 	if not has_corpse():
 		corpse = {}
@@ -518,7 +543,7 @@ func _fix_item(w: Dictionary) -> Dictionary:
 	var item := {
 		"base": base, "slot": slot, "name": str(w.get("name", "?")), "rarity": rarity,
 		"plus": int(w.get("plus", 0)), "durability": float(w.get("durability", max_dur)), "max_durability": max_dur,
-		"affixes": affixes,
+		"affixes": affixes, "ilvl": int(w.get("ilvl", 1)), "life": int(w.get("life", 0)),
 	}
 	if slot == "weapon":
 		item["damage"] = float(w.get("damage", 8.0))

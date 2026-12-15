@@ -289,13 +289,54 @@ static func is_jewelry(item: Dictionary) -> bool:
 	return SLOTS.get(item_slot(item), {}).get("jewelry", false)
 
 
-## Jewels: the upgrade currency (Mu-style). They only drop from monsters,
-## so they keep their value — later they will be the main currency of the global market.
+## Jewels only drop from monsters, so they keep their value: later they will be the main
+## currency of the global market. Two families:
+##   upgrade (Mu Online Bless/Soul): the blacksmith uses them for +1..+15 (upgrade_rule)
+##   craft (Path of Exile orbs + Mu's Jewel of Life): used on an item from the inventory (craft())
+## "weight": how often it drops (roll_jewel); "min_level": monster level needed.
 const JEWELS := {
-	"lapis": {"name": "Lapis of Dawn", "color": Color(0.25, 0.45, 1.0)},
-	"carnelian": {"name": "Carnelian of Fate", "color": Color(1.0, 0.35, 0.1)},
-	"obsidian": {"name": "Obsidian of the Abyss", "color": Color(0.6, 0.2, 1.0)},
+	"lapis": {"name": "Lapis of Dawn", "short": "Lapis", "color": Color(0.25, 0.45, 1.0), "kind": "upgrade",
+		"desc": "Upgrades an item from +0 to +6 at Arumã (always works).", "weight": 40.0},
+	"carnelian": {"name": "Carnelian of Fate", "short": "Carnelian", "color": Color(1.0, 0.35, 0.1), "kind": "upgrade",
+		"desc": "Upgrades +6 to +9 at Arumã (50%; a failure drops a level).", "weight": 20.0, "min_level": 5},
+	"obsidian": {"name": "Obsidian of the Abyss", "short": "Obsidian", "color": Color(0.6, 0.2, 1.0), "kind": "upgrade",
+		"desc": "Upgrades +9 to +15 at Arumã (40%..15%; a failure destroys the item).", "weight": 3.0, "min_level": 5},
+	"jade": {"name": "Jade of Awakening", "short": "Jade", "color": Color(0.2, 0.9, 0.45), "kind": "craft",
+		"desc": "Adds an affix: plain becomes magic, magic up to 2, rare up to 4.", "weight": 22.0},
+	"amber": {"name": "Amber of Change", "short": "Amber", "color": Color(1.0, 0.6, 0.1), "kind": "craft",
+		"desc": "Rerolls every affix of a magic or rare item (same number).", "weight": 14.0},
+	"pearl": {"name": "Pearl of the River", "short": "Pearl", "color": Color(0.85, 0.9, 1.0), "kind": "craft",
+		"desc": "Rerolls the values of an item's affixes.", "weight": 9.0, "min_level": 2},
+	"emerald": {"name": "Emerald of Ascension", "short": "Emerald", "color": Color(0.1, 1.0, 0.75), "kind": "craft",
+		"desc": "Turns a magic item rare and adds an affix.", "weight": 5.0, "min_level": 3},
+	"garnet": {"name": "Garnet of Life", "short": "Garnet", "color": Color(1.0, 0.15, 0.3), "kind": "craft",
+		"desc": "Strengthens one affix by a step (3 times per item).", "weight": 4.0, "min_level": 3},
 }
+const MAX_LIFE_JEWELS := 3
+const MAX_AFFIXES := {"magic": 2, "rare": 4}
+const MAX_PREFIXES := {"magic": 1, "rare": 2}
+const MAX_SUFFIXES := {"magic": 1, "rare": 3}
+
+
+## {jewel id: 0} for every jewel (empty purse).
+static func jewel_dict() -> Dictionary:
+	var d := {}
+	for id in JEWELS:
+		d[id] = 0
+	return d
+
+
+## "Lapis 3 · Jade 2" (only the jewels you have; `kind` "upgrade"/"craft" filters; "none" if empty).
+static func jewel_summary(d: Dictionary, kind := "") -> String:
+	var parts: Array = []
+	for id in JEWELS:
+		if int(d.get(id, 0)) > 0 and (kind == "" or JEWELS[id]["kind"] == kind):
+			parts.append("%s %d" % [JEWELS[id]["short"], int(d[id])])
+	return "none" if parts.is_empty() else "  ·  ".join(parts)
+
+
+static func jewels_of(kind: String) -> Array:
+	return JEWELS.keys().filter(func(id): return JEWELS[id]["kind"] == kind)
 const MAX_PLUS := 15
 const MAX_DURABILITY := {"common": 40.0, "magic": 50.0, "rare": 60.0}
 const RARITY_VALUE := {"common": 1.0, "magic": 1.6, "rare": 2.8}
@@ -513,7 +554,9 @@ static func random_weapon(ilvl: int, rng: RandomNumberGenerator, magic_find := 0
 	var q := _roll_quality("weapon", ITEM_BASES[base]["name"], ilvl, rng, magic_find)
 	var dmg: float = (5.0 + 1.6 * ilvl + rng.randf_range(0.0, 2.0)) * ITEM_BASES[base]["damage"]
 	dmg *= {"common": 1.0, "magic": 1.1, "rare": 1.2}[q["rarity"]]
-	return make_weapon(q["name"], dmg, q["rarity"], q["affixes"], base)
+	var w := make_weapon(q["name"], dmg, q["rarity"], q["affixes"], base)
+	w["ilvl"] = ilvl
+	return w
 
 
 ## Armor = (base armor + 1.2 x item level + 0..1.5 (+1 magic, +2 rare)) x the slot's multiplier
@@ -527,7 +570,9 @@ static func random_armor(slot: String, ilvl: int, rng: RandomNumberGenerator, ma
 		armor = ITEM_BASES[base]["armor"] + 1.2 * ilvl + rng.randf_range(0.0, 1.5)
 		armor += {"common": 0.0, "magic": 1.0, "rare": 2.0}[q["rarity"]]
 		armor *= SLOTS[slot].get("armor", 1.0)
-	return make_armor(base, q["name"], armor, q["rarity"], q["affixes"])
+	var item := make_armor(base, q["name"], armor, q["rarity"], q["affixes"])
+	item["ilvl"] = ilvl
+	return item
 
 
 ## Armor of one item: +10% per upgrade level, halved when broken.
@@ -584,16 +629,143 @@ static func upgrade_rule(plus: int) -> Dictionary:
 	return {"jewel": "obsidian", "chance": 0.4 - 0.05 * (plus - 9), "fail": "destroy", "fee": 150 * (plus + 1)}
 
 
-## Jewels by monster level: Carnelian and Obsidian only from level 5 up (and from bosses).
+## Jewels by monster level, weighted by JEWELS "weight" among those whose "min_level" is met.
+## Bosses (is_boss) drop the precious ones: Obsidian 35%, else Carnelian, Emerald or Garnet.
 static func roll_jewel(level: int, rng: RandomNumberGenerator, is_boss := false) -> String:
-	var r := rng.randf()
 	if is_boss:
-		return "obsidian" if r < 0.35 else "carnelian"
-	if level >= 5 and r < 0.25:
-		return "carnelian"
-	if level >= 5 and r < 0.28:
-		return "obsidian"
+		var r := rng.randf()
+		if r < 0.35:
+			return "obsidian"
+		return "carnelian" if r < 0.65 else ("emerald" if r < 0.85 else "garnet")
+	var total := 0.0
+	for id in JEWELS:
+		if level >= JEWELS[id].get("min_level", 1):
+			total += JEWELS[id]["weight"]
+	var pick := rng.randf() * total
+	for id in JEWELS:
+		if level >= JEWELS[id].get("min_level", 1):
+			pick -= JEWELS[id]["weight"]
+			if pick < 0.0:
+				return id
 	return "lapis"
+
+
+# ------------------------------------------------------------------ crafting jewels
+
+static func _affix_ids(item: Dictionary, kind: String) -> Array:
+	return item.get("affixes", []).filter(func(a): return AFFIXES[a["id"]]["kind"] == kind).map(func(a): return a["id"])
+
+
+## A random affix id of `kind` the item doesn't have yet ("" if none).
+static func _new_affix(item: Dictionary, kind: String, rng: RandomNumberGenerator) -> String:
+	var have := _affix_ids(item, "prefix") + _affix_ids(item, "suffix")
+	var pool: Array = AFFIXES.keys().filter(func(id): return AFFIXES[id]["kind"] == kind and not id in have)
+	return "" if pool.is_empty() else pool[rng.randi() % pool.size()]
+
+
+## Which kind (prefix/suffix) can still be added at `rarity` ("" = the item is full).
+static func _open_kind(item: Dictionary, rarity: String, rng: RandomNumberGenerator) -> String:
+	if item.get("affixes", []).size() >= MAX_AFFIXES[rarity]:
+		return ""
+	var kinds: Array = []
+	if _affix_ids(item, "prefix").size() < MAX_PREFIXES[rarity]:
+		kinds.append("prefix")
+	if _affix_ids(item, "suffix").size() < MAX_SUFFIXES[rarity]:
+		kinds.append("suffix")
+	return "" if kinds.is_empty() else kinds[rng.randi() % kinds.size()]
+
+
+## Magic items are named after their affixes ("Facão Cruel da Sanguessuga"); rares get a rare name.
+static func _rename(item: Dictionary, rng: RandomNumberGenerator, new_rare_name := false) -> void:
+	var slot := item_slot(item)
+	if item["rarity"] == "rare":
+		if new_rare_name or not item["name"] in RARE_NAMES.get(slot, []):
+			var names: Array = RARE_NAMES[slot]
+			item["name"] = names[rng.randi() % names.size()]
+		return
+	var n: String = ITEM_BASES.get(item.get("base", ""), {}).get("name", item["name"])
+	var pre := _affix_ids(item, "prefix")
+	var suf := _affix_ids(item, "suffix")
+	if not pre.is_empty():
+		n += " " + AFFIXES[pre[0]]["name"]
+	if not suf.is_empty():
+		n += " " + AFFIXES[suf[0]]["name"]
+	item["name"] = n
+
+
+## Why `jewel` can't be used on `item` ("" = it can).
+static func craft_problem(item: Dictionary, jewel: String) -> String:
+	if item.is_empty() or JEWELS.get(jewel, {}).get("kind", "") != "craft":
+		return "That jewel is not for crafting."
+	var rarity: String = item.get("rarity", "common")
+	var n: int = item.get("affixes", []).size()
+	match jewel:
+		"jade":
+			if rarity != "common" and n >= MAX_AFFIXES[rarity]:
+				return "No room for another affix%s." % (" (an Emerald makes it rare)" if rarity == "magic" else "")
+		"emerald":
+			if rarity != "magic":
+				return "Only a magic (blue) item can ascend."
+		"amber":
+			if rarity == "common":
+				return "A plain item has no affixes to change."
+		"pearl":
+			if n == 0:
+				return "It has no affixes."
+		"garnet":
+			if n == 0:
+				return "It has no affixes."
+			if int(item.get("life", 0)) >= MAX_LIFE_JEWELS:
+				return "It already holds %d Garnets." % MAX_LIFE_JEWELS
+	return ""
+
+
+## Uses a crafting jewel on `item` (changes it in place). Returns what happened, for the player.
+static func craft(item: Dictionary, jewel: String, rng: RandomNumberGenerator) -> String:
+	var ilvl: int = int(item.get("ilvl", 1))
+	match jewel:
+		"jade":
+			if item["rarity"] == "common":
+				item["rarity"] = "magic"
+			var kind := _open_kind(item, item["rarity"], rng)
+			var id := _new_affix(item, kind, rng) if kind != "" else ""
+			if id != "":
+				item["affixes"].append(roll_affix(id, ilvl, rng))
+			_rename(item, rng)
+			return "The jade wakes the item: %s." % (AFFIXES[id]["text"] % int(item["affixes"][-1]["value"]) if id != "" else "nothing")
+		"emerald":
+			item["rarity"] = "rare"
+			var kind := _open_kind(item, "rare", rng)
+			var id := _new_affix(item, kind, rng) if kind != "" else ""
+			if id != "":
+				item["affixes"].append(roll_affix(id, ilvl, rng))
+			_rename(item, rng, true)
+			item["max_durability"] = MAX_DURABILITY["rare"]
+			return "It ascends: %s is now rare!" % item["name"]
+		"amber":
+			var n: int = item["affixes"].size()
+			item["affixes"] = []
+			item["life"] = 0
+			for i in n:
+				var kind := _open_kind(item, item["rarity"], rng)
+				var id := _new_affix(item, kind, rng) if kind != "" else ""
+				if id != "":
+					item["affixes"].append(roll_affix(id, ilvl, rng))
+			_rename(item, rng, item["rarity"] == "rare")
+			return "The amber melts the old powers away: new affixes."
+		"pearl":
+			for i in item["affixes"].size():
+				item["affixes"][i] = roll_affix(item["affixes"][i]["id"], ilvl, rng)
+			item["life"] = 0
+			return "The river reshapes it: new values."
+		"garnet":
+			var a: Dictionary = item["affixes"][rng.randi() % item["affixes"].size()]
+			var d: Dictionary = AFFIXES[a["id"]]
+			var step: int = maxi(1, ceili((d["max"] - d["min"]) / 2.0)) + int(d["per_floor"])
+			a["value"] = int(a["value"]) + step
+			item["life"] = int(item.get("life", 0)) + 1
+			return "Life flows into it: %s (%d/%d)." % [d["text"] % int(a["value"]), item["life"], MAX_LIFE_JEWELS]
+	return ""
 
 
 ## What a dead monster drops. Each roll picks ONE of gold/potion/jewel/item (or nothing),

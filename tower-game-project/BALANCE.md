@@ -131,7 +131,22 @@ Champions add two "normal" rolls with +50% magic find, plus a 40% chance of a je
 - Floor 4: hive tree (6 bees) or Marajoara urns (4 bees).
 - Guards are extra monsters on top of the floor's count.
 
-**Jewels:** Lapis drops from any monster. Carnelian and Obsidian only drop from level 5+ monsters, elites and bosses.
+**Jewels** (`GameData.JEWELS`): each jewel drop picks one by weight among those the monster's level allows.
+
+| Jewel | Kind | Weight | Min level | Effect |
+|---|---|---|---|---|
+| Lapis of Dawn | upgrade | 40 | 1 | +0 → +6 at Arumã (100%) |
+| Carnelian of Fate | upgrade | 20 | 5 | +6 → +9 (50%, failure drops a level) |
+| Obsidian of the Abyss | upgrade | 3 | 5 | +9 → +15 (40%..15%, failure destroys) |
+| Jade of Awakening | craft | 22 | 1 | adds an affix: plain → magic, magic up to 2 (1 prefix + 1 suffix), rare up to 4 |
+| Amber of Change | craft | 14 | 1 | rerolls every affix of a magic / rare item, same number |
+| Pearl of the River | craft | 9 | 2 | rerolls the values of the affixes (and washes out Garnets) |
+| Emerald of Ascension | craft | 5 | 3 | magic → rare, adds an affix |
+| Garnet of Life | craft | 4 | 3 | one random affix + (half its range, rounded up, + its per_floor); max 3 per item |
+
+At level 1 that is Lapis 53%, Jade 29%, Amber 18%; at level 5+ Carnelian ~16%, Obsidian ~2.5%.
+Bosses (`is_boss`) drop Obsidian 35%, Carnelian 30%, Emerald 20%, Garnet 15%.
+Items remember their item level (`ilvl`), which sets the affix ranges of crafting.
 
 **Items:** the item level equals the monster's level.
 

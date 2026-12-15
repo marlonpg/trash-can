@@ -21,6 +21,7 @@ Status marks: ✅ done · 🚧 in progress
 | **Item level and requirements** | Strength/Dexterity requirements; item level decides possible affixes | Floor number = item level, which gates the affix tiers. Level requirements only (no stat points on mobile) | ⭐ |
 | **Sockets + gems** | Put gems in socketed items for stats | Sockets (1–3) on weapons and armor; tower **gems** (river pearl, emerald, amber). Fits with our jewels: **socket with gems, upgrade with jewels** | ⭐ |
 | **Runes and runewords** | Specific runes in a specific order give powerful bonuses (Enigma, Spirit) | **Tupi glyph stones** (*Guaraci* the sun, *Jaci* the moon, *Rudá*...). Glyphs in the right order make a "Chant" (runeword). This is great endgame content and gives traders something to trade | ◻ |
+| **Crafting currency** | PoE orbs (Transmutation, Alteration, Regal, Chaos, Divine) and Mu's Jewel of Life | ✅ Jade / Amber / Pearl / Emerald / Garnet, used on items from the inventory; drop chime and colored names on the ground | ✅ |
 | **Horadric Cube** | Transmute items with recipes (3 gems → better gem, reroll) | **The Shaman's Clay Pot (Pote do Pajé):** 3 Lapis → 1 Carnelian; reroll affixes; upgrade gem quality | ⭐ |
 | **Ethereal items** | Stronger, but can't be repaired | "Ghost-touched" items: +50% damage, but they crumble when durability runs out | ◻ |
 | **Charms** | Small items that give stats just by sitting in the inventory | **Amulets / patuás** in the bag. A nice trade-off between bag space and power | ◻ |

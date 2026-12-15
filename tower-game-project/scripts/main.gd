@@ -889,9 +889,18 @@ func _spawn_pickup(kind: String, data: Dictionary, pos: Vector3) -> Node3D:
 
 
 func _spawn_loot(drops: Array, pos: Vector3) -> void:
+	var jewel := false
+	var rare := false
 	for d in drops:
 		var offset := Vector3(rng.randf_range(-1.2, 1.2), 0, rng.randf_range(-1.2, 1.2))
 		_spawn_pickup(d["type"], d, pos + offset)
+		jewel = jewel or d["type"] == "jewel"
+		rare = rare or (d["type"] == "item" and d["item"].get("rarity", "") == "rare")
+	# you hear what fell before you see it (one sound per pile)
+	if jewel:
+		Juice.sfx("jewel_drop", pos, 2.0, 0.03)
+	if rare:
+		Juice.sfx("rare_drop", pos, 3.0, 0.0)
 
 
 func _on_boss_summon(count: int, center: Vector3) -> void:

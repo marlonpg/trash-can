@@ -59,6 +59,7 @@ var _sel: Dictionary = {}
 ## The hero wearing his gear (kept between refreshes; re-parented into each new layout).
 var _preview: HeroPreview
 var _result_text := ""
+var _craft_rng := RandomNumberGenerator.new()
 var _result_color := PARCHMENT
 
 
@@ -224,8 +225,7 @@ func _build_blacksmith() -> void:
 		[["REPAIR (%d gold)" % cost if cost > 0 else "REPAIRED", _do_repair, cost == 0 or state.gold < cost]])
 
 	_section("UPGRADE WITH JEWELS")
-	_content.add_child(_label("Lapis of Dawn: %d     Carnelian of Fate: %d     Obsidian of the Abyss: %d" % [
-		state.jewels["lapis"], state.jewels["carnelian"], state.jewels["obsidian"]], 18, PARCHMENT))
+	_content.add_child(_label("Your upgrade jewels: " + GameData.jewel_summary(state.jewels, "upgrade"), 18, PARCHMENT))
 	var info: Dictionary = state.upgrade_info()
 	if info.get("maxed", false):
 		_content.add_child(_label("This weapon is at its maximum: +%d." % GameData.MAX_PLUS, 20, GOLD))
@@ -380,8 +380,10 @@ func _build_vault() -> void:
 	left.add_child(_label("Gold: purse %d · vault %d" % [state.gold, state.vault_gold], 16, GOLD))
 	left.add_child(_buttons([["DEPOSIT", _do_gold.bind(1), state.gold <= 0], ["WITHDRAW", _do_gold.bind(-1), state.vault_gold <= 0]]))
 	var vj: Dictionary = state.vault_jewels
-	left.add_child(_label("Jewels: %d/%d/%d · vault %d/%d/%d" % [state.jewels["lapis"], state.jewels["carnelian"], state.jewels["obsidian"],
-		vj["lapis"], vj["carnelian"], vj["obsidian"]], 16, Color(0.55, 0.7, 1.0)))
+	var jl := _label("Jewels: %s\nVault: %s" % [GameData.jewel_summary(state.jewels), GameData.jewel_summary(vj)], 15, Color(0.55, 0.7, 1.0))
+	jl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	jl.custom_minimum_size.x = 300
+	left.add_child(jl)
 	left.add_child(_buttons([["STORE ALL", _do_jewels.bind(true), false], ["TAKE ALL", _do_jewels.bind(false), false]]))
 	left.add_child(HSeparator.new())
 	_detail(left)
@@ -499,8 +501,7 @@ func _build_character() -> void:
 			roundi(player.crit_chance() * 100.0), int(state.defense()), roundi(red * 100.0)], 16, PARCHMENT)
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		right.add_child(l)
-	right.add_child(_label("Gold %d   Potions %d   Jewels %d/%d/%d" % [state.gold, state.potions,
-		state.jewels["lapis"], state.jewels["carnelian"], state.jewels["obsidian"]], 16, GOLD))
+	right.add_child(_label("Gold %d   Potions %d   Jewels: %s" % [state.gold, state.potions, GameData.jewel_summary(state.jewels)], 16, GOLD))
 	_section("ATTRIBUTES  —  %d point%s to spend" % [state.points, "" if state.points == 1 else "s"], right)
 	for id in GameData.STATS:
 		var st: Dictionary = GameData.STATS[id]
@@ -520,7 +521,10 @@ func _build_vault_view() -> void:
 	_content.add_child(hb)
 	var left := VBoxContainer.new()
 	hb.add_child(left)
-	left.add_child(_label("Gold %d     Jewels %d/%d/%d" % [state.vault_gold, vj["lapis"], vj["carnelian"], vj["obsidian"]], 18, GOLD))
+	var vl := _label("Gold %d     Jewels: %s" % [state.vault_gold, GameData.jewel_summary(vj)], 18, GOLD)
+	vl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	vl.custom_minimum_size.x = 300
+	left.add_child(vl)
 	left.add_child(_grid(state.vault, GameState.VAULT_SIZE, VAULT_COLUMNS, "vault"))
 	var right := VBoxContainer.new()
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -719,6 +723,40 @@ func _detail(box: VBoxContainer = null) -> void:
 			btn.disabled = bt[2]
 			hb.add_child(btn)
 		box.add_child(hb)
+	if _current == "inventory" and where in ["bag", "worn"]:
+		_craft_row(box, item, where, _sel["key"])
+
+
+## Crafting jewels (Path of Exile orbs / Mu's Jewel of Life) owned, as buttons that use one on the
+## selected item. A jewel that can't work on it is greyed out; one help line per jewel.
+func _craft_row(box: VBoxContainer, item: Dictionary, where: String, key) -> void:
+	var owned: Array = GameData.jewels_of("craft").filter(func(id): return state.jewels.get(id, 0) > 0)
+	if owned.is_empty():
+		return
+	box.add_child(_label("USE A JEWEL ON IT", 14, Color(0.6, 0.5, 0.35)))
+	var flow := HFlowContainer.new()
+	flow.add_theme_constant_override("h_separation", 6)
+	flow.add_theme_constant_override("v_separation", 6)
+	box.add_child(flow)
+	for id in owned:
+		var j: Dictionary = GameData.JEWELS[id]
+		var btn := _button("%s ×%d" % [j["short"], state.jewels[id]], _do_craft.bind(where, key, id))
+		btn.add_theme_color_override("font_color", j["color"])
+		btn.add_theme_font_size_override("font_size", 15)
+		var problem := GameData.craft_problem(item, id)
+		btn.disabled = problem != ""
+		btn.tooltip_text = j["desc"] if problem == "" else problem
+		flow.add_child(btn)
+	for id in owned:
+		var h := _label("%s: %s" % [GameData.JEWELS[id]["short"], GameData.JEWELS[id]["desc"]], 13, Color(0.62, 0.58, 0.5))
+		h.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		box.add_child(h)
+
+
+func _do_craft(where: String, key, jewel: String) -> void:
+	_craft_rng.randomize()
+	var r: Dictionary = state.use_jewel(where, key, jewel, _craft_rng)
+	_set_result(r["message"], GameData.JEWELS[jewel]["color"] if r["ok"] else BAD)
 
 
 # ------------------------------------------------------------------ helpers

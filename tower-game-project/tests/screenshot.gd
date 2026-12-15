@@ -109,12 +109,29 @@ func _process(_delta: float) -> bool:
 		372:
 			_shot("scorpion.png")
 			main.state.points = 10
+			var give := {"jade": 3, "amber": 2, "emerald": 1, "garnet": 1, "pearl": 2}
+			for j in give:
+				main.state.jewels[j] = give[j]
 			main.open_inventory()
 			main.camp_ui._select("bag", 0)
 		382:
 			_shot("character.png")
 			main.camp_ui.close_panel()
 			_visit(2, "armadeira")
+		430:
+			# a loot pile next to the hero: names on the ground in rarity / jewel colors
+			var GameData = load("res://scripts/game_data.gd")
+			var lr := RandomNumberGenerator.new()
+			lr.seed = 11
+			var at: Vector3 = main.player.global_position
+			var pile := [["item", {"item": GameData.random_item(6, lr, 5000.0)}], ["item", {"item": GameData.random_item(6, lr, 300.0)}],
+				["item", {"item": GameData.random_armor("boots", 6, lr)}], ["jewel", {"jewel": "garnet"}], ["jewel", {"jewel": "jade"}],
+				["jewel", {"jewel": "lapis"}], ["gold", {"amount": 37}], ["potion", {}]]
+			for i in pile.size():
+				var a := TAU * i / pile.size()
+				var d: Dictionary = pile[i][1]
+				d["dropped"] = true
+				main._spawn_pickup(pile[i][0], d, at + Vector3(cos(a), 0, sin(a)) * 2.6)
 		440:
 			_shot("floor2.png")
 			# walk the map around (reveals it) and open the full map

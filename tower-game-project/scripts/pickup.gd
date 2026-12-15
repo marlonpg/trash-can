@@ -5,6 +5,12 @@ extends Node3D
 const FX := preload("res://scripts/fx.gd")
 const GameData := preload("res://scripts/game_data.gd")
 const CharacterRig := preload("res://scripts/character_rig.gd")
+const UiTheme := preload("res://scripts/ui_theme.gd")
+
+## Shared bold font of the names on the ground (one FontVariation for every pickup).
+static var _name_font: Font
+## The floating name above the loot (PoE / Mu Online style), null for chests and corpses.
+var name_label: Label3D
 
 signal collected(pickup: Node)
 
@@ -59,6 +65,7 @@ func _ready() -> void:
 			else:
 				_visual.add_child(FX.mesh_instance(FX.box(Vector3(0.12, 0.12, 1.1)), FX.mat(c)))
 			var beam := FX.mesh_instance(FX.box(Vector3(0.05, 3.0, 0.05)), FX.mat(Color(c.r, c.g, c.b, 0.35), true), Vector3(0, 1.5, 0))
+			beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			add_child(beam)
 		"key":
 			_magnet = false
@@ -100,6 +107,53 @@ func _ready() -> void:
 			_magnet = false
 			_visual.add_child(FX.mesh_instance(FX.box(Vector3(1.0, 0.6, 0.7)), FX.mat(Color(0.5, 0.3, 0.1)), Vector3(0, -0.3, 0)))
 			_visual.add_child(FX.mesh_instance(FX.box(Vector3(1.05, 0.15, 0.75)), FX.mat(Color(1, 0.8, 0.2))))
+	if kind == "jewel":
+		# jewels are worth stopping for: a beam of their color, like the items
+		var jcol: Color = GameData.JEWELS[data.get("jewel", "lapis")]["color"]
+		var jbeam := FX.mesh_instance(FX.box(Vector3(0.05, 2.4, 0.05)), FX.mat(Color(jcol.r, jcol.g, jcol.b, 0.35), true), Vector3(0, 1.2, 0))
+		jbeam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(jbeam)
+	var label := name_text()
+	if label[0] != "":
+		_add_name(label[0], label[1])
+
+
+## What the floating name says, and its color: [text, Color] ("" = no name).
+func name_text() -> Array:
+	match kind:
+		"gold":
+			return ["%d Gold" % int(data.get("amount", 0)), Color(1.0, 0.82, 0.3)]
+		"potion":
+			return ["Healing Potion", Color(1.0, 0.4, 0.4)]
+		"jewel":
+			var j: Dictionary = GameData.JEWELS[data.get("jewel", "lapis")]
+			return [j["name"], j["color"]]
+		"item":
+			var item: Dictionary = data["item"]
+			var plus: int = int(item.get("plus", 0))
+			return [item["name"] + (" +%d" % plus if plus > 0 else ""), GameData.RARITY_COLORS[item["rarity"]]]
+		"key":
+			return ["Floor Key", Color(1.0, 0.85, 0.3)]
+	return ["", Color.WHITE]
+
+
+func _add_name(text: String, color: Color) -> void:
+	if _name_font == null:
+		_name_font = UiTheme.font(700)
+	name_label = Label3D.new()
+	name_label.text = text
+	name_label.font = _name_font
+	name_label.font_size = 30
+	name_label.outline_size = 10
+	name_label.outline_modulate = Color(0, 0, 0, 0.9)
+	name_label.modulate = color
+	name_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	name_label.no_depth_test = true  # readable over thickets and monsters
+	name_label.render_priority = 2
+	name_label.pixel_size = 0.0087  # readable on a phone at the game camera distance
+	name_label.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	name_label.position.y = 1.25
+	add_child(name_label)
 
 
 ## Body gear is modeled where it sits on the body (boots at the feet, armor at the chest):
