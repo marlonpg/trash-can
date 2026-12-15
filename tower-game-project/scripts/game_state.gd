@@ -311,6 +311,16 @@ func add_xp(amount: int) -> int:
 
 
 ## Takes an item out of the bag (to drop it on the ground). Returns it, or {}.
+## Moves a bag item to another square (the ones after it shift). `to` past the end = last.
+func move_in_bag(from: int, to: int) -> void:
+	if from < 0 or from >= bag.size():
+		return
+	var item: Dictionary = bag[from]
+	bag.remove_at(from)
+	bag.insert(clampi(to, 0, bag.size()), item)
+	notify()
+
+
 func take_from_bag(index: int) -> Dictionary:
 	if index < 0 or index >= bag.size():
 		return {}

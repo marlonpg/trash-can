@@ -1,8 +1,14 @@
 extends CanvasLayer
-## Touch-friendly panels: blacksmith (repair / jewel upgrades), trader
-## (buy / sell / equip), healer (heal / potions), the vault (store / take), the Tower Gate
-## (choose floor) and the character panel ("inventory": stats, attributes, gear, bag and a
-## read-only look at the vault), which opens anywhere.
+## The inventory (Path of Exile style: docked on the right, the world stays visible) and the
+## camp NPC panels (on the left, next to it): blacksmith (repair / jewel upgrades), river
+## trader (buy / sell), healer, the vault (store / take) and the Tower Gate.
+##
+## Inventory: Diablo 3 style hero stats on the left of the paper doll (gear around the
+## hero), the bag below it and the jewel pouch. Every item is a square with its icon:
+##   tap = details (tooltip next to the panel)   double-tap = equip / take off / take / buy
+##   right-click = sell at the trader, store/take at the vault   drag = move, equip, sell,
+##   store, drop on the ground (in the tower), or drop a jewel on an item to use it.
+## Selecting an item shows how your stats would change wearing it.
 ## All rules live in GameState; this script only displays and calls it.
 
 const GameData := preload("res://scripts/game_data.gd")
@@ -11,11 +17,19 @@ const GameState := preload("res://scripts/game_state.gd")
 const HeroPreview := preload("res://scripts/hero_preview.gd")
 const UiTheme := preload("res://scripts/ui_theme.gd")
 
-## Mu Online style item slots: one item = one square with its icon.
-const SLOT_PX := 60
-const DOLL_SIZE := Vector2(270, 340)
-const BAG_COLUMNS := 4
+## Mu Online style item squares: one item = one square with its icon.
+const SLOT_PX := 64
+const DOLL_SIZE := Vector2(344, 300)
+const BAG_COLUMNS := 8
 const VAULT_COLUMNS := 8
+const STOCK_SLOTS := 16
+## The inventory panel width (before scaling) and the screen margin.
+const INV_W := 600.0
+const MARGIN := 12.0
+const STATS_W := 214.0
+const TIP_W := 330.0
+## Two taps on the same square within this time = a double-tap.
+const DOUBLE_TAP_MS := 420
 
 signal closed
 signal enter_tower(floor_num: int)
@@ -27,68 +41,78 @@ const PARCHMENT := Color(0.86, 0.8, 0.68)
 const GOLD := Color(1.0, 0.82, 0.35)
 const BAD := Color(1.0, 0.4, 0.35)
 const GOOD := Color(0.5, 1.0, 0.5)
+const DIM := Color(0.6, 0.55, 0.5)
+const SECTION := Color(0.6, 0.5, 0.35)
+const AFFIX := Color(0.55, 0.7, 1.0)
+
+## NPCs that open next to the inventory (the others use the whole screen).
+const WITH_INVENTORY := ["merchant", "vault", "blacksmith"]
 
 var state
-## Weapons the river trader is selling this visit.
+## Items the river trader is selling this visit.
 var stock: Array = []
 var floor_names := {}
 var player_hp_full := true
-## The hero node (for live stats in the character panel).
+## The hero node (for live stats).
 var player
-## The character panel was opened inside the tower (items can be dropped there).
+## The inventory was opened inside the tower (items can be dropped on the ground there).
 var in_tower := false
-## Panels that are not camp NPCs.
-const PANELS := {"inventory": {"name": "Character", "title": "stats · gear · bag · vault"}}
 
-var _root: Control
+var _root: ColorRect
+## Left: the NPC panel (or a look at the vault from the inventory).
+var _panel: PanelContainer
 var _title: Label
 var _subtitle: Label
 var _gold: Label
 var _content: VBoxContainer
-var _panel: PanelContainer
 var _scroll: ScrollContainer
 var _result_label: Label
-## Screen margins around the panel, and the scale used to make everything fit (see _fit).
-const MARGIN := Vector2(36, 16)
+## Right: the inventory.
+var _inv: PanelContainer
+var _inv_box: VBoxContainer
+var _inv_result: Label
+## The selected item's card.
+var _tip: PanelContainer
+var _tip_box: VBoxContainer
+## Scales used to make everything fit (see _layout).
 var fit_scale := 1.0
+var inv_scale := 1.0
 var _current := ""
-var _merchant_tab := "buy"
-var _inv_tab := "character"
-## Selected item slot: {} or {"where": "bag"|"vault"|"worn", "key": index or slot name}.
+## The inventory shows the vault on the left (look only).
+var _vault_view := false
+## Selected square: {} or {"where": "bag"|"vault"|"worn"|"stock"|"jewel", "key": index, slot or jewel id}.
 var _sel: Dictionary = {}
+var _sel_cell: Control
+var _last_tap := {"where": "", "key": null, "ms": -10000}
 ## The hero wearing his gear (kept between refreshes; re-parented into each new layout).
 var _preview: HeroPreview
 var _result_text := ""
-var _craft_rng := RandomNumberGenerator.new()
 var _result_color := PARCHMENT
+var _craft_rng := RandomNumberGenerator.new()
+var _layout_serial := 0
+## When the panel last closed (so the same key press doesn't reopen it).
+var closed_at_frame := -10
 
 
 func _ready() -> void:
 	layer = 3
 	_root = ColorRect.new()
-	(_root as ColorRect).color = Color(0, 0, 0, 0.55)
+	_root.color = Color(0, 0, 0, 0)
 	_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_root.visible = false
+	_root.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(_root)
+	# dropping an item outside the panels = on the ground (in the tower)
+	_root.set_drag_forwarding(Callable(), _can_drop_world, _drop_world)
+	_root.gui_input.connect(_on_root_input)
+	get_viewport().size_changed.connect(func(): _layout())
 
-	var panel := PanelContainer.new()
-	_panel = panel
-	panel.position = MARGIN
-	panel.size = get_viewport().get_visible_rect().size - MARGIN * 2.0
-	get_viewport().size_changed.connect(func(): _fit())
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.07, 0.055, 0.045, 0.97)
-	sb.border_color = Color(0.45, 0.33, 0.15)
-	sb.set_border_width_all(3)
-	sb.set_corner_radius_all(6)
-	sb.set_content_margin_all(14)
-	panel.add_theme_stylebox_override("panel", sb)
-	_root.add_child(panel)
-
+	# ---- left: NPC panel
+	_panel = _make_panel()
+	_root.add_child(_panel)
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 6)
-	panel.add_child(vb)
-
+	_panel.add_child(vb)
 	var header := HBoxContainer.new()
 	vb.add_child(header)
 	var titles := VBoxContainer.new()
@@ -108,18 +132,48 @@ func _ready() -> void:
 	_gold = _label("", 18, GOLD)
 	header.add_child(_gold)
 	var close := _button("CLOSE", close_panel)
-	close.custom_minimum_size = Vector2(130, 50)
+	close.custom_minimum_size = Vector2(120, 48)
 	header.add_child(close)
-
-	var scroll := ScrollContainer.new()
-	_scroll = scroll
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	vb.add_child(scroll)
+	_scroll = ScrollContainer.new()
+	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	vb.add_child(_scroll)
 	_content = VBoxContainer.new()
 	_content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_content.add_theme_constant_override("separation", 8)
-	scroll.add_child(_content)
+	_scroll.add_child(_content)
+	# the trader buys whatever is dropped on his panel
+	for c in [_panel, _scroll, _content]:
+		c.set_drag_forwarding(Callable(), _can_drop_panel, _drop_panel)
+
+	# ---- right: inventory
+	_inv = _make_panel(Color(0.07, 0.055, 0.045, 1.0))
+	_root.add_child(_inv)
+	_inv_box = VBoxContainer.new()
+	_inv_box.add_theme_constant_override("separation", 5)
+	_inv.add_child(_inv_box)
+	_inv.set_drag_forwarding(Callable(), _can_drop_inv, _drop_inv)
+
+	# ---- the selected item's card
+	_tip = _make_panel(Color(0.04, 0.03, 0.025, 0.97))
+	_tip.custom_minimum_size.x = TIP_W
+	_tip.visible = false
+	_root.add_child(_tip)
+	_tip_box = VBoxContainer.new()
+	_tip_box.add_theme_constant_override("separation", 3)
+	_tip.add_child(_tip_box)
+
+
+func _make_panel(bg := Color(0.07, 0.055, 0.045, 0.96)) -> PanelContainer:
+	var p := PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = bg
+	sb.border_color = Color(0.45, 0.33, 0.15)
+	sb.set_border_width_all(3)
+	sb.set_corner_radius_all(6)
+	sb.set_content_margin_all(14)
+	p.add_theme_stylebox_override("panel", sb)
+	return p
 
 
 func is_open() -> bool:
@@ -129,57 +183,30 @@ func is_open() -> bool:
 func open(id: String) -> void:
 	_current = id
 	_result_text = ""
-	_merchant_tab = "buy"
-	_inv_tab = "character"
+	_vault_view = false
 	_sel = {}
 	_root.visible = true
-	_panel.modulate.a = 0.0  # shown once it has been fitted to the screen
+	_panel.modulate.a = 0.0  # shown once fitted to the screen
+	_inv.modulate.a = 0.0
+	_tip.modulate.a = 0.0
 	refresh()
-
-
-## Shrink the whole panel (uniformly) when its content would not fit the screen, so nothing
-## ever hides below the fold. Runs after the containers have laid out.
-func _fit() -> void:
-	if not _root.visible:
-		return
-	await get_tree().process_frame
-	if not _root.visible:
-		return
-	var vp := _root.size
-	var avail := vp - MARGIN * 2.0
-	var s := fit_scale
-	for i in 4:  # text wraps change with the width, so settle in a few passes
-		_panel.scale = Vector2(s, s)
-		_panel.size = avail / s
-		await get_tree().process_frame
-		if not _root.visible:
-			return
-		var need := _content.get_combined_minimum_size().y
-		var other := _panel.size.y - _scroll.size.y  # header, paddings
-		var fit := minf(1.0, avail.y / (need + other + 4.0))
-		if absf(fit - s) < 0.01:
-			break
-		s = maxf(0.6, fit)
-	_panel.scale = Vector2(s, s)
-	_panel.size = avail / s
-	fit_scale = s
-	_panel.modulate.a = 1.0
-
-
-## True when the current panel shows all its content without scrolling (tests).
-func fits() -> bool:
-	return _content.get_combined_minimum_size().y <= _scroll.size.y + 2.0
-
-
-## When the panel last closed (so the same key press doesn't reopen it).
-var closed_at_frame := -10
 
 
 func close_panel() -> void:
 	closed_at_frame = Engine.get_physics_frames()
 	_root.visible = false
 	_current = ""
+	_sel = {}
 	closed.emit()
+
+
+## Which panels this screen shows.
+func _shows_inventory() -> bool:
+	return _current == "inventory" or _current in WITH_INVENTORY
+
+
+func _shows_left() -> bool:
+	return _current != "inventory" or _vault_view
 
 
 func refresh() -> void:
@@ -187,22 +214,41 @@ func refresh() -> void:
 		return
 	if _preview and _preview.get_parent():
 		_preview.get_parent().remove_child(_preview)
+	_sel_cell = null
+	if not _selected_valid():
+		_sel = {}
+	_inv.visible = _shows_inventory()
+	_panel.visible = _shows_left()
+	# the world stays visible next to the inventory (Path of Exile); full NPC screens dim it
+	_root.color = Color(0, 0, 0, 0.0 if _current == "inventory" else (0.3 if _inv.visible else 0.55))
 	for c in _content.get_children():
 		c.queue_free()
-	_gold.text = "Gold %d   " % state.gold
-	var npc: Dictionary = Camp.NPCS[_current] if Camp.NPCS.has(_current) else PANELS[_current]
-	_title.text = npc["name"] if npc["title"] == "" else "%s — %s" % [npc["name"], npc["title"]]
-	match _current:
-		"blacksmith": _build_blacksmith()
-		"merchant": _build_merchant()
-		"healer": _build_healer()
-		"gate": _build_gate()
-		"vault": _build_vault()
-		"inventory": _build_inventory()
+	if _panel.visible:
+		_gold.text = "Gold %d   " % state.gold
+		_gold.visible = not _inv.visible  # the inventory shows it
+		if _current == "inventory":
+			_title.text = "Baú dos Sobreviventes"
+		else:
+			var npc: Dictionary = Camp.NPCS[_current]
+			_title.text = npc["name"] if npc["title"] == "" else "%s — %s" % [npc["name"], npc["title"]]
+		match _current:
+			"blacksmith": _build_blacksmith()
+			"merchant": _build_merchant()
+			"healer": _build_healer()
+			"gate": _build_gate()
+			"vault": _build_vault(false)
+			"inventory": _build_vault(true)
+	if _inv.visible:
+		_build_inventory()
+	_build_tip()
+	if _preview and not _preview.get_parent():
+		_preview.visible = false  # kept (not orphaned) while no doll is shown
+		add_child(_preview)
+	var show_here := _panel.visible and not _inv.visible
 	_result_label.text = _result_text
 	_result_label.add_theme_color_override("font_color", _result_color)
-	_result_label.visible = _result_text != ""
-	_fit()
+	_result_label.visible = show_here and _result_text != ""
+	_layout()
 
 
 func _set_result(text: String, color: Color) -> void:
@@ -211,14 +257,850 @@ func _set_result(text: String, color: Color) -> void:
 	refresh()
 
 
+func _save() -> void:
+	state.save()
+
+
+## Places and scales the panels once the containers have laid out: the inventory is docked on
+## the right at full height, the NPC panel takes the rest of the width, the item card sits
+## next to the selected square. Everything shrinks (uniformly) rather than scroll.
+func _layout() -> void:
+	if not _root.visible:
+		return
+	_layout_serial += 1
+	var serial := _layout_serial
+	await get_tree().process_frame
+	if not _root.visible or serial != _layout_serial:
+		return
+	var vp := _root.size
+	var avail_h := vp.y - MARGIN * 2.0
+	var used_right := 0.0
+	if _inv.visible:
+		var need := _inv_box.get_combined_minimum_size().y + 28.0
+		inv_scale = clampf(avail_h / need, 0.55, 1.0)
+		_inv.scale = Vector2(inv_scale, inv_scale)
+		_inv.size = Vector2(INV_W, avail_h / inv_scale)
+		_inv.position = Vector2(vp.x - MARGIN - INV_W * inv_scale, MARGIN)
+		used_right = INV_W * inv_scale + MARGIN
+	if _panel.visible:
+		var avail := Vector2(vp.x - MARGIN * 2.0 - used_right, avail_h)
+		_panel.position = Vector2(MARGIN, MARGIN)
+		var s := fit_scale
+		for i in 4:  # text wraps change with the width, so settle in a few passes
+			_panel.scale = Vector2(s, s)
+			_panel.size = avail / s
+			await get_tree().process_frame
+			if not _root.visible or serial != _layout_serial:
+				return
+			var need := _content.get_combined_minimum_size().y
+			var other := _panel.size.y - _scroll.size.y  # header, paddings
+			var fit := minf(1.0, avail.y / (need + other + 4.0))
+			if absf(fit - s) < 0.01:
+				break
+			s = maxf(0.6, fit)
+		_panel.scale = Vector2(s, s)
+		_panel.size = avail / s
+		fit_scale = s
+	_place_tip()
+	_panel.modulate.a = 1.0
+	_inv.modulate.a = 1.0
+
+
+## The item card: left of the inventory for its squares, right of the square for the left panel.
+func _place_tip() -> void:
+	if not _tip.visible:
+		return
+	var s := inv_scale if _inv.visible else fit_scale
+	_tip.scale = Vector2(s, s)
+	_tip.size = Vector2.ZERO
+	await get_tree().process_frame
+	if not _root.visible or not _tip.visible:
+		return
+	var vp := _root.size
+	var tsz := _tip.size * s
+	var r := Rect2(_inv.position, Vector2.ZERO)
+	if is_instance_valid(_sel_cell) and _sel_cell.is_inside_tree():
+		r = _sel_cell.get_global_rect()
+	var x: float
+	if _inv.visible and _sel.get("where", "") in ["bag", "worn", "jewel"]:
+		x = _inv.position.x - tsz.x - 8.0
+	else:
+		x = r.end.x + 10.0
+	x = clampf(x, MARGIN, vp.x - MARGIN - tsz.x)
+	var y := clampf(r.position.y - 30.0, MARGIN, vp.y - MARGIN - tsz.y)
+	_tip.position = Vector2(x, y)
+	_tip.modulate.a = 1.0
+
+
+## True when everything shows without scrolling or shrinking too much (tests).
+func fits() -> bool:
+	var ok := true
+	if _panel.visible:
+		ok = ok and _content.get_combined_minimum_size().y <= _scroll.size.y + 2.0
+	if _inv.visible:
+		var need := (_inv_box.get_combined_minimum_size().y + 28.0) * inv_scale
+		ok = ok and need <= _root.size.y - MARGIN * 2.0 + 2.0 and _inv.get_global_rect().end.x <= _root.size.x + 1.0
+	if _tip.visible:
+		var tr := _tip.get_global_rect()
+		ok = ok and tr.position.y >= 0.0 and tr.end.y <= _root.size.y + 1.0
+	return ok
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if _root.visible and _current == "inventory" and event.is_action_pressed("inventory"):
+		get_viewport().set_input_as_handled()
+		close_panel()
+
+
+func _on_root_input(event: InputEvent) -> void:
+	# a tap on the world (outside the panels) clears the selection
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and not _sel.is_empty():
+		_sel = {}
+		refresh()
+
+
+# ------------------------------------------------------------------ the inventory (right)
+
+func _build_inventory() -> void:
+	for c in _inv_box.get_children():
+		_inv_box.remove_child(c)
+		c.queue_free()
+	# header
+	var header := HBoxContainer.new()
+	header.add_theme_constant_override("separation", 8)
+	_inv_box.add_child(header)
+	var t := _label("INVENTORY", 24, GOLD)
+	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(t)
+	if _current == "inventory":
+		var vb := _small_button("VAULT" if not _vault_view else "HIDE VAULT", _toggle_vault_view)
+		vb.custom_minimum_size = Vector2(120, 40)
+		header.add_child(vb)
+	var x := _small_button("✕", close_panel)
+	x.custom_minimum_size = Vector2(48, 40)
+	header.add_child(x)
+
+	# stats (left) + the hero with his gear (right)
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 10)
+	_inv_box.add_child(top)
+	top.add_child(_stats_column())
+	top.add_child(_doll())
+
+	_inv_box.add_child(_label("BAG  %d/%d" % [state.bag.size(), GameState.BAG_SIZE], 15, SECTION))
+	_inv_box.add_child(_grid(state.bag, GameState.BAG_SIZE, BAG_COLUMNS, "bag"))
+	_inv_box.add_child(_label("JEWELS", 15, SECTION))
+	var pouch := HBoxContainer.new()
+	pouch.add_theme_constant_override("separation", 4)
+	for id in GameData.JEWELS:
+		pouch.add_child(_jewel_cell(id))
+	_inv_box.add_child(pouch)
+
+	var foot := _label("Gold %d    Potions %d/%d" % [state.gold, state.potions, GameState.MAX_POTIONS], 16, GOLD)
+	_inv_box.add_child(foot)
+	if state.has_corpse():
+		var c := _label("Your remains on Floor %d: %d items, %d gold. Die again first and they are lost." % [
+			state.corpse["floor"], state.corpse_item_count(), state.corpse.get("gold", 0)], 13, Color(0.6, 0.8, 1.0))
+		_wrap(c, INV_W - 28.0)
+		_inv_box.add_child(c)
+	var hint := _label(_hint(), 13, DIM)
+	_wrap(hint, INV_W - 28.0)
+	_inv_box.add_child(hint)
+	_inv_result = _label(_result_text, 16, _result_color)
+	_wrap(_inv_result, INV_W - 28.0)
+	_inv_result.visible = _result_text != ""
+	_inv_box.add_child(_inv_result)
+
+
+func _hint() -> String:
+	match _current:
+		"merchant":
+			return "Double-tap: equip / buy · Right-click or drag to the trader: sell"
+		"vault":
+			return "Double-tap or right-click: store / take · Drag between bag and vault"
+	if in_tower:
+		return "Double-tap: equip · Drag to move · Drag out of the panel: drop it · Drag a jewel onto an item to use it"
+	return "Double-tap: equip / take off · Drag to move · Drag a jewel onto an item to use it"
+
+
+func _toggle_vault_view() -> void:
+	_vault_view = not _vault_view
+	_sel = {}
+	_result_text = ""
+	_panel.modulate.a = 0.0
+	refresh()
+
+
+## Diablo 3 style: the numbers that matter, with what the selected item would change.
+func _stats_column() -> Control:
+	var box := VBoxContainer.new()
+	box.custom_minimum_size = Vector2(STATS_W, DOLL_SIZE.y)
+	box.add_theme_constant_override("separation", 1)
+	box.add_child(_label("Level %d" % state.level, 20, GOLD))
+	box.add_child(_label("XP %d / %d" % [state.xp, state.xp_to_next], 13, DIM))
+	var now := _hero_stats()
+	var cand := _compare_item()
+	var then := _hero_stats(cand) if not cand.is_empty() else {}
+	if not now.is_empty():
+		var hp_now := "%d/%d" % [int(ceil(player.hp)), int(now["life"])]
+		_stat_line(box, "Life", hp_now, then, now, "life", "%+d")
+		_stat_line(box, "Damage", "%d" % roundi(now["damage"]), then, now, "damage", "%+d")
+		_stat_line(box, "Attacks/s", "%.2f" % now["aps"], then, now, "aps", "%+.2f")
+		_stat_line(box, "Crit", "%d%%" % roundi(now["crit"]), then, now, "crit", "%+d%%")
+		_stat_line(box, "Defense", "%d" % roundi(now["defense"]), then, now, "defense", "%+d")
+		_stat_line(box, "Blocks", "%d%%" % roundi(now["block"]), then, now, "block", "%+d%%")
+	var pts: int = state.points
+	box.add_child(_label("ATTRIBUTES" + ("  · %d pts" % pts if pts > 0 else ""), 13, GOLD if pts > 0 else SECTION))
+	for id in GameData.STATS:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 4)
+		var l := _label("%s %d" % [GameData.STATS[id]["name"], state.stats[id]], 15, PARCHMENT)
+		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		l.tooltip_text = GameData.STATS[id]["desc"]
+		l.mouse_filter = Control.MOUSE_FILTER_PASS
+		row.add_child(l)
+		if pts > 0:
+			var b := _small_button("+", _do_stat.bind(id, 1))
+			b.custom_minimum_size = Vector2(40, 30)
+			row.add_child(b)
+			if pts >= 5:
+				var b5 := _small_button("+5", _do_stat.bind(id, 5))
+				b5.custom_minimum_size = Vector2(44, 30)
+				row.add_child(b5)
+		box.add_child(row)
+	return box
+
+
+func _stat_line(box: VBoxContainer, title: String, value: String, then: Dictionary, now: Dictionary, key: String, fmt: String) -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 4)
+	var n := _label(title, 15, DIM)
+	n.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(n)
+	row.add_child(_label(value, 15, PARCHMENT))
+	var d := _label("", 15, GOOD)
+	d.custom_minimum_size.x = 56
+	d.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	if not then.is_empty():
+		var diff: float = then[key] - now[key]
+		var shown := fmt % (diff if fmt.contains(".") else roundi(diff))
+		if absf(diff) >= (0.005 if fmt.contains(".") else 0.5):
+			d.text = shown
+			d.add_theme_color_override("font_color", GOOD if diff > 0.0 else BAD)
+	row.add_child(d)
+	box.add_child(row)
+
+
+## The item the stats compare against: a selected item you don't wear.
+func _compare_item() -> Dictionary:
+	if _sel.get("where", "") in ["bag", "vault", "stock"]:
+		return _selected_item()
+	return {}
+
+
+## Life, damage, attack speed, crit, defense and blocked damage, optionally wearing `swap`.
+func _hero_stats(swap: Dictionary = {}) -> Dictionary:
+	if player == null:
+		return {}
+	var slot := ""
+	var had := false
+	var old: Dictionary = {}
+	if not swap.is_empty():
+		slot = GameData.item_slot(swap)
+		had = state.equipment.has(slot)
+		old = state.equipment.get(slot, {})
+		state.equipment[slot] = swap
+	var r := {
+		"life": player.full_max_hp(), "damage": player.damage(), "aps": 1.0 / player.attack_cooldown(),
+		"crit": player.crit_chance() * 100.0, "defense": state.defense(),
+		"block": GameData.defense_reduction(state.defense(), state.level) * 100.0}
+	if not swap.is_empty():
+		if had:
+			state.equipment[slot] = old
+		else:
+			state.equipment.erase(slot)
+	return r
+
+
+## The hero (live 3D, wearing everything) with his equipment slots around him.
+func _doll() -> Control:
+	var doll := Panel.new()
+	doll.custom_minimum_size = DOLL_SIZE
+	doll.mouse_filter = Control.MOUSE_FILTER_PASS
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.03, 0.025, 0.02)
+	sb.border_color = Color(0.3, 0.22, 0.1)
+	sb.set_border_width_all(2)
+	doll.add_theme_stylebox_override("panel", sb)
+	if _preview == null:
+		_preview = HeroPreview.new()
+	_preview.show_equipment(state.equipment)
+	_preview.visible = true
+	_preview.position = Vector2(SLOT_PX + 8, 8)
+	_preview.size = DOLL_SIZE - Vector2(SLOT_PX * 2 + 16, 16)
+	doll.add_child(_preview)
+	for slot in GameData.SLOTS:
+		var b := _cell(state.equipment.get(slot, {}), "worn", slot, GameData.SLOTS[slot]["name"])
+		var at: Vector2 = GameData.SLOTS[slot]["ui"]
+		b.position = Vector2(at.x * (DOLL_SIZE.x - SLOT_PX - 8) + 4, at.y * (DOLL_SIZE.y - SLOT_PX - 8) + 4)
+		doll.add_child(b)
+	return doll
+
+
+## `count` squares, `columns` wide; the first ones hold `items`.
+func _grid(items: Array, count: int, columns: int, where: String) -> GridContainer:
+	var g := GridContainer.new()
+	g.columns = columns
+	g.add_theme_constant_override("h_separation", 4)
+	g.add_theme_constant_override("v_separation", 4)
+	for i in count:
+		g.add_child(_cell(items[i] if i < items.size() else {}, where, i))
+	return g
+
+
+## One square: the item's icon on a frame in its rarity color, "+N" in the corner.
+## Tap / double-tap / right-click / drag (see the top of the file).
+func _cell(item: Dictionary, where: String, key, empty_text := "") -> Button:
+	var b := Button.new()
+	b.custom_minimum_size = Vector2(SLOT_PX, SLOT_PX)
+	b.size = b.custom_minimum_size
+	b.focus_mode = Control.FOCUS_NONE
+	b.set_meta("cell", where)
+	var selected: bool = not item.is_empty() and _sel.get("where", "") == where and _sel.get("key") == key
+	if selected:
+		_sel_cell = b
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.06, 0.05, 0.045)
+	sb.border_color = Color(0.22, 0.18, 0.13)
+	sb.set_border_width_all(2)
+	if not item.is_empty():
+		var c: Color = GameData.RARITY_COLORS[item["rarity"]]
+		sb.border_color = c.darkened(0.35)
+		sb.bg_color = Color(c.r * 0.12, c.g * 0.12, c.b * 0.12) + Color(0.04, 0.035, 0.03)
+		if item.get("durability", 1.0) <= 0.0:
+			sb.bg_color = Color(0.25, 0.04, 0.03)
+	if selected:
+		sb.border_color = GOLD
+		sb.set_border_width_all(4)
+	for st in ["normal", "hover", "pressed", "disabled"]:
+		b.add_theme_stylebox_override(st, sb)
+	if where != "stock" or not item.is_empty():
+		b.set_drag_forwarding(_drag_cell.bind(where, key), _can_drop_cell.bind(where, key), _drop_cell.bind(where, key))
+	if item.is_empty():
+		b.disabled = true
+		if empty_text != "":
+			b.text = empty_text
+			b.add_theme_font_size_override("font_size", 12)
+			b.add_theme_color_override("font_disabled_color", Color(0.4, 0.35, 0.28))
+		return b
+	b.button_down.connect(UiTheme._click)
+	var icon := TextureRect.new()
+	icon.texture = GameData.item_icon(item)
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icon.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	icon.offset_left = 4
+	icon.offset_top = 4
+	icon.offset_right = -4
+	icon.offset_bottom = -4
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(icon)
+	if int(item.get("plus", 0)) > 0:
+		var l := _label("+%d" % item["plus"], 15, GOLD)
+		l.position = Vector2(4, 2)
+		b.add_child(l)
+	b.pressed.connect(_tap.bind(where, key))
+	b.gui_input.connect(_cell_input.bind(where, key))
+	return b
+
+
+## A stack of one jewel kind in the pouch: a cut gem in its color with the count.
+func _jewel_cell(id: String) -> Button:
+	var j: Dictionary = GameData.JEWELS[id]
+	var count: int = state.jewels.get(id, 0)
+	var b := Button.new()
+	b.custom_minimum_size = Vector2(SLOT_PX, SLOT_PX)
+	b.focus_mode = Control.FOCUS_NONE
+	b.set_meta("cell", "jewel")
+	b.tooltip_text = "%s ×%d" % [j["name"], count]
+	var selected: bool = _sel.get("where", "") == "jewel" and _sel.get("key") == id
+	if selected:
+		_sel_cell = b
+	var col: Color = j["color"]
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(col.r * 0.1, col.g * 0.1, col.b * 0.1) + Color(0.04, 0.035, 0.03)
+	sb.border_color = GOLD if selected else col.darkened(0.5)
+	sb.set_border_width_all(4 if selected else 2)
+	for st in ["normal", "hover", "pressed", "disabled"]:
+		b.add_theme_stylebox_override(st, sb)
+	var gem := Control.new()
+	gem.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	gem.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	gem.draw.connect(func():
+		var c := Vector2(SLOT_PX * 0.5, SLOT_PX * 0.44)
+		var top := c + Vector2(0, -17)
+		var right := c + Vector2(14, -3)
+		var bottom := c + Vector2(0, 19)
+		var left := c + Vector2(-14, -3)
+		gem.draw_colored_polygon(PackedVector2Array([left, right, bottom]), col.darkened(0.25))
+		gem.draw_colored_polygon(PackedVector2Array([top, right, left]), col.lightened(0.2))
+		gem.draw_colored_polygon(PackedVector2Array([top, c + Vector2(5, -3), c + Vector2(-5, -3)]), col.lightened(0.6))
+		gem.draw_polyline(PackedVector2Array([top, right, bottom, left, top]), col.lightened(0.45), 1.5, true))
+	b.add_child(gem)
+	var n := _label(str(count), 15, Color.WHITE if count > 0 else DIM)
+	n.position = Vector2(SLOT_PX - 8 - 9 * str(count).length(), SLOT_PX - 24)
+	b.add_child(n)
+	var s := _label(j["short"], 11, col.lightened(0.3))
+	s.position = Vector2(4, 1)
+	b.add_child(s)
+	if count <= 0:
+		gem.modulate.a = 0.3
+	b.pressed.connect(_tap.bind("jewel", id))
+	if count > 0 and j["kind"] == "craft":
+		b.set_drag_forwarding(_drag_jewel.bind(id), Callable(), Callable())
+	return b
+
+
+# ------------------------------------------------------------------ selection and the item card
+
+func _select(where: String, key) -> void:
+	_sel = {} if (_sel.get("where", "") == where and _sel.get("key") == key) else {"where": where, "key": key}
+	_result_text = ""
+	refresh()
+
+
+## Tap = select (the card shows), a second tap on the same square soon after = its main action.
+func _tap(where: String, key) -> void:
+	var now := Time.get_ticks_msec()
+	var double: bool = _last_tap["where"] == where and _last_tap["key"] == key and now - int(_last_tap["ms"]) <= DOUBLE_TAP_MS
+	_last_tap = {"where": where, "key": key, "ms": now}
+	if double:
+		_last_tap["ms"] = -10000
+		_activate(where, key)
+		return
+	if _sel.get("where", "") == where and _sel.get("key") == key:
+		return  # keep it selected (the second tap may be coming)
+	_sel = {"where": where, "key": key}
+	_result_text = ""
+	refresh()
+
+
+func _cell_input(event: InputEvent, where: String, key) -> void:
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
+		_context(where, key)
+
+
+## Double-tap: the obvious thing for that square.
+func _activate(where: String, key) -> void:
+	match where:
+		"bag":
+			if _current == "vault":
+				_do_store(key)
+			else:
+				_do_equip(key)
+		"worn":
+			_do_unequip(key)
+		"vault":
+			if _current == "vault":
+				_do_take(key)
+		"stock":
+			_do_buy(key)
+
+
+## Right-click: sell at the trader, store/take at the vault, otherwise like a double-tap.
+func _context(where: String, key) -> void:
+	match [_current, where]:
+		["merchant", "bag"]:
+			_do_sell(key)
+		["vault", "worn"]:
+			_do_store_worn(key)
+		_:
+			_activate(where, key)
+
+
+func _selected_item() -> Dictionary:
+	var k = _sel.get("key")
+	match _sel.get("where", ""):
+		"bag":
+			return state.bag[k] if k < state.bag.size() else {}
+		"vault":
+			return state.vault[k] if k < state.vault.size() else {}
+		"stock":
+			return stock[k] if k < stock.size() else {}
+		"worn":
+			return state.equipment.get(k, {})
+	return {}
+
+
+func _selected_valid() -> bool:
+	if _sel.is_empty():
+		return true
+	if _sel["where"] == "jewel":
+		return GameData.JEWELS.has(_sel["key"])
+	if _sel["where"] == "vault" and not (_current == "vault" or _vault_view):
+		return false
+	if _sel["where"] == "stock" and _current != "merchant":
+		return false
+	return not _selected_item().is_empty()
+
+
+func _build_tip() -> void:
+	for c in _tip_box.get_children():
+		_tip_box.remove_child(c)
+		c.queue_free()
+	_tip.visible = not _sel.is_empty()
+	if _sel.is_empty():
+		return
+	_tip.modulate.a = 0.0
+	if _sel["where"] == "jewel":
+		_jewel_tip(_sel["key"])
+		return
+	var item := _selected_item()
+	var where: String = _sel["where"]
+	var key = _sel["key"]
+	var title := _label(item["name"] + (" +%d" % item["plus"] if item.get("plus", 0) > 0 else ""), 20, GameData.RARITY_COLORS[item["rarity"]])
+	_wrap(title, TIP_W - 28.0)
+	_tip_box.add_child(title)
+	_tip_box.add_child(_label(GameData.item_kind_line(item), 14, PARCHMENT))
+	var dur_color := BAD if item["durability"] <= item["max_durability"] * 0.2 else PARCHMENT
+	_tip_box.add_child(_label("Durability %d / %d%s" % [ceil(item["durability"]), item["max_durability"], "  BROKEN" if item["durability"] <= 0.0 else ""], 14, dur_color))
+	for line in GameData.affix_lines(item):
+		_tip_box.add_child(_label("  " + line, 15, AFFIX))
+	if where != "worn":
+		var worn_now: Dictionary = state.equipment.get(GameData.item_slot(item), {})
+		if GameData.item_power(item) > GameData.item_power(worn_now):
+			_tip_box.add_child(_label("▲ better than what you wear", 15, GOOD))
+		var wl := _label("Worn: " + (GameData.item_label(worn_now) if not worn_now.is_empty() else "nothing"), 13, DIM)
+		_wrap(wl, TIP_W - 28.0)
+		_tip_box.add_child(wl)
+	if where == "stock":
+		_tip_box.add_child(_label("Price %d gold" % state.buy_price(item), 15, GOLD))
+	elif where == "bag" and _current == "merchant":
+		_tip_box.add_child(_label("Sells for %d gold" % GameData.item_value(item), 15, GOLD))
+	var buttons: Array = []
+	match where:
+		"bag":
+			buttons.append(["EQUIP", _do_equip.bind(key), false])
+			if _current == "merchant":
+				buttons.append(["SELL", _do_sell.bind(key), false])
+			elif _current == "vault":
+				buttons.append(["STORE", _do_store.bind(key), state.vault_full()])
+			elif in_tower:
+				buttons.append(["DROP", _do_drop.bind(key), false])
+		"worn":
+			if key != "weapon":
+				buttons.append(["TAKE OFF", _do_unequip.bind(key), state.bag_full()])
+				if _current == "vault":
+					buttons.append(["STORE", _do_store_worn.bind(key), state.vault_full()])
+		"vault":
+			if _current == "vault":
+				buttons.append(["TAKE", _do_take.bind(key), state.bag_full()])
+			else:
+				_tip_box.add_child(_wrap(_label("Look only — open the vault in the camp to take it.", 13, DIM), TIP_W - 28.0))
+		"stock":
+			buttons.append(["BUY", _do_buy.bind(key), state.gold < state.buy_price(item) or state.bag_full()])
+	if not buttons.is_empty():
+		var hb := HBoxContainer.new()
+		hb.add_theme_constant_override("separation", 6)
+		for bt in buttons:
+			var btn := _small_button(bt[0], bt[1])
+			btn.disabled = bt[2]
+			hb.add_child(btn)
+		_tip_box.add_child(hb)
+	if where in ["bag", "worn"]:
+		_craft_row(item, where, key)
+
+
+func _jewel_tip(id: String) -> void:
+	var j: Dictionary = GameData.JEWELS[id]
+	_tip_box.add_child(_label("%s  ×%d" % [j["name"], state.jewels.get(id, 0)], 20, j["color"]))
+	var d := _label(j["desc"], 15, PARCHMENT)
+	_wrap(d, TIP_W - 28.0)
+	_tip_box.add_child(d)
+	var how := "Drag it onto an item (bag or worn) to use it, or pick the item and tap its button." if j["kind"] == "craft" \
+		else "Arumã the blacksmith uses it to upgrade your weapon."
+	var h := _label(how, 13, DIM)
+	_wrap(h, TIP_W - 28.0)
+	_tip_box.add_child(h)
+	if _current == "vault":
+		_tip_box.add_child(_label("In the vault: %d" % state.vault_jewels.get(id, 0), 14, AFFIX))
+
+
+## Crafting jewels (Path of Exile orbs / Mu's Jewel of Life) owned, as buttons that use one on
+## the selected item. A jewel that can't work on it is greyed out.
+func _craft_row(item: Dictionary, where: String, key) -> void:
+	var owned: Array = GameData.jewels_of("craft").filter(func(id): return state.jewels.get(id, 0) > 0)
+	if owned.is_empty():
+		return
+	_tip_box.add_child(_label("USE A JEWEL ON IT", 13, SECTION))
+	var flow := HFlowContainer.new()
+	flow.add_theme_constant_override("h_separation", 4)
+	flow.add_theme_constant_override("v_separation", 4)
+	_tip_box.add_child(flow)
+	for id in owned:
+		var j: Dictionary = GameData.JEWELS[id]
+		var btn := _small_button("%s ×%d" % [j["short"], state.jewels[id]], _do_craft.bind(where, key, id))
+		btn.custom_minimum_size = Vector2(96, 36)
+		btn.add_theme_color_override("font_color", j["color"])
+		var problem := GameData.craft_problem(item, id)
+		btn.disabled = problem != ""
+		btn.tooltip_text = j["desc"] if problem == "" else problem
+		flow.add_child(btn)
+
+
+# ------------------------------------------------------------------ drag and drop
+
+func _drag_cell(_at: Vector2, where: String, key):
+	var item: Dictionary = {}
+	match where:
+		"bag": item = state.bag[key] if key < state.bag.size() else {}
+		"vault": item = state.vault[key] if key < state.vault.size() else {}
+		"stock": item = stock[key] if key < stock.size() else {}
+		"worn": item = state.equipment.get(key, {})
+	if item.is_empty():
+		return null
+	if where == "vault" and _current != "vault":
+		return null  # the vault seen from the tower is look-only
+	_root.set_drag_preview(_drag_preview(GameData.item_icon(item), null))
+	return {"kind": "item", "where": where, "key": key}
+
+
+func _drag_jewel(_at: Vector2, id: String):
+	_root.set_drag_preview(_drag_preview(null, GameData.JEWELS[id]["color"]))
+	return {"kind": "jewel", "id": id}
+
+
+func _drag_preview(tex: Texture2D, gem_color) -> Control:
+	var holder := Control.new()
+	var r: Control
+	if tex != null:
+		var t := TextureRect.new()
+		t.texture = tex
+		t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		t.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		r = t
+	else:
+		var c := ColorRect.new()
+		c.color = gem_color
+		c.rotation = PI / 4.0
+		c.pivot_offset = Vector2(SLOT_PX, SLOT_PX) * 0.25
+		r = c
+	var s := SLOT_PX * inv_scale
+	r.size = Vector2(s, s) if tex != null else Vector2(s, s) * 0.5
+	r.position = -r.size * 0.5
+	r.modulate.a = 0.85
+	holder.add_child(r)
+	return holder
+
+
+## What dropping `data` on the square (where, key) would do, as a callable; null = nothing.
+func _drop_action(data, where: String, key):
+	if not data is Dictionary:
+		return null
+	if data["kind"] == "jewel":
+		if where in ["bag", "worn"]:
+			var target: Dictionary = state.item_at(where, key)
+			if not target.is_empty() and GameData.craft_problem(target, data["id"]) == "":
+				return _do_craft.bind(where, key, data["id"])
+		return null
+	var from: String = data["where"]
+	var fk = data["key"]
+	if from == where and fk == key:
+		return null
+	match where:
+		"worn":
+			if from == "bag" and GameData.item_slot(state.bag[fk]) == key:
+				return _do_equip.bind(fk)
+		"bag":
+			match from:
+				"bag":
+					return _do_move.bind(fk, key)
+				"worn":
+					var target: Dictionary = state.item_at("bag", key)
+					if not target.is_empty() and GameData.item_slot(target) == fk:
+						return _do_equip.bind(key)  # swap with the one worn
+					if fk != "weapon" and not state.bag_full():
+						return _do_unequip.bind(fk)
+				"vault":
+					if not state.bag_full():
+						return _do_take.bind(fk)
+				"stock":
+					if not state.bag_full() and state.gold >= state.buy_price(stock[fk]):
+						return _do_buy.bind(fk)
+		"vault":
+			if _current != "vault" or state.vault_full():
+				return null
+			if from == "bag":
+				return _do_store.bind(fk)
+			if from == "worn" and fk != "weapon":
+				return _do_store_worn.bind(fk)
+		"stock":
+			if from == "bag":
+				return _do_sell.bind(fk)
+	return null
+
+
+func _can_drop_cell(_at: Vector2, data, where: String, key) -> bool:
+	return _drop_action(data, where, key) != null
+
+
+func _drop_cell(_at: Vector2, data, where: String, key) -> void:
+	var act = _drop_action(data, where, key)
+	if act != null:
+		act.call()
+
+
+## On the inventory panel (not on a square): into the bag.
+func _can_drop_inv(_at: Vector2, data) -> bool:
+	return _drop_inv_action(data) != null
+
+
+func _drop_inv(_at: Vector2, data) -> void:
+	var act = _drop_inv_action(data)
+	if act != null:
+		act.call()
+
+
+func _drop_inv_action(data):
+	if not data is Dictionary or data["kind"] != "item" or data["where"] == "bag":
+		return null
+	return _drop_action(data, "bag", state.bag.size())
+
+
+## On the trader's panel: sell. On the vault panel: store.
+func _can_drop_panel(_at: Vector2, data) -> bool:
+	return _drop_panel_action(data) != null
+
+
+func _drop_panel(_at: Vector2, data) -> void:
+	var act = _drop_panel_action(data)
+	if act != null:
+		act.call()
+
+
+func _drop_panel_action(data):
+	if not data is Dictionary or data["kind"] != "item":
+		return null
+	if _current == "merchant":
+		return _drop_action(data, "stock", -1)
+	if _current == "vault":
+		return _drop_action(data, "vault", -1)
+	return null
+
+
+## Out of the panels, in the tower: on the ground next to the hero.
+func _can_drop_world(_at: Vector2, data) -> bool:
+	return in_tower and data is Dictionary and data["kind"] == "item" \
+		and (data["where"] == "bag" or (data["where"] == "worn" and data["key"] != "weapon"))
+
+
+func _drop_world(_at: Vector2, data) -> void:
+	if data["where"] == "bag":
+		_do_drop(data["key"])
+	else:
+		_do_drop_worn(data["key"])
+
+
+# ------------------------------------------------------------------ actions
+
+func _done(err: String, ok_text: String) -> void:
+	_set_result(ok_text if err == "" else err, GOOD if err == "" else BAD)
+	_save()
+
+
+func _do_equip(i: int) -> void:
+	if i < 0 or i >= state.bag.size():
+		return
+	_sel = {}
+	var slot := GameData.item_slot(state.bag[i])
+	state.equip(i)
+	_done("", "Equipped " + GameData.item_label(state.equipment[slot]))
+
+
+func _do_unequip(slot: String) -> void:
+	_sel = {}
+	_done(state.unequip(slot), "Put away in your bag.")
+
+
+func _do_move(from: int, to: int) -> void:
+	_sel = {}
+	state.move_in_bag(from, to)
+	_result_text = ""
+	refresh()
+	_save()
+
+
+func _do_sell(i: int) -> void:
+	if i < 0 or i >= state.bag.size():
+		return
+	_sel = {}
+	var value: int = state.sell(i)
+	_set_result("Sold for %d gold." % value, GOLD)
+	_save()
+
+
+func _do_buy(i: int) -> void:
+	_sel = {}
+	_done(state.buy(stock, i), "\"Pleasure doing business.\"")
+
+
+func _do_store(i: int) -> void:
+	_sel = {}
+	_done(state.store(i), "Stored in the vault.")
+
+
+func _do_store_worn(slot: String) -> void:
+	_sel = {}
+	_done(state.store_worn(slot), "Stored in the vault.")
+
+
+func _do_take(i: int) -> void:
+	_sel = {}
+	_done(state.take(i), "Taken to your bag.")
+
+
+func _do_drop(i: int) -> void:
+	_sel = {}
+	var item: Dictionary = state.take_from_bag(i)
+	if item.is_empty():
+		return
+	drop_item.emit(item)
+	_set_result("Dropped %s on the ground." % item["name"], PARCHMENT)
+
+
+func _do_drop_worn(slot: String) -> void:
+	if slot == "weapon" or state.equipment.get(slot, {}).is_empty():
+		return
+	_sel = {}
+	var item: Dictionary = state.equipment[slot]
+	state.equipment.erase(slot)
+	state.notify()
+	drop_item.emit(item)
+	_set_result("Dropped %s on the ground." % item["name"], PARCHMENT)
+
+
+func _do_craft(where: String, key, jewel: String) -> void:
+	_craft_rng.randomize()
+	var r: Dictionary = state.use_jewel(where, key, jewel, _craft_rng)
+	_sel = {"where": where, "key": key}  # show what it became
+	_set_result(r["message"], GameData.JEWELS[jewel]["color"] if r["ok"] else BAD)
+
+
+func _do_stat(id: String, amount: int) -> void:
+	_done(state.add_stat(id, amount), "%s +%d" % [GameData.STATS[id]["name"], amount])
+
+
 # ------------------------------------------------------------------ blacksmith
 
 func _build_blacksmith() -> void:
 	_subtitle.text = "\"Forty years digging for gold, and I end up fixing blades in a hole. Bring me jewels and I'll make that steel sing.\""
 	var w: Dictionary = state.weapon
 	_section("YOUR WEAPON")
-	_content.add_child(_label(GameData.weapon_label(w), 24, GameData.RARITY_COLORS[w["rarity"]]))
-	_affixes(w)
+	var name_l := _label(GameData.weapon_label(w), 24, GameData.RARITY_COLORS[w["rarity"]])
+	name_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_content.add_child(name_l)
+	for line in GameData.affix_lines(w):
+		_content.add_child(_label("   " + line, 18, AFFIX))
 	var dur_color := BAD if w["durability"] <= w["max_durability"] * 0.2 else PARCHMENT
 	var cost: int = state.repair_cost()
 	_row("Durability %d / %d" % [ceil(w["durability"]), w["max_durability"]], dur_color,
@@ -239,16 +1121,16 @@ func _build_blacksmith() -> void:
 	elif info["fail"] == "destroy":
 		risk = "On failure: the weapon is DESTROYED!"
 		risk_color = BAD
-	_content.add_child(_label("+%d  →  +%d      Needs 1 %s (you have %d) + %d gold" % [
-		w["plus"], w["plus"] + 1, jewel["name"], info["have"], info["fee"]], 20, jewel["color"]))
+	var need := _label("+%d  →  +%d      Needs 1 %s (you have %d) + %d gold" % [
+		w["plus"], w["plus"] + 1, jewel["name"], info["have"], info["fee"]], 20, jewel["color"])
+	need.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_content.add_child(need)
 	_row("Chance: %d%%.  %s" % [roundi(info["chance"] * 100.0), risk], risk_color,
 		[["UPGRADE", _do_upgrade, not info["can"]]])
 
 
 func _do_repair() -> void:
-	var err: String = state.repair()
-	_set_result("Arumã hammers the blade back into shape." if err == "" else err, GOOD if err == "" else BAD)
-	_save()
+	_done(state.repair(), "Arumã hammers the blade back into shape.")
 
 
 func _do_upgrade() -> void:
@@ -266,61 +1148,13 @@ func _do_upgrade() -> void:
 
 func _build_merchant() -> void:
 	_subtitle.text = "\"The river brought me here, the river will take me out. Until then... I buy, I sell.\""
-	var tabs := HBoxContainer.new()
-	tabs.add_theme_constant_override("separation", 10)
-	_content.add_child(tabs)
-	var buy_btn := _button("BUY", _set_tab.bind("buy"))
-	var bag_btn := _button("YOUR BAG (%d/%d)" % [state.bag.size(), GameState.BAG_SIZE], _set_tab.bind("bag"))
-	buy_btn.disabled = _merchant_tab == "buy"
-	bag_btn.disabled = _merchant_tab == "bag"
-	tabs.add_child(buy_btn)
-	tabs.add_child(bag_btn)
-
-	if _merchant_tab == "buy":
-		if stock.is_empty():
-			_content.add_child(_label("\"Sold out. Come back after your next climb.\"", 20, PARCHMENT))
-		for i in stock.size():
-			var w: Dictionary = stock[i]
-			var price: int = state.buy_price(w)
-			_row(_item_text(w), GameData.RARITY_COLORS[w["rarity"]],
-				[["BUY (%d)" % price, _do_buy.bind(i), state.gold < price or state.bag_full()]])
-	else:
-		_gear_area(true)
-
-
-func _set_tab(tab: String) -> void:
-	_merchant_tab = tab
-	_result_text = ""
-	_sel = {}
-	refresh()
-
-
-func _do_buy(i: int) -> void:
-	var err: String = state.buy(stock, i)
-	_set_result("\"Pleasure doing business.\"" if err == "" else err, GOOD if err == "" else BAD)
-	_save()
-
-
-func _do_sell(i: int) -> void:
-	_sel = {}
-	var value: int = state.sell(i)
-	_set_result("Sold for %d gold." % value, GOLD)
-	_save()
-
-
-func _do_equip(i: int) -> void:
-	_sel = {}
-	var slot := GameData.item_slot(state.bag[i])
-	state.equip(i)
-	_set_result("Equipped " + GameData.item_label(state.equipment[slot]), GOOD)
-	_save()
-
-
-func _do_unequip(slot: String) -> void:
-	_sel = {}
-	var err: String = state.unequip(slot)
-	_set_result("Put away in your bag." if err == "" else err, GOOD if err == "" else BAD)
-	_save()
+	_section("FOR SALE")
+	if stock.is_empty():
+		_content.add_child(_label("\"Sold out. Come back after your next climb.\"", 20, PARCHMENT))
+	_content.add_child(_grid(stock, maxi(STOCK_SLOTS, stock.size()), 8, "stock"))
+	var h := _label("Tap to see the price · Double-tap or drag to your bag: buy\nRight-click your items, or drag them here: sell", 15, DIM)
+	h.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_content.add_child(h)
 
 
 # ------------------------------------------------------------------ healer
@@ -339,9 +1173,7 @@ func _do_heal() -> void:
 
 
 func _do_potion() -> void:
-	var err: String = state.buy_potion()
-	_set_result("\"Drink it before it's too late, not after.\"" if err == "" else err, GOOD if err == "" else BAD)
-	_save()
+	_done(state.buy_potion(), "\"Drink it before it's too late, not after.\"")
 
 
 # ------------------------------------------------------------------ tower gate
@@ -362,60 +1194,27 @@ func _build_gate() -> void:
 				label += "  — defeated, but he returns..."
 		_row(label, color, [["CLIMB", func(): enter_tower.emit(f), false]])
 	if state.best_floor < 5:
-		_content.add_child(_label("Every floor you reach can be climbed again from here.", 18, Color(0.6, 0.55, 0.5)))
+		_content.add_child(_label("Every floor you reach can be climbed again from here.", 18, DIM))
 
 
 # ------------------------------------------------------------------ vault
 
-func _build_vault() -> void:
-	_subtitle.text = "An old chest the survivors keep under a lantern. What you leave here stays here, even if the tower takes you."
-	var hb := HBoxContainer.new()
-	hb.add_theme_constant_override("separation", 16)
-	_content.add_child(hb)
-	# left: gold and jewels, then the selected item
-	var left := VBoxContainer.new()
-	left.custom_minimum_size.x = 270
-	left.add_theme_constant_override("separation", 4)
-	hb.add_child(left)
-	left.add_child(_label("Gold: purse %d · vault %d" % [state.gold, state.vault_gold], 16, GOLD))
-	left.add_child(_buttons([["DEPOSIT", _do_gold.bind(1), state.gold <= 0], ["WITHDRAW", _do_gold.bind(-1), state.vault_gold <= 0]]))
-	var vj: Dictionary = state.vault_jewels
-	var jl := _label("Jewels: %s\nVault: %s" % [GameData.jewel_summary(state.jewels), GameData.jewel_summary(vj)], 15, Color(0.55, 0.7, 1.0))
+## The survivors' chest. `look_only`: seen from the inventory (anywhere): nothing moves.
+func _build_vault(look_only: bool) -> void:
+	_subtitle.text = "What you leave here stays here, even if the tower takes you." + \
+		("  (Look only — open it in the camp to move things.)" if look_only else "")
+	if not look_only:
+		_content.add_child(_label("Gold: purse %d · vault %d" % [state.gold, state.vault_gold], 17, GOLD))
+		_content.add_child(_buttons([["DEPOSIT", _do_gold.bind(1), state.gold <= 0], ["WITHDRAW", _do_gold.bind(-1), state.vault_gold <= 0]]))
+	else:
+		_content.add_child(_label("Gold in the vault: %d" % state.vault_gold, 17, GOLD))
+	var jl := _label("Jewels in the vault: %s" % GameData.jewel_summary(state.vault_jewels), 15, AFFIX)
 	jl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	jl.custom_minimum_size.x = 300
-	left.add_child(jl)
-	left.add_child(_buttons([["STORE ALL", _do_jewels.bind(true), false], ["TAKE ALL", _do_jewels.bind(false), false]]))
-	left.add_child(HSeparator.new())
-	_detail(left)
-	# middle: your bag and what you wear
-	var mid := VBoxContainer.new()
-	hb.add_child(mid)
-	mid.add_child(_label("YOUR BAG  %d/%d" % [state.bag.size(), GameState.BAG_SIZE], 16, Color(0.6, 0.5, 0.35)))
-	mid.add_child(_grid(state.bag, GameState.BAG_SIZE, BAG_COLUMNS, "bag"))
-	var worn_row := HBoxContainer.new()
-	for slot in GameData.SLOTS:
-		if slot != "weapon":
-			worn_row.add_child(_slot_button(state.equipment.get(slot, {}), "worn", slot, GameData.SLOTS[slot]["name"]))
-	mid.add_child(_label("WORN", 16, Color(0.6, 0.5, 0.35)))
-	mid.add_child(worn_row)
-	# right: the vault
-	var right := VBoxContainer.new()
-	hb.add_child(right)
-	right.add_child(_label("VAULT  %d/%d  (safe from death)" % [state.vault.size(), GameState.VAULT_SIZE], 16, Color(0.6, 0.5, 0.35)))
-	right.add_child(_grid(state.vault, GameState.VAULT_SIZE, VAULT_COLUMNS, "vault"))
-
-
-## A row of small buttons: [[text, callable, disabled], ...]
-func _buttons(list: Array) -> HBoxContainer:
-	var hb := HBoxContainer.new()
-	hb.add_theme_constant_override("separation", 6)
-	for b in list:
-		var btn := _button(b[0], b[1])
-		btn.custom_minimum_size = Vector2(118, 42)
-		btn.add_theme_font_size_override("font_size", 15)
-		btn.disabled = b[2]
-		hb.add_child(btn)
-	return hb
+	_content.add_child(jl)
+	if not look_only:
+		_content.add_child(_buttons([["STORE JEWELS", _do_jewels.bind(true), false], ["TAKE JEWELS", _do_jewels.bind(false), false]]))
+	_content.add_child(_label("VAULT  %d/%d  (safe from death)" % [state.vault.size(), GameState.VAULT_SIZE], 15, SECTION))
+	_content.add_child(_grid(state.vault, GameState.VAULT_SIZE, VAULT_COLUMNS, "vault"))
 
 
 func _do_gold(direction: int) -> void:
@@ -426,364 +1225,28 @@ func _do_gold(direction: int) -> void:
 
 func _do_jewels(deposit: bool) -> void:
 	state.move_jewels(deposit)
-	_set_result("Jewels stored." if deposit else "Jewels taken.", GOOD)
-	_save()
-
-
-func _do_store(i: int) -> void:
-	_sel = {}
-	var err: String = state.store(i)
-	_set_result("Stored in the vault." if err == "" else err, GOOD if err == "" else BAD)
-	_save()
-
-
-func _do_store_worn(slot: String) -> void:
-	_sel = {}
-	var err: String = state.store_worn(slot)
-	_set_result("Stored in the vault." if err == "" else err, GOOD if err == "" else BAD)
-	_save()
-
-
-func _do_take(i: int) -> void:
-	_sel = {}
-	var err: String = state.take(i)
-	_set_result("Taken to your bag." if err == "" else err, GOOD if err == "" else BAD)
-	_save()
-
-
-# ------------------------------------------------------------------ character / inventory
-
-func _build_inventory() -> void:
-	_subtitle.text = "Press I (or CLOSE) to go back." + ("  The tower waits while you look." if in_tower else "")
-	var tabs := HBoxContainer.new()
-	tabs.add_theme_constant_override("separation", 10)
-	_content.add_child(tabs)
-	var a := _button("CHARACTER & BAG", _set_inv_tab.bind("character"))
-	var b := _button("VAULT (%d/%d)" % [state.vault.size(), GameState.VAULT_SIZE], _set_inv_tab.bind("vault"))
-	a.disabled = _inv_tab == "character"
-	b.disabled = _inv_tab == "vault"
-	tabs.add_child(a)
-	tabs.add_child(b)
-	if _inv_tab == "vault":
-		_build_vault_view()
-	else:
-		_build_character()
-
-
-func _set_inv_tab(tab: String) -> void:
-	_inv_tab = tab
-	_result_text = ""
-	_sel = {}
-	refresh()
-
-
-func _build_character() -> void:
-	# hero + gear | bag | details, stats and attributes: everything on one screen
-	var hb := HBoxContainer.new()
-	hb.add_theme_constant_override("separation", 14)
-	_content.add_child(hb)
-	hb.add_child(_doll())
-	var bag := VBoxContainer.new()
-	bag.add_child(_label("BAG  %d/%d" % [state.bag.size(), GameState.BAG_SIZE], 16, Color(0.6, 0.5, 0.35)))
-	bag.add_child(_grid(state.bag, GameState.BAG_SIZE, BAG_COLUMNS, "bag"))
-	hb.add_child(bag)
-	var right := VBoxContainer.new()
-	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	right.add_theme_constant_override("separation", 4)
-	hb.add_child(right)
-	_detail(right)
-	right.add_child(HSeparator.new())
-	right.add_child(_label("LEVEL %d  ·  XP %d / %d  (%d to go)" % [state.level, state.xp, state.xp_to_next, state.xp_to_next - state.xp], 16, Color(0.6, 0.5, 0.35)))
-	if player != null:
-		var red: float = GameData.defense_reduction(state.defense(), state.level)
-		var l := _label("Life %d/%d   Damage %d   Attacks/s %.2f   Crit %d%%   Defense %d (blocks %d%%)" % [
-			int(ceil(player.hp)), int(player.max_hp), roundi(player.damage()), 1.0 / player.attack_cooldown(),
-			roundi(player.crit_chance() * 100.0), int(state.defense()), roundi(red * 100.0)], 16, PARCHMENT)
-		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		right.add_child(l)
-	right.add_child(_label("Gold %d   Potions %d   Jewels: %s" % [state.gold, state.potions, GameData.jewel_summary(state.jewels)], 16, GOLD))
-	_section("ATTRIBUTES  —  %d point%s to spend" % [state.points, "" if state.points == 1 else "s"], right)
-	for id in GameData.STATS:
-		var st: Dictionary = GameData.STATS[id]
-		_row("%s %d  · %s" % [st["name"], state.stats[id], st["desc"]], GOLD if state.points > 0 else PARCHMENT,
-			[["+1", _do_stat.bind(id, 1), state.points <= 0], ["+5", _do_stat.bind(id, 5), state.points < 5]], right, 15, true)
-	if state.has_corpse():
-		var c := _label("YOUR REMAINS on Floor %d: %d items, %d gold. Die again first and they are lost." % [
-			state.corpse["floor"], state.corpse_item_count(), state.corpse.get("gold", 0)], 15, Color(0.6, 0.8, 1.0))
-		c.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		right.add_child(c)
-
-
-func _build_vault_view() -> void:
-	var vj: Dictionary = state.vault_jewels
-	var hb := HBoxContainer.new()
-	hb.add_theme_constant_override("separation", 16)
-	_content.add_child(hb)
-	var left := VBoxContainer.new()
-	hb.add_child(left)
-	var vl := _label("Gold %d     Jewels: %s" % [state.vault_gold, GameData.jewel_summary(vj)], 18, GOLD)
-	vl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	vl.custom_minimum_size.x = 300
-	left.add_child(vl)
-	left.add_child(_grid(state.vault, GameState.VAULT_SIZE, VAULT_COLUMNS, "vault"))
-	var right := VBoxContainer.new()
-	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	hb.add_child(right)
-	var hint := _label("Look only — open the Baú dos Sobreviventes in the camp to move things.", 15, Color(0.6, 0.55, 0.5))
-	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	right.add_child(hint)
-	_detail(right)
-
-
-func _do_stat(id: String, amount: int) -> void:
-	var err: String = state.add_stat(id, amount)
-	_set_result("%s +%d" % [GameData.STATS[id]["name"], amount] if err == "" else err, GOOD if err == "" else BAD)
-	_save()
-
-
-func _do_drop(i: int) -> void:
-	_sel = {}
-	var item: Dictionary = state.take_from_bag(i)
-	if item.is_empty():
-		return
-	drop_item.emit(item)
-	_set_result("Dropped %s on the ground." % item["name"], PARCHMENT)
-
-
-func _unhandled_input(event: InputEvent) -> void:
-	if _root.visible and _current == "inventory" and event.is_action_pressed("inventory"):
-		get_viewport().set_input_as_handled()
-		close_panel()
-
-
-# ------------------------------------------------------------------ item slots (Mu style)
-
-## Equipment around the hero + the bag grid + the selected item's details, side by side.
-func _gear_area(_shop: bool) -> void:
-	var hb := HBoxContainer.new()
-	hb.add_theme_constant_override("separation", 20)
-	_content.add_child(hb)
-	hb.add_child(_doll())
-	var bag := VBoxContainer.new()
-	bag.add_child(_label("BAG  %d/%d" % [state.bag.size(), GameState.BAG_SIZE], 18, Color(0.6, 0.5, 0.35)))
-	bag.add_child(_grid(state.bag, GameState.BAG_SIZE, BAG_COLUMNS, "bag"))
-	hb.add_child(bag)
-	var info := VBoxContainer.new()
-	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	hb.add_child(info)
-	_detail(info)
-
-
-## The hero (live 3D, wearing everything) with his equipment slots around him.
-func _doll() -> Control:
-	var doll := Panel.new()
-	doll.custom_minimum_size = DOLL_SIZE
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.03, 0.025, 0.02)
-	sb.border_color = Color(0.3, 0.22, 0.1)
-	sb.set_border_width_all(2)
-	doll.add_theme_stylebox_override("panel", sb)
-	if _preview == null:
-		_preview = HeroPreview.new()
-	_preview.show_equipment(state.equipment)
-	_preview.position = Vector2(50, 20)
-	_preview.size = DOLL_SIZE - Vector2(100, 30)
-	doll.add_child(_preview)
-	for slot in GameData.SLOTS:
-		var b := _slot_button(state.equipment.get(slot, {}), "worn", slot, GameData.SLOTS[slot]["name"])
-		var at: Vector2 = GameData.SLOTS[slot]["ui"]
-		b.position = Vector2(at.x * (DOLL_SIZE.x - SLOT_PX - 8) + 4, at.y * (DOLL_SIZE.y - SLOT_PX - 8) + 4)
-		doll.add_child(b)
-	return doll
-
-
-## `count` squares, `columns` wide; the first ones hold `items`.
-func _grid(items: Array, count: int, columns: int, where: String) -> GridContainer:
-	var g := GridContainer.new()
-	g.columns = columns
-	g.add_theme_constant_override("h_separation", 4)
-	g.add_theme_constant_override("v_separation", 4)
-	for i in count:
-		g.add_child(_slot_button(items[i] if i < items.size() else {}, where, i))
-	return g
-
-
-## One square: the item's icon on a frame in its rarity color, "+N" in the corner.
-func _slot_button(item: Dictionary, where: String, key, empty_text := "") -> Button:
-	var b := Button.new()
-	b.custom_minimum_size = Vector2(SLOT_PX, SLOT_PX)
-	b.size = b.custom_minimum_size
-	b.focus_mode = Control.FOCUS_NONE
-	var selected: bool = not item.is_empty() and _sel.get("where", "") == where and _sel.get("key") == key
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.06, 0.05, 0.045)
-	sb.border_color = Color(0.22, 0.18, 0.13)
-	sb.set_border_width_all(2)
-	if not item.is_empty():
-		var c: Color = GameData.RARITY_COLORS[item["rarity"]]
-		sb.border_color = c.darkened(0.35)
-		sb.bg_color = Color(c.r * 0.12, c.g * 0.12, c.b * 0.12) + Color(0.04, 0.035, 0.03)
-		if item.get("durability", 1.0) <= 0.0:
-			sb.bg_color = Color(0.25, 0.04, 0.03)
-	if selected:
-		sb.border_color = GOLD
-		sb.set_border_width_all(4)
-	for st in ["normal", "hover", "pressed", "disabled"]:
-		b.add_theme_stylebox_override(st, sb)
-	if not item.is_empty():
-		b.button_down.connect(UiTheme._click)
-	if item.is_empty():
-		b.disabled = true
-		if empty_text != "":
-			b.text = empty_text
-			b.add_theme_font_size_override("font_size", 13)
-			b.add_theme_color_override("font_disabled_color", Color(0.4, 0.35, 0.28))
-		return b
-	var icon := TextureRect.new()
-	icon.texture = GameData.item_icon(item)
-	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	icon.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	icon.offset_left = 4
-	icon.offset_top = 4
-	icon.offset_right = -4
-	icon.offset_bottom = -4
-	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	b.add_child(icon)
-	if int(item.get("plus", 0)) > 0:
-		var l := _label("+%d" % item["plus"], 15, GOLD)
-		l.position = Vector2(4, 2)
-		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		b.add_child(l)
-	b.tooltip_text = GameData.item_label(item)
-	b.pressed.connect(_select.bind(where, key))
-	return b
-
-
-func _select(where: String, key) -> void:
-	_sel = {} if (_sel.get("where", "") == where and _sel.get("key") == key) else {"where": where, "key": key}
-	_result_text = ""
-	refresh()
-
-
-func _selected_item() -> Dictionary:
-	match _sel.get("where", ""):
-		"bag":
-			return state.bag[_sel["key"]] if _sel["key"] < state.bag.size() else {}
-		"vault":
-			return state.vault[_sel["key"]] if _sel["key"] < state.vault.size() else {}
-		"worn":
-			return state.equipment.get(_sel["key"], {})
-	return {}
-
-
-## Details of the selected item and what you can do with it here.
-func _detail(box: VBoxContainer = null) -> void:
-	if box == null:
-		box = VBoxContainer.new()
-		_content.add_child(box)
-	var item := _selected_item()
-	if item.is_empty():
-		box.add_child(_label("Tap an item to see it.", 16, Color(0.6, 0.55, 0.5)))
-		return
-	var where: String = _sel["where"]
-	box.add_child(_label(item["name"] + (" +%d" % item["plus"] if item["plus"] > 0 else ""), 20, GameData.RARITY_COLORS[item["rarity"]]))
-	box.add_child(_label(GameData.item_kind_line(item), 15, PARCHMENT))
-	var dur_color := BAD if item["durability"] <= item["max_durability"] * 0.2 else PARCHMENT
-	box.add_child(_label("Durability %d / %d%s" % [ceil(item["durability"]), item["max_durability"], "  BROKEN" if item["durability"] <= 0.0 else ""], 16, dur_color))
-	for line in GameData.affix_lines(item):
-		box.add_child(_label("  " + line, 17, Color(0.55, 0.7, 1.0)))
-	if where != "worn":
-		var worn_now: Dictionary = state.equipment.get(GameData.item_slot(item), {})
-		if GameData.item_power(item) > GameData.item_power(worn_now):
-			box.add_child(_label("▲ better than what you wear", 17, GOOD))
-	var buttons: Array = []
-	match [_current, where]:
-		["merchant", "bag"]:
-			buttons = [["EQUIP", _do_equip.bind(_sel["key"]), false], ["SELL (%d)" % GameData.item_value(item), _do_sell.bind(_sel["key"]), false]]
-		["inventory", "bag"]:
-			buttons = [["EQUIP", _do_equip.bind(_sel["key"]), false]]
-			if in_tower:
-				buttons.append(["DROP", _do_drop.bind(_sel["key"]), false])
-		["merchant", "worn"], ["inventory", "worn"]:
-			if _sel["key"] != "weapon":
-				buttons = [["TAKE OFF", _do_unequip.bind(_sel["key"]), state.bag_full()]]
-		["vault", "bag"]:
-			buttons = [["STORE", _do_store.bind(_sel["key"]), state.vault_full()]]
-		["vault", "worn"]:
-			if _sel["key"] != "weapon":
-				buttons = [["STORE", _do_store_worn.bind(_sel["key"]), state.vault_full()]]
-		["vault", "vault"]:
-			buttons = [["TAKE", _do_take.bind(_sel["key"]), state.bag_full()]]
-	if not buttons.is_empty():
-		var hb := HBoxContainer.new()
-		hb.add_theme_constant_override("separation", 8)
-		for bt in buttons:
-			var btn := _button(bt[0], bt[1])
-			btn.disabled = bt[2]
-			hb.add_child(btn)
-		box.add_child(hb)
-	if _current == "inventory" and where in ["bag", "worn"]:
-		_craft_row(box, item, where, _sel["key"])
-
-
-## Crafting jewels (Path of Exile orbs / Mu's Jewel of Life) owned, as buttons that use one on the
-## selected item. A jewel that can't work on it is greyed out; one help line per jewel.
-func _craft_row(box: VBoxContainer, item: Dictionary, where: String, key) -> void:
-	var owned: Array = GameData.jewels_of("craft").filter(func(id): return state.jewels.get(id, 0) > 0)
-	if owned.is_empty():
-		return
-	box.add_child(_label("USE A JEWEL ON IT", 14, Color(0.6, 0.5, 0.35)))
-	var flow := HFlowContainer.new()
-	flow.add_theme_constant_override("h_separation", 6)
-	flow.add_theme_constant_override("v_separation", 6)
-	box.add_child(flow)
-	for id in owned:
-		var j: Dictionary = GameData.JEWELS[id]
-		var btn := _button("%s ×%d" % [j["short"], state.jewels[id]], _do_craft.bind(where, key, id))
-		btn.add_theme_color_override("font_color", j["color"])
-		btn.add_theme_font_size_override("font_size", 15)
-		var problem := GameData.craft_problem(item, id)
-		btn.disabled = problem != ""
-		btn.tooltip_text = j["desc"] if problem == "" else problem
-		flow.add_child(btn)
-	for id in owned:
-		var h := _label("%s: %s" % [GameData.JEWELS[id]["short"], GameData.JEWELS[id]["desc"]], 13, Color(0.62, 0.58, 0.5))
-		h.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		box.add_child(h)
-
-
-func _do_craft(where: String, key, jewel: String) -> void:
-	_craft_rng.randomize()
-	var r: Dictionary = state.use_jewel(where, key, jewel, _craft_rng)
-	_set_result(r["message"], GameData.JEWELS[jewel]["color"] if r["ok"] else BAD)
+	_done("", "Jewels stored." if deposit else "Jewels taken.")
 
 
 # ------------------------------------------------------------------ helpers
 
-func _save() -> void:
-	state.save()
-
-
-## Item name plus its affixes on one line: "Facão Cruel (14)  · +18% damage".
-func _item_text(w: Dictionary) -> String:
-	var lines := GameData.affix_lines(w)
-	if lines.is_empty():
-		return GameData.item_label(w)
-	return "%s   · %s" % [GameData.item_label(w), "  · ".join(lines)]
-
-
-func _affixes(w: Dictionary) -> void:
-	for line in GameData.affix_lines(w):
-		_content.add_child(_label("   " + line, 18, Color(0.55, 0.7, 1.0)))
+## A row of small buttons: [[text, callable, disabled], ...]
+func _buttons(list: Array) -> HBoxContainer:
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 6)
+	for b in list:
+		var btn := _small_button(b[0], b[1])
+		btn.custom_minimum_size = Vector2(150, 42)
+		btn.disabled = b[2]
+		hb.add_child(btn)
+	return hb
 
 
 func _section(text: String, box: Control = null) -> void:
-	var l := _label(text, 16, Color(0.6, 0.5, 0.35))
-	(box if box else _content).add_child(l)
+	(box if box else _content).add_child(_label(text, 16, SECTION))
 
 
-func _row(text: String, color: Color, buttons: Array, box: Control = null, font := 18, small := false) -> void:
+func _row(text: String, color: Color, buttons: Array, box: Control = null, font := 18) -> void:
 	var hb := HBoxContainer.new()
 	hb.add_theme_constant_override("separation", 8)
 	var l := _label(text, font, color)
@@ -792,12 +1255,16 @@ func _row(text: String, color: Color, buttons: Array, box: Control = null, font 
 	hb.add_child(l)
 	for b in buttons:
 		var btn := _button(b[0], b[1])
-		if small:
-			btn.custom_minimum_size = Vector2(56, 40)
-			btn.add_theme_font_size_override("font_size", 15)
 		btn.disabled = b[2]
 		hb.add_child(btn)
 	(box if box else _content).add_child(hb)
+
+
+## Word-wrapped at a fixed width (so its height is known before the first layout).
+func _wrap(l: Label, width: float) -> Label:
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.custom_minimum_size.x = width
+	return l
 
 
 func _label(text: String, size: int, color: Color) -> Label:
@@ -805,6 +1272,7 @@ func _label(text: String, size: int, color: Color) -> Label:
 	l.text = text
 	l.add_theme_font_size_override("font_size", size)
 	l.add_theme_color_override("font_color", color)
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return l
 
 
@@ -816,4 +1284,11 @@ func _button(text: String, cb: Callable) -> Button:
 	b.focus_mode = Control.FOCUS_NONE
 	b.pressed.connect(cb)
 	UiTheme.juicy(b)  # styles come from the shared theme (ui_theme.gd)
+	return b
+
+
+func _small_button(text: String, cb: Callable) -> Button:
+	var b := _button(text, cb)
+	b.custom_minimum_size = Vector2(90, 38)
+	b.add_theme_font_size_override("font_size", 15)
 	return b

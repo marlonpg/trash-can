@@ -12,7 +12,7 @@ people trapped there. The only way out is to climb the tower.
 | Who | What |
 |---|---|
 | **Arumã**, o ferreiro (the blacksmith) | Repairs your weapon; upgrades it with jewels |
-| **Ubirajara**, o comerciante (the trader) | Sells 4 weapons (restocks after each climb); buys from your bag; equip from the bag |
+| **Ubirajara**, o comerciante (the trader) | Sells items (restocks after each climb), shown next to your inventory: drag or double-tap to buy, right-click or drag to his panel to sell |
 | **Potira**, a curandeira (the healer) | Heals for free; sells potions (25 gold) |
 | **The Tower Gate** | Start on any floor you have already reached |
 | Survivors by the fire | Mutter rumors when you walk by |
@@ -105,6 +105,14 @@ for the future global market.
 3. Press **F5** to play.
 
 Desktop controls: **WASD** to move, **J/Space** to attack, **K** for the skill, **Q** for a potion, **E** to talk.
+
+**Inventory** (**I** or the bag button; the tower pauses while it is open): docked on the right like
+Path of Exile, so the world stays visible. Diablo 3 style stats sit next to the paper doll and show
+what a selected item would change (green/red). Below are the bag and the jewel pouch. Tap an item
+to see its card. Double-tap equips it (or takes it off, takes it from the vault, or buys it).
+Drag and drop moves items, equips them, stores or takes them at the vault, buys and sells at the
+trader, and drops them on the ground (drag out of the panel, in the tower only). Drag a crafting
+jewel onto an item to use it. Right-click sells at the trader and stores at the vault.
 The mouse also works as a finger: drag on the left side to move, and click the buttons.
 
 ## Automated tests

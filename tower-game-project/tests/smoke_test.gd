@@ -96,8 +96,8 @@ func _process(_delta: float) -> bool:
 				main.state.bag.append(GameData.random_item(3, main.rng))
 			while main.state.vault.size() < GameState.VAULT_SIZE:
 				main.state.vault.append(GameData.random_item(3, main.rng))
-			ui_checks = [["inventory", "character"], ["inventory", "vault"], ["vault", ""], ["blacksmith", ""],
-				["merchant", "buy"], ["merchant", "bag"], ["healer", ""], ["gate", ""]]
+			ui_checks = [["inventory", ""], ["inventory", "vault"], ["vault", ""], ["blacksmith", ""],
+				["merchant", ""], ["merchant", "stock"], ["healer", ""], ["gate", ""]]
 			step = 50
 			wait = 1
 		50:
@@ -123,18 +123,16 @@ func _process(_delta: float) -> bool:
 			else:
 				var c: Array = ui_checks[0]
 				main.camp_ui.open(c[0])
-				if c[0] == "inventory":
-					main.camp_ui._set_inv_tab(c[1])
-				elif c[0] == "merchant":
-					main.camp_ui._set_tab(c[1])
-				main.camp_ui._sel = {"where": "bag", "key": 0}
+				if c[1] == "vault":
+					main.camp_ui._toggle_vault_view()
+				main.camp_ui._sel = {"where": "stock" if c[1] == "stock" else "bag", "key": 0}
 				main.camp_ui.refresh()
 				step = 51
 				wait = 12
 		51:
 			var c: Array = ui_checks.pop_front()
 			var ui = main.camp_ui
-			check(ui.fits() and ui._panel.modulate.a > 0.9, "the %s%s panel fits the screen (scale %.2f)" % [c[0], (" / " + c[1]) if c[1] != "" else "", ui.fit_scale])
+			check(ui.fits() and (not ui._panel.visible or ui._panel.modulate.a > 0.9) and (not ui._inv.visible or ui._inv.modulate.a > 0.9), "the %s%s panel fits the screen (scale %.2f)" % [c[0], (" / " + c[1]) if c[1] != "" else "", ui.fit_scale])
 			step = 50
 			wait = 1
 		3:
@@ -184,6 +182,15 @@ func _process(_delta: float) -> bool:
 				"ants get stronger deeper in the maze (levels 1-3, here %d-%d)" % [lv_min, lv_max])
 			main.open_inventory()
 			check(main.camp_ui.is_open() and paused, "the character panel opens in the tower and pauses it")
+			main.state.add_to_bag(GameData.random_item(2, main.rng))
+			var n_drop: int = pickups("item").size()
+			var drag := {"kind": "item", "where": "bag", "key": main.state.bag.size() - 1}
+			check(main.camp_ui._can_drop_world(Vector2.ZERO, drag), "in the tower an item can be dragged out of the inventory")
+			main.camp_ui._drop_world(Vector2.ZERO, drag)
+			check(pickups("item").size() == n_drop + 1, "dragged out of the panel = dropped on the ground")
+			for x in pickups("item"):
+				if x.dropped:
+					x.queue_free()
 			main.camp_ui.close_panel()
 			check(not main.camp_ui.is_open() and not paused, "closing it resumes the game")
 			test_floor_features()
@@ -779,7 +786,8 @@ func test_state_rules() -> void:
 
 
 
-## Mu Online style inventory: every item is one square with its icon, gear around the hero.
+## Path of Exile style inventory docked on the right: stats, paper doll, bag, jewel pouch.
+## Tap / double-tap / right-click / drag and drop.
 func test_inventory_ui() -> void:
 	print("Inventory UI")
 	var ui = main.camp_ui
@@ -787,28 +795,71 @@ func test_inventory_ui() -> void:
 	st.bag.clear()
 	var helm := GameData.make_armor("elmo", "Elmo Teste", 6.0, "magic")
 	st.add_to_bag(helm)
+	ui.in_tower = false
 	ui.open("inventory")
-	var squares := 0
+	var cells := {}
 	var with_icon := 0
-	var live: Array = []
-	for c in ui._content.get_children():
-		if not c.is_queued_for_deletion():
-			live.append_array(c.find_children("*", "Button", true, false))
-	for b in live:
-		if b.custom_minimum_size == Vector2(ui.SLOT_PX, ui.SLOT_PX):
-			squares += 1
-			if not b.find_children("*", "TextureRect", true, false).is_empty():
-				with_icon += 1
-	check(squares == GameState.BAG_SIZE + GameData.SLOTS.size(), "bag squares + equipment slots shown (%d)" % squares)
+	for b in ui._inv_box.find_children("*", "Button", true, false):
+		if b.is_queued_for_deletion() or not b.has_meta("cell"):
+			continue
+		cells[b.get_meta("cell")] = cells.get(b.get_meta("cell"), 0) + 1
+		if not b.find_children("*", "TextureRect", true, false).is_empty():
+			with_icon += 1
+	check(cells.get("bag", 0) == GameState.BAG_SIZE and cells.get("worn", 0) == GameData.SLOTS.size() and cells.get("jewel", 0) == GameData.JEWELS.size(),
+		"bag squares, equipment slots and the jewel pouch shown %s" % [cells])
 	check(with_icon == 2, "worn weapon and bag helmet show their icons (%d)" % with_icon)
+	check(ui._inv.visible and not ui._panel.visible and ui._root.color.a < 0.01, "the inventory alone leaves the world visible")
 	check(ui._preview != null and ui._preview.rig.item_node("weapon") != null, "the paper doll shows the hero holding his weapon")
-	ui._select("bag", 0)
-	check(ui._selected_item() == helm, "tapping a square selects the item")
-	ui._do_equip(0)
-	check(st.equipment.get("helmet", {}) == helm and ui._preview.rig.item_node("helmet") != null, "equip from the square: the doll wears it")
-	ui._select("worn", "helmet")
-	ui._do_unequip("helmet")
-	check(st.bag.size() == 1 and not st.equipment.has("helmet"), "take off from the doll slot")
+	var t0 := Time.get_ticks_usec()
+	ui._tap("bag", 0)
+	var tap_ms := (Time.get_ticks_usec() - t0) / 1000.0
+	check(ui._selected_item() == helm and ui._tip.visible, "tapping a square selects the item and shows its card")
+	check(tap_ms < 40.0, "rebuilding the inventory on a tap is cheap (%.1f ms)" % tap_ms)
+	var cmp: Dictionary = ui._hero_stats(helm)
+	check(cmp["defense"] > ui._hero_stats()["defense"] and not st.equipment.has("helmet"), "the stats preview the helmet without wearing it")
+	ui._tap("bag", 0)
+	check(st.equipment.get("helmet", {}) == helm and ui._preview.rig.item_node("helmet") != null, "double-tap equips: the doll wears it")
+	ui._last_tap["ms"] = -10000
+	var data := {"kind": "item", "where": "worn", "key": "helmet"}
+	check(ui._can_drop_cell(Vector2.ZERO, data, "bag", 0), "a worn item can be dragged to the bag")
+	ui._drop_cell(Vector2.ZERO, data, "bag", 0)
+	check(st.bag.size() == 1 and not st.equipment.has("helmet"), "drag from the doll to the bag takes it off")
+	check(not ui._can_drop_cell(Vector2.ZERO, {"kind": "item", "where": "bag", "key": 0}, "worn", "boots"), "a helmet can't go in the boots slot")
+	ui._drop_cell(Vector2.ZERO, {"kind": "item", "where": "bag", "key": 0}, "worn", "helmet")
+	check(st.equipment.get("helmet", {}) == helm, "drag from the bag to its slot equips it")
+	st.unequip("helmet")
+	# reorder, and jewels used by dropping them on an item
+	var ring := GameData.random_item(3, main.rng)
+	st.add_to_bag(ring)
+	ui._drop_cell(Vector2.ZERO, {"kind": "item", "where": "bag", "key": 1}, "bag", 0)
+	check(st.bag[0] == ring and st.bag[1] == helm, "drag inside the bag moves the item")
+	st.jewels["jade"] = 1
+	ui.refresh()
+	var affixes: int = helm["affixes"].size()
+	var jdata := {"kind": "jewel", "id": "jade"}
+	check(ui._can_drop_cell(Vector2.ZERO, jdata, "bag", 1), "a crafting jewel can be dropped on an item")
+	ui._drop_cell(Vector2.ZERO, jdata, "bag", 1)
+	check(st.jewels["jade"] == 0 and helm["affixes"].size() == affixes + 1, "dropping Jade on the helmet adds an affix")
+	check(not ui._can_drop_world(Vector2.ZERO, {"kind": "item", "where": "bag", "key": 0}), "nothing is dropped on the ground in the camp")
+	ui.close_panel()
+	# the trader: right-click sells, drag from his stock buys
+	ui.open("merchant")
+	check(ui._inv.visible and ui._panel.visible, "the trader opens next to the inventory")
+	var gold: int = st.gold
+	ui._context("bag", 0)
+	check(st.bag.size() == 1 and st.gold > gold, "right-click at the trader sells the item")
+	st.gold = 100000
+	var stock_n: int = ui.stock.size()
+	ui._drop_inv(Vector2.ZERO, {"kind": "item", "where": "stock", "key": 0})
+	check(st.bag.size() == 2 and ui.stock.size() == stock_n - 1, "drag from the trader to the bag buys it")
+	ui.close_panel()
+	# the vault: right-click stores, double-tap takes
+	ui.open("vault")
+	var vn: int = st.vault.size()
+	ui._context("bag", 0)
+	check(st.vault.size() == vn + 1 and st.bag.size() == 1, "right-click at the vault stores the item")
+	ui._activate("vault", st.vault.size() - 1)
+	check(st.vault.size() == vn and st.bag.size() == 2, "double-tap in the vault takes it back")
 	ui.close_panel()
 	st.bag.clear()
 	var no_icon: Array = []
