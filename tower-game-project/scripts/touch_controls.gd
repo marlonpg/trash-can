@@ -118,6 +118,15 @@ func _input(event: InputEvent) -> void:
 			queue_redraw()
 
 
+## A screen position the game must not treat as a tap on the world: a game button, the
+## minimap, or a panel above (main.gd: tapping loot on the ground).
+func blocks_tap(screen_pos: Vector2) -> bool:
+	if not is_visible_in_tree():
+		return false
+	var local := get_global_transform().affine_inverse() * screen_pos
+	return _hit_button(local) != "" or _over(blockers, local) or _over(no_joystick, local)
+
+
 func _over_no_joystick(local: Vector2) -> bool:
 	return _over(no_joystick, local)
 

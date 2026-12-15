@@ -90,7 +90,12 @@ for the future global market.
 ### Systems
 - Floating joystick (left half of the screen) plus ATTACK (hold), SPIN skill and POTION buttons. Multi-touch works.
 - Attacks auto-aim at the nearest monster
-- Loot: gold, potions, 3 kinds of jewels, and weapons in common, magic and rare. A better weapon is equipped right away and the old one goes to your **bag** (24 squares; each jewel kind is one stack in one square); other weapons go to the bag.
+- Loot: gold, potions, jewels, and gear in common, magic and rare. Gold and potions fly to you.
+  Items and jewels stay on the ground with their names in rarity colors (Path of Exile / Mu
+  Online). **Tap or click the one you want** (its name or the item) and the hero walks over and
+  puts it in your **bag** (24 squares; each jewel kind is one stack in one square). PICK UP / **E**
+  takes whatever is next to you. With a full bag the item stays on the ground. Only rare items
+  get a short light beam.
 - **Durability:** every hit wears your weapon. A broken weapon does half damage until it's repaired.
 - XP and levels
 - **Druaga-style secret:** kill every monster on a floor to reveal a hidden treasure chest

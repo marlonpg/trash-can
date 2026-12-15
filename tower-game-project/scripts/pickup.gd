@@ -1,6 +1,7 @@
 extends Node3D
-## Loot lying on the ground. Gets pulled toward the hero and collected on touch
-## (no tapping needed — important on small touch screens).
+## Loot lying on the ground. Gold and potions fly to the hero and are collected on touch.
+## Items and jewels stay where they fell (Path of Exile / Mu Online): the player taps or clicks
+## the one he wants (or uses PICK UP next to it) and the hero walks over and takes it (main.gd).
 
 const FX := preload("res://scripts/fx.gd")
 const GameData := preload("res://scripts/game_data.gd")
@@ -30,6 +31,8 @@ var _wait_leave := false
 ## Thrown away by the hero from the bag: stays where it fell, never flies to the hero and is
 ## only taken back with the PICK UP button (main.gd).
 var dropped := false
+## Items and jewels: never collected by walking over them, only when the player picks them.
+var manual := false
 
 
 func _ready() -> void:
@@ -38,7 +41,8 @@ func _ready() -> void:
 	add_child(_visual)
 	_wait_leave = data.get("wait", false)
 	dropped = data.get("dropped", false)
-	if dropped:
+	manual = kind == "item" or kind == "jewel"
+	if dropped or manual:
 		_magnet = false
 	match kind:
 		"gold":
@@ -64,9 +68,12 @@ func _ready() -> void:
 				_visual.add_child(model)
 			else:
 				_visual.add_child(FX.mesh_instance(FX.box(Vector3(0.12, 0.12, 1.1)), FX.mat(c)))
-			var beam := FX.mesh_instance(FX.box(Vector3(0.05, 3.0, 0.05)), FX.mat(Color(c.r, c.g, c.b, 0.35), true), Vector3(0, 1.5, 0))
-			beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			add_child(beam)
+			# a short, soft beam only for rare finds (the name on the ground tells the rest);
+			# never on something you dropped yourself
+			if item["rarity"] == "rare" and not dropped:
+				var beam := FX.mesh_instance(FX.box(Vector3(0.035, 1.6, 0.035)), FX.mat(Color(c.r, c.g, c.b, 0.22), true), Vector3(0, 0.8, 0))
+				beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				add_child(beam)
 		"key":
 			_magnet = false
 			_visual.add_child(FX.mesh_instance(FX.box(Vector3(0.15, 0.6, 0.08)), FX.mat(Color(1, 0.85, 0.1), true)))
@@ -107,12 +114,6 @@ func _ready() -> void:
 			_magnet = false
 			_visual.add_child(FX.mesh_instance(FX.box(Vector3(1.0, 0.6, 0.7)), FX.mat(Color(0.5, 0.3, 0.1)), Vector3(0, -0.3, 0)))
 			_visual.add_child(FX.mesh_instance(FX.box(Vector3(1.05, 0.15, 0.75)), FX.mat(Color(1, 0.8, 0.2))))
-	if kind == "jewel":
-		# jewels are worth stopping for: a beam of their color, like the items
-		var jcol: Color = GameData.JEWELS[data.get("jewel", "lapis")]["color"]
-		var jbeam := FX.mesh_instance(FX.box(Vector3(0.05, 2.4, 0.05)), FX.mat(Color(jcol.r, jcol.g, jcol.b, 0.35), true), Vector3(0, 1.2, 0))
-		jbeam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(jbeam)
 	var label := name_text()
 	if label[0] != "":
 		_add_name(label[0], label[1])
@@ -182,7 +183,7 @@ func _process(delta: float) -> void:
 		_visual.position.y = 0.5
 	elif kind != "chest":
 		_visual.rotation.y += delta * 2.0
-	if dropped:
+	if dropped or manual:
 		return
 	var p = get_tree().get_first_node_in_group("player")
 	if p == null or p.dead:

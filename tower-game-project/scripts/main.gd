@@ -935,6 +935,7 @@ func _physics_process(_delta: float) -> void:
 	var kb := Input.get_vector("move_left", "move_right", "move_up", "move_down")
 	var touch_vec: Vector2 = hud.touch.move_vector
 	player.move_input = touch_vec if touch_vec.length() > 0.05 else kb
+	_walk_to_loot()
 	var attack_down: bool = hud.touch.attack_held or Input.is_action_pressed("attack")
 	if in_camp:
 		# in the camp the attack button is the TALK / CLIMB button
@@ -967,8 +968,8 @@ func _process(delta: float) -> void:
 			_forest.update_flow(player.global_position)
 		var near := _dropped_near()
 		if near:
-			var item: Dictionary = near.data["item"]
-			hud.set_pick("PICK UP  " + String(item.get("name", "item")), GameData.RARITY_COLORS.get(item.get("rarity", "normal"), Color.WHITE))
+			var nt: Array = near.name_text()
+			hud.set_pick("PICK UP  " + String(nt[0]), nt[1])
 			if Input.is_action_just_pressed("interact"):
 				_pick_up_dropped()
 		else:
@@ -1084,14 +1085,14 @@ func _drop_spot() -> Vector3:
 const PICK_DIST := 1.8
 
 
-## The dropped item the hero is standing next to (null if none).
+## The item or jewel on the ground the hero is standing next to (null if none).
 func _dropped_near() -> Node:
 	if _level == null:
 		return null
 	var best: Node = null
 	var best_d := PICK_DIST
 	for c in _level.get_children():
-		if c.get("dropped") and not c.is_queued_for_deletion():
+		if (c.get("dropped") or c.get("manual")) and not c.is_queued_for_deletion():
 			var d := _flat_dist(c.global_position, player.global_position)
 			if d < best_d:
 				best_d = d
@@ -1099,20 +1100,129 @@ func _dropped_near() -> Node:
 	return best
 
 
-## Taking back something you dropped: straight into the bag (never auto-equipped or sold).
+## PICK UP / E: the item or jewel next to the hero.
 func _pick_up_dropped() -> void:
 	var p := _dropped_near()
-	if p == null:
-		return
-	var item: Dictionary = p.data["item"]
-	if not state.add_to_bag(item):
-		hud.toast("Bag full (%d/%d)" % [state.bag_used(), GameState.BAG_SIZE], Color(1, 0.5, 0.4), 1.6)
-		return
-	Juice.sfx("pickup", p.global_position, -4.0)
-	hud.toast("%s → bag (%d/%d)" % [item["name"], state.bag_used(), GameState.BAG_SIZE], GameData.RARITY_COLORS[item["rarity"]].darkened(0.2), 1.6)
+	if p != null:
+		_pick_up_loot(p)
+
+
+## Takes an item (into the bag, never auto-equipped) or a jewel (its stack in the bag) off the
+## ground. A full bag leaves the item where it is. Returns true when it was taken.
+func _pick_up_loot(p: Node) -> bool:
+	if p == null or not is_instance_valid(p) or p.is_queued_for_deletion():
+		return false
+	if p.kind == "jewel":
+		_take_jewel(p)
+	else:
+		var item: Dictionary = p.data["item"]
+		if not state.add_to_bag(item):
+			hud.toast("Bag full (%d/%d)" % [state.bag_used(), GameState.BAG_SIZE], Color(1, 0.5, 0.4), 1.6)
+			return false
+		Juice.sfx("pickup", p.global_position, -4.0)
+		hud.toast("%s → bag (%d/%d)" % [item["name"], state.bag_used(), GameState.BAG_SIZE], GameData.RARITY_COLORS[item["rarity"]].darkened(0.2), 1.6)
 	p.dropped = false
+	p.manual = false
 	p.queue_free()
 	hud.set_pick("")
+	if _walk_to == p:
+		_walk_to = null
+	return true
+
+
+func _take_jewel(p: Node) -> void:
+	var kind: String = p.data.get("jewel", "lapis")
+	state.add_jewel(kind)
+	var j: Dictionary = GameData.JEWELS[kind]
+	Juice.sfx("pickup", p.global_position)
+	Juice.burst(_level, p.global_position + Vector3(0, 0.5, 0), j["color"], 18, 3.0, 1.0, true)
+	hud.toast("%s!  Take it to Arumã, the blacksmith." % j["name"] if j["kind"] == "upgrade" else "%s → bag" % j["name"], j["color"])
+
+
+# ---------------------------------------------------------------- click / tap on loot
+
+## Loot the player tapped: the hero walks there and takes it (any move input cancels).
+var _walk_to: Node = null
+var _walk_time := 0.0
+var _touch_start := {}
+const TAP_MOVE_PX := 24.0
+const TAP_MS := 450
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	# the mouse is a finger too (emulate_touch_from_mouse), so only touches are needed here
+	if not event is InputEventScreenTouch:
+		return
+	var t := event as InputEventScreenTouch
+	if t.pressed:
+		_touch_start[t.index] = [t.position, Time.get_ticks_msec()]
+	elif _touch_start.has(t.index):
+		var s: Array = _touch_start[t.index]
+		_touch_start.erase(t.index)
+		if t.position.distance_to(s[0]) <= TAP_MOVE_PX and Time.get_ticks_msec() - int(s[1]) <= TAP_MS:
+			tap_world(t.position)
+
+
+## A tap on the screen: if it is on an item or jewel (its name or the thing itself), go get it.
+func tap_world(screen_pos: Vector2) -> void:
+	if in_camp or _level == null or player.dead or (camp_ui.is_open() and not camp_ui.lets_play()):
+		return
+	if hud.touch.blocks_tap(screen_pos):
+		return  # a game button, the minimap or a panel
+	var hovered := get_viewport().gui_get_hovered_control()
+	if hovered is BaseButton:
+		return
+	var p := loot_at_screen(screen_pos)
+	if p == null:
+		return
+	if _flat_dist(p.global_position, player.global_position) <= PICK_DIST:
+		_pick_up_loot(p)
+	else:
+		_walk_to = p
+		_walk_time = 0.0
+
+
+## The item or jewel whose name (or model) is under a screen position, null if none.
+func loot_at_screen(screen_pos: Vector2) -> Node:
+	var best: Node = null
+	var best_d := INF
+	for c in _level.get_children():
+		if not (c.get("manual") or c.get("dropped")) or c.is_queued_for_deletion():
+			continue
+		if camera.is_position_behind(c.global_position):
+			continue
+		var label: Label3D = c.get("name_label")
+		var half_w := 22.0 + (label.text.length() * 6.5 if label else 0.0)
+		var lp := camera.unproject_position(c.global_position + Vector3(0, label.position.y if label else 1.25, 0))
+		var ip := camera.unproject_position(c.global_position + Vector3(0, 0.3, 0))
+		var d := INF
+		if absf(screen_pos.x - lp.x) <= half_w and absf(screen_pos.y - lp.y) <= 22.0:
+			d = absf(screen_pos.y - lp.y)
+		if screen_pos.distance_to(ip) <= 45.0:
+			d = minf(d, screen_pos.distance_to(ip))
+		if d < best_d:
+			best_d = d
+			best = c
+	return best
+
+
+func _walk_to_loot() -> void:
+	if _walk_to == null:
+		return
+	if player.move_input.length() > 0.05 or not is_instance_valid(_walk_to) or _walk_to.is_queued_for_deletion():
+		_walk_to = null
+		return
+	_walk_time += get_physics_process_delta_time()
+	var to: Vector3 = _walk_to.global_position - player.global_position
+	to.y = 0.0
+	if to.length() <= 1.0:
+		_pick_up_loot(_walk_to)
+		_walk_to = null
+	elif _walk_time > 5.0:
+		_walk_to = null  # something is in the way
+	else:
+		# move_input is in screen space (turned by the camera yaw in player.gd)
+		player.move_input = Vector2(to.x, to.z).rotated(FX.CAM_YAW).normalized()
 
 
 func _interact() -> void:
@@ -1330,12 +1440,7 @@ func _on_pickup_collected(p) -> void:
 				state.gold += 10
 				FX.floating_text(_level, pos, "potion belt full: +10 gold", Color(1, 0.85, 0.2), 36)
 		"jewel":
-			var kind: String = p.data.get("jewel", "lapis")
-			state.add_jewel(kind)
-			var j: Dictionary = GameData.JEWELS[kind]
-			Juice.sfx("pickup", p.global_position)
-			Juice.burst(_level, p.global_position + Vector3(0, 0.5, 0), j["color"], 18, 3.0, 1.0, true)
-			hud.toast("%s!  Take it to Arumã, the blacksmith." % j["name"], j["color"])
+			_take_jewel(p)
 		"item":
 			_on_item_found(p.data["item"])
 		"key":

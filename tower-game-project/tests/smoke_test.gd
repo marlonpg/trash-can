@@ -240,14 +240,21 @@ func _process(_delta: float) -> bool:
 		7:
 			var jewels_before: int = main.state.jewels["lapis"] + main.state.jewels["carnelian"] + main.state.jewels["obsidian"]
 			var key_at: Vector3 = pickups("key")[0].global_position if not pickups("key").is_empty() else Vector3(-999, 0, -999)
+			var left_alone := true
 			for kind in ["gold", "potion", "jewel", "item"]:
 				for p in pickups(kind):
 					if p.global_position.distance_to(key_at) < 3.0:
 						continue  # don't scoop up the key by accident: the next step needs it on the ground
 					tp(p.global_position)
 					p._process(0.016)
+					if kind == "jewel" or kind == "item":
+						# items and jewels wait on the ground until the player picks them
+						left_alone = left_alone and not p.is_queued_for_deletion()
+						main._pick_up_loot(p)
+			check(left_alone, "walking over items and jewels doesn't pick them up")
 			var jewels_after: int = main.state.jewels["lapis"] + main.state.jewels["carnelian"] + main.state.jewels["obsidian"]
-			check(jewels_after > jewels_before, "chest jewel collected into the jewel pouch")
+			check(jewels_after > jewels_before, "chest jewel picked up into the bag")
+			test_click_to_pick()
 			tp(main._door.global_position)
 			step = 8
 			wait = 5
@@ -911,6 +918,40 @@ func test_inventory_ui() -> void:
 	check(no_icon.is_empty(), "every item base has an inventory icon %s" % str(no_icon))
 
 
+## Path of Exile / Mu style loot: tap an item's name, the hero walks over and takes it.
+func test_click_to_pick() -> void:
+	main.state.bag.clear()
+	var item: Dictionary = GameData.random_item(2, main.rng)
+	item["rarity"] = "magic"
+	var at: Vector3 = main.player.global_position + main.player.facing() * 3.0
+	var p = main._spawn_pickup("item", {"item": item}, at)
+	p.global_position.y = 0.0
+	main._snap_camera()
+	var beams := 0
+	for mi in p.find_children("*", "MeshInstance3D", true, false):
+		if mi.mesh is BoxMesh and mi.mesh.size.y > 1.0:
+			beams += 1
+	check(beams == 0, "no light beam over a common or magic item")
+	var screen: Vector2 = main.camera.unproject_position(p.global_position + Vector3(0, p.name_label.position.y, 0))
+	check(main.loot_at_screen(screen) == p, "tapping an item's name on screen finds it")
+	main._walk_to = p
+	main._walk_time = 0.0
+	var steps := 0
+	while is_instance_valid(p) and not p.is_queued_for_deletion() and steps < 200:
+		main._physics_process(1.0 / 60.0)
+		main.player._physics_process(1.0 / 60.0)
+		steps += 1
+	check(main.state.bag.has(item), "the hero walks to it and puts it in the bag (%d frames)" % steps)
+	var rare_item: Dictionary = GameData.random_item(2, main.rng)
+	rare_item["rarity"] = "rare"
+	var r = main._spawn_pickup("item", {"item": rare_item}, at)
+	var rare_beam := false
+	for mi in r.find_children("*", "MeshInstance3D", true, false):
+		rare_beam = rare_beam or (mi.mesh is BoxMesh and mi.mesh.size.y > 1.0 and mi.mesh.size.y < 2.0)
+	check(rare_beam, "rare items get a short, soft beam")
+	r.queue_free()
+
+
 ## XP curve, attributes, monster levels and loot (the numbers in BALANCE.md).
 func test_balance() -> void:
 	print("Balance")
@@ -1158,6 +1199,9 @@ func test_cover() -> void:
 	check(e._lost_t > 0.0, "and knows it lost sight of you")
 	e.take_damage(999999.0, e.global_position)
 	# dropping: the item stays where it fell until you take it back
+	for kind in ["item", "jewel"]:
+		for x in pickups(kind):
+			x.queue_free()  # loot from the fights above (it no longer jumps into the bag)
 	if main.state.bag.size() >= GameState.BAG_SIZE:
 		main.state.bag.pop_back()
 	var item: Dictionary = GameData.random_item(3, main.rng)
