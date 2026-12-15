@@ -4,7 +4,8 @@ extends CanvasLayer
 ## trader (buy / sell), healer, the vault (store / take) and the Tower Gate.
 ##
 ## Inventory: Diablo 3 style hero stats on the left of the paper doll (gear around the
-## hero), the bag below it and the jewel pouch. Every item is a square with its icon:
+## hero) and the bag below it, where every jewel kind is a stack in one square (the vault
+## too). The game keeps running while it is open. Every item is a square with its icon:
 ##   tap = details (tooltip next to the panel)   double-tap = equip / take off / take / buy
 ##   right-click = sell at the trader, store/take at the vault   drag = move, equip, sell,
 ##   store, drop on the ground (in the tower), or drop a jewel on an item to use it.
@@ -80,7 +81,8 @@ var inv_scale := 1.0
 var _current := ""
 ## The inventory shows the vault on the left (look only).
 var _vault_view := false
-## Selected square: {} or {"where": "bag"|"vault"|"worn"|"stock"|"jewel", "key": index, slot or jewel id}.
+## Selected square: {} or {"where": "bag"|"vault"|"worn"|"stock"|"jewel"|"vjewel", "key": index, slot or
+## jewel id}. "jewel" = a jewel stack in the bag, "vjewel" = one in the vault.
 var _sel: Dictionary = {}
 var _sel_cell: Control
 var _last_tap := {"where": "", "key": null, "ms": -10000}
@@ -90,6 +92,13 @@ var _result_text := ""
 var _result_color := PARCHMENT
 var _craft_rng := RandomNumberGenerator.new()
 var _layout_serial := 0
+## What is being dragged (to drop it on the ground when released outside the panels).
+var _drag_data = null
+## The "Life" value in the stats (kept up to date while you fight with the inventory open).
+var _life_value: Label
+var _life_t := 0.0
+var _refresh_queued := false
+var _refreshed_frame := -1
 ## When the panel last closed (so the same key press doesn't reopen it).
 var closed_at_frame := -10
 
@@ -106,6 +115,8 @@ func _ready() -> void:
 	_root.set_drag_forwarding(Callable(), _can_drop_world, _drop_world)
 	_root.gui_input.connect(_on_root_input)
 	get_viewport().size_changed.connect(func(): _layout())
+	if state:
+		state.changed.connect(_on_state_changed)
 
 	# ---- left: NPC panel
 	_panel = _make_panel()
@@ -180,6 +191,57 @@ func is_open() -> bool:
 	return _root.visible
 
 
+## The inventory doesn't stop the game (NPC screens do): you can walk and fight with it open.
+func lets_play() -> bool:
+	return _root.visible and _current == "inventory" and not _vault_view
+
+
+## Loot picked up, gold, etc. while the inventory is open: redraw once at the end of the frame
+## (not while an item is being dragged).
+func _on_state_changed() -> void:
+	if _root.visible and not _refresh_queued:
+		_refresh_queued = true
+		_deferred_refresh.call_deferred()
+
+
+func _deferred_refresh() -> void:
+	_refresh_queued = false
+	if not _root.visible or _refreshed_frame == Engine.get_process_frames():
+		return
+	if get_viewport().gui_is_dragging():
+		_refresh_queued = true
+		return  # redone when the drag ends
+	refresh()
+
+
+func _notification(what: int) -> void:
+	if what != NOTIFICATION_DRAG_END:
+		return
+	var data = _drag_data
+	_drag_data = null
+	if _refresh_queued:
+		_refresh_queued = false
+		_deferred_refresh.call_deferred()
+	# released outside the panels (the inventory lets touches through, so nothing caught it)
+	if data == null or not _root.visible or get_viewport().gui_is_drag_successful():
+		return
+	var at := get_viewport().get_mouse_position()
+	for c in [_inv, _panel, _tip]:
+		if c.visible and c.get_global_rect().has_point(at):
+			return
+	if _can_drop_world(at, data):
+		_drop_world(at, data)
+
+
+func _process(delta: float) -> void:
+	if _life_value == null or not _root.visible or player == null:
+		return
+	_life_t -= delta
+	if _life_t <= 0.0:
+		_life_t = 0.25
+		_life_value.text = "%d/%d" % [int(ceil(player.hp)), int(player.full_max_hp())]
+
+
 func open(id: String) -> void:
 	_current = id
 	_result_text = ""
@@ -217,7 +279,11 @@ func refresh() -> void:
 	_sel_cell = null
 	if not _selected_valid():
 		_sel = {}
+	_refreshed_frame = Engine.get_process_frames()
+	_life_value = null
 	_inv.visible = _shows_inventory()
+	# the inventory alone lets every touch through to the game (joystick, buttons): the game goes on
+	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE if lets_play() else Control.MOUSE_FILTER_STOP
 	_panel.visible = _shows_left()
 	# the world stays visible next to the inventory (Path of Exile); full NPC screens dim it
 	_root.color = Color(0, 0, 0, 0.0 if _current == "inventory" else (0.3 if _inv.visible else 0.55))
@@ -387,14 +453,8 @@ func _build_inventory() -> void:
 	top.add_child(_stats_column())
 	top.add_child(_doll())
 
-	_inv_box.add_child(_label("BAG  %d/%d" % [state.bag.size(), GameState.BAG_SIZE], 15, SECTION))
-	_inv_box.add_child(_grid(state.bag, GameState.BAG_SIZE, BAG_COLUMNS, "bag"))
-	_inv_box.add_child(_label("JEWELS", 15, SECTION))
-	var pouch := HBoxContainer.new()
-	pouch.add_theme_constant_override("separation", 4)
-	for id in GameData.JEWELS:
-		pouch.add_child(_jewel_cell(id))
-	_inv_box.add_child(pouch)
+	_inv_box.add_child(_label("BAG  %d/%d" % [state.bag_used(), GameState.BAG_SIZE], 15, SECTION))
+	_inv_box.add_child(_grid(state.bag, GameState.BAG_SIZE, BAG_COLUMNS, "bag", state.jewels))
 
 	var foot := _label("Gold %d    Potions %d/%d" % [state.gold, state.potions, GameState.MAX_POTIONS], 16, GOLD)
 	_inv_box.add_child(foot)
@@ -419,7 +479,7 @@ func _hint() -> String:
 		"vault":
 			return "Double-tap or right-click: store / take · Drag between bag and vault"
 	if in_tower:
-		return "Double-tap: equip · Drag to move · Drag out of the panel: drop it · Drag a jewel onto an item to use it"
+		return "The fight goes on! Double-tap: equip · Drag out of the panel: drop it · Drag a jewel onto an item to use it"
 	return "Double-tap: equip / take off · Drag to move · Drag a jewel onto an item to use it"
 
 
@@ -477,7 +537,10 @@ func _stat_line(box: VBoxContainer, title: String, value: String, then: Dictiona
 	var n := _label(title, 15, DIM)
 	n.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(n)
-	row.add_child(_label(value, 15, PARCHMENT))
+	var v := _label(value, 15, PARCHMENT)
+	if key == "life":
+		_life_value = v
+	row.add_child(v)
 	var d := _label("", 15, GOOD)
 	d.custom_minimum_size.x = 56
 	d.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -547,14 +610,22 @@ func _doll() -> Control:
 	return doll
 
 
-## `count` squares, `columns` wide; the first ones hold `items`.
-func _grid(items: Array, count: int, columns: int, where: String) -> GridContainer:
+## `count` squares (more if it overflows), `columns` wide: the items, then one stack per jewel
+## kind in `jewels`, then empty squares.
+func _grid(items: Array, count: int, columns: int, where: String, jewels: Dictionary = {}) -> GridContainer:
 	var g := GridContainer.new()
 	g.columns = columns
 	g.add_theme_constant_override("h_separation", 4)
 	g.add_theme_constant_override("v_separation", 4)
-	for i in count:
-		g.add_child(_cell(items[i] if i < items.size() else {}, where, i))
+	for i in items.size():
+		g.add_child(_cell(items[i], where, i))
+	var used := items.size()
+	for id in GameData.JEWELS:
+		if int(jewels.get(id, 0)) > 0:
+			g.add_child(_jewel_cell(id, "vjewel" if where == "vault" else "jewel"))
+			used += 1
+	for i in range(used, maxi(count, used)):
+		g.add_child(_cell({}, where, items.size() + (i - used)))
 	return g
 
 
@@ -614,16 +685,17 @@ func _cell(item: Dictionary, where: String, key, empty_text := "") -> Button:
 	return b
 
 
-## A stack of one jewel kind in the pouch: a cut gem in its color with the count.
-func _jewel_cell(id: String) -> Button:
+## A stack of one jewel kind (bag: where "jewel", vault: "vjewel"): a cut gem in its color with
+## the count, in a square like any item.
+func _jewel_cell(id: String, where: String) -> Button:
 	var j: Dictionary = GameData.JEWELS[id]
-	var count: int = state.jewels.get(id, 0)
+	var count: int = (state.jewels if where == "jewel" else state.vault_jewels).get(id, 0)
 	var b := Button.new()
 	b.custom_minimum_size = Vector2(SLOT_PX, SLOT_PX)
 	b.focus_mode = Control.FOCUS_NONE
-	b.set_meta("cell", "jewel")
+	b.set_meta("cell", where)
 	b.tooltip_text = "%s ×%d" % [j["name"], count]
-	var selected: bool = _sel.get("where", "") == "jewel" and _sel.get("key") == id
+	var selected: bool = _sel.get("where", "") == where and _sel.get("key") == id
 	if selected:
 		_sel_cell = b
 	var col: Color = j["color"]
@@ -652,12 +724,15 @@ func _jewel_cell(id: String) -> Button:
 	b.add_child(n)
 	var s := _label(j["short"], 11, col.lightened(0.3))
 	s.position = Vector2(4, 1)
+	s.size = Vector2(SLOT_PX - 8, 16)
+	s.clip_text = true
 	b.add_child(s)
 	if count <= 0:
 		gem.modulate.a = 0.3
-	b.pressed.connect(_tap.bind("jewel", id))
-	if count > 0 and j["kind"] == "craft":
-		b.set_drag_forwarding(_drag_jewel.bind(id), Callable(), Callable())
+	b.button_down.connect(UiTheme._click)
+	b.pressed.connect(_tap.bind(where, id))
+	b.gui_input.connect(_cell_input.bind(where, id))
+	b.set_drag_forwarding(_drag_jewel.bind(id, where), _can_drop_on_stack.bind(where), _drop_on_stack.bind(where))
 	return b
 
 
@@ -705,6 +780,12 @@ func _activate(where: String, key) -> void:
 				_do_take(key)
 		"stock":
 			_do_buy(key)
+		"jewel":
+			if _current == "vault":
+				_do_move_jewel(key, true)
+		"vjewel":
+			if _current == "vault":
+				_do_move_jewel(key, false)
 
 
 ## Right-click: sell at the trader, store/take at the vault, otherwise like a double-tap.
@@ -736,7 +817,9 @@ func _selected_valid() -> bool:
 	if _sel.is_empty():
 		return true
 	if _sel["where"] == "jewel":
-		return GameData.JEWELS.has(_sel["key"])
+		return state.jewels.get(_sel["key"], 0) > 0
+	if _sel["where"] == "vjewel":
+		return (_current == "vault" or _vault_view) and state.vault_jewels.get(_sel["key"], 0) > 0
 	if _sel["where"] == "vault" and not (_current == "vault" or _vault_view):
 		return false
 	if _sel["where"] == "stock" and _current != "merchant":
@@ -752,8 +835,8 @@ func _build_tip() -> void:
 	if _sel.is_empty():
 		return
 	_tip.modulate.a = 0.0
-	if _sel["where"] == "jewel":
-		_jewel_tip(_sel["key"])
+	if _sel["where"] in ["jewel", "vjewel"]:
+		_jewel_tip(_sel["key"], _sel["where"])
 		return
 	var item := _selected_item()
 	var where: String = _sel["where"]
@@ -811,9 +894,10 @@ func _build_tip() -> void:
 		_craft_row(item, where, key)
 
 
-func _jewel_tip(id: String) -> void:
+func _jewel_tip(id: String, where: String) -> void:
 	var j: Dictionary = GameData.JEWELS[id]
-	_tip_box.add_child(_label("%s  ×%d" % [j["name"], state.jewels.get(id, 0)], 20, j["color"]))
+	var count: int = (state.jewels if where == "jewel" else state.vault_jewels).get(id, 0)
+	_tip_box.add_child(_label("%s  ×%d" % [j["name"], count], 20, j["color"]))
 	var d := _label(j["desc"], 15, PARCHMENT)
 	_wrap(d, TIP_W - 28.0)
 	_tip_box.add_child(d)
@@ -823,7 +907,8 @@ func _jewel_tip(id: String) -> void:
 	_wrap(h, TIP_W - 28.0)
 	_tip_box.add_child(h)
 	if _current == "vault":
-		_tip_box.add_child(_label("In the vault: %d" % state.vault_jewels.get(id, 0), 14, AFFIX))
+		var b := _small_button("STORE" if where == "jewel" else "TAKE", _do_move_jewel.bind(id, where == "jewel"))
+		_tip_box.add_child(b)
 
 
 ## Crafting jewels (Path of Exile orbs / Mu's Jewel of Life) owned, as buttons that use one on
@@ -862,12 +947,33 @@ func _drag_cell(_at: Vector2, where: String, key):
 	if where == "vault" and _current != "vault":
 		return null  # the vault seen from the tower is look-only
 	_root.set_drag_preview(_drag_preview(GameData.item_icon(item), null))
-	return {"kind": "item", "where": where, "key": key}
+	_drag_data = {"kind": "item", "where": where, "key": key}
+	return _drag_data
 
 
-func _drag_jewel(_at: Vector2, id: String):
+func _drag_jewel(_at: Vector2, id: String, where: String):
+	if where == "vjewel" and _current != "vault":
+		return null  # the vault seen from the tower is look-only
 	_root.set_drag_preview(_drag_preview(null, GameData.JEWELS[id]["color"]))
-	return {"kind": "jewel", "id": id}
+	_drag_data = {"kind": "jewel", "id": id, "from": where}
+	return _drag_data
+
+
+## Dropping on a jewel stack = dropping on that grid (bag or vault).
+func _can_drop_on_stack(_at: Vector2, data, where: String) -> bool:
+	return _drop_on_stack_action(data, where) != null
+
+
+func _drop_on_stack(_at: Vector2, data, where: String) -> void:
+	var act = _drop_on_stack_action(data, where)
+	if act != null:
+		act.call()
+
+
+func _drop_on_stack_action(data, where: String):
+	if where == "vjewel":
+		return _drop_panel_action(data) if _current == "vault" else null
+	return _drop_inv_action(data)
 
 
 func _drag_preview(tex: Texture2D, gem_color) -> Control:
@@ -898,10 +1004,17 @@ func _drop_action(data, where: String, key):
 	if not data is Dictionary:
 		return null
 	if data["kind"] == "jewel":
-		if where in ["bag", "worn"]:
-			var target: Dictionary = state.item_at(where, key)
-			if not target.is_empty() and GameData.craft_problem(target, data["id"]) == "":
-				return _do_craft.bind(where, key, data["id"])
+		var id: String = data["id"]
+		if data["from"] == "jewel":
+			if where in ["bag", "worn"] and GameData.JEWELS[id]["kind"] == "craft":
+				var target: Dictionary = state.item_at(where, key)
+				if not target.is_empty() and GameData.craft_problem(target, id) == "":
+					return _do_craft.bind(where, key, id)
+			if where == "vault" and _current == "vault":
+				return _do_move_jewel.bind(id, true)
+		elif data["from"] == "vjewel" and where == "bag" and _current == "vault":
+			if state.item_at("bag", key).is_empty():
+				return _do_move_jewel.bind(id, false)
 		return null
 	var from: String = data["where"]
 	var fk = data["key"]
@@ -962,7 +1075,11 @@ func _drop_inv(_at: Vector2, data) -> void:
 
 
 func _drop_inv_action(data):
-	if not data is Dictionary or data["kind"] != "item" or data["where"] == "bag":
+	if not data is Dictionary:
+		return null
+	if data["kind"] == "jewel":
+		return _drop_action(data, "bag", state.bag.size()) if data["from"] == "vjewel" else null
+	if data["where"] == "bag":
 		return null
 	return _drop_action(data, "bag", state.bag.size())
 
@@ -979,8 +1096,10 @@ func _drop_panel(_at: Vector2, data) -> void:
 
 
 func _drop_panel_action(data):
-	if not data is Dictionary or data["kind"] != "item":
+	if not data is Dictionary:
 		return null
+	if data["kind"] == "jewel":
+		return _drop_action(data, "vault", -1) if data["from"] == "jewel" else null
 	if _current == "merchant":
 		return _drop_action(data, "stock", -1)
 	if _current == "vault":
@@ -1208,19 +1327,22 @@ func _build_vault(look_only: bool) -> void:
 		_content.add_child(_buttons([["DEPOSIT", _do_gold.bind(1), state.gold <= 0], ["WITHDRAW", _do_gold.bind(-1), state.vault_gold <= 0]]))
 	else:
 		_content.add_child(_label("Gold in the vault: %d" % state.vault_gold, 17, GOLD))
-	var jl := _label("Jewels in the vault: %s" % GameData.jewel_summary(state.vault_jewels), 15, AFFIX)
-	jl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_content.add_child(jl)
 	if not look_only:
-		_content.add_child(_buttons([["STORE JEWELS", _do_jewels.bind(true), false], ["TAKE JEWELS", _do_jewels.bind(false), false]]))
-	_content.add_child(_label("VAULT  %d/%d  (safe from death)" % [state.vault.size(), GameState.VAULT_SIZE], 15, SECTION))
-	_content.add_child(_grid(state.vault, GameState.VAULT_SIZE, VAULT_COLUMNS, "vault"))
+		_content.add_child(_buttons([["STORE ALL JEWELS", _do_jewels.bind(true), false], ["TAKE ALL JEWELS", _do_jewels.bind(false), false]]))
+	_content.add_child(_label("VAULT  %d/%d  (safe from death)" % [state.vault_used(), GameState.VAULT_SIZE], 15, SECTION))
+	_content.add_child(_grid(state.vault, GameState.VAULT_SIZE, VAULT_COLUMNS, "vault", state.vault_jewels))
 
 
 func _do_gold(direction: int) -> void:
 	var moved: int = state.move_gold(direction * 1000000000)
 	_set_result("Deposited %d gold." % moved if moved > 0 else "Withdrew %d gold." % -moved, GOLD)
 	_save()
+
+
+func _do_move_jewel(id: String, deposit: bool) -> void:
+	_sel = {}
+	state.move_jewel(id, deposit)
+	_done("", "%s %s." % [GameData.JEWELS[id]["name"], "stored" if deposit else "taken"])
 
 
 func _do_jewels(deposit: bool) -> void:

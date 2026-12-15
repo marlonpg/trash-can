@@ -7,7 +7,8 @@ const GameData := preload("res://scripts/game_data.gd")
 
 signal changed
 
-const BAG_SIZE := 16
+## Squares in the bag. Items take one each; every jewel kind you carry is one stack (one square).
+const BAG_SIZE := 24
 const POTION_PRICE := 25
 const MAX_POTIONS := 10
 const VAULT_SIZE := 40
@@ -98,7 +99,21 @@ func notify() -> void:
 # ------------------------------------------------------------------ items
 
 func bag_full() -> bool:
-	return bag.size() >= BAG_SIZE
+	return bag_used() >= BAG_SIZE
+
+
+## Squares taken in the bag: items plus one per jewel stack.
+func bag_used() -> int:
+	return bag.size() + jewel_stacks(jewels)
+
+
+## How many jewel kinds there are in `d` (each one is a stack, one square).
+static func jewel_stacks(d: Dictionary) -> int:
+	var n := 0
+	for k in d:
+		if int(d[k]) > 0:
+			n += 1
+	return n
 
 
 func add_to_bag(w: Dictionary) -> bool:
@@ -412,7 +427,11 @@ func recover_corpse() -> Dictionary:
 # ------------------------------------------------------------------ vault
 
 func vault_full() -> bool:
-	return vault.size() >= VAULT_SIZE
+	return vault_used() >= VAULT_SIZE
+
+
+func vault_used() -> int:
+	return vault.size() + jewel_stacks(vault_jewels)
 
 
 ## Bag -> vault. Returns "" or the reason it failed.
@@ -466,6 +485,17 @@ func move_gold(amount: int) -> int:
 
 
 ## Stores (true) or takes back (false) every jewel.
+## Moves one jewel stack between the bag and the vault.
+func move_jewel(id: String, deposit: bool) -> void:
+	if deposit:
+		vault_jewels[id] = vault_jewels.get(id, 0) + jewels.get(id, 0)
+		jewels[id] = 0
+	else:
+		jewels[id] = jewels.get(id, 0) + vault_jewels.get(id, 0)
+		vault_jewels[id] = 0
+	notify()
+
+
 func move_jewels(deposit: bool) -> void:
 	for k in jewels.keys():
 		if deposit:

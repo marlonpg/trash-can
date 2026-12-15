@@ -181,18 +181,25 @@ func _process(_delta: float) -> bool:
 			check(lv_min >= 1 and lv_max <= 3 and main._level_at(2, 12) == 1 and main._level_at(7, 12) == 2 and main._level_at(12, 12) == 3,
 				"ants get stronger deeper in the maze (levels 1-3, here %d-%d)" % [lv_min, lv_max])
 			main.open_inventory()
-			check(main.camp_ui.is_open() and paused, "the character panel opens in the tower and pauses it")
+			check(main.camp_ui.is_open() and not paused, "the inventory opens in the tower and the game goes on")
+			main.player.move_input = Vector2.ZERO
+			Input.action_press("move_right")
+			main._physics_process(0.016)
+			Input.action_release("move_right")
+			check(main.player.move_input.length() > 0.5, "you can still walk with the inventory open")
+			check(main.hud.touch.blockers.has(main.camp_ui._inv), "touches on the inventory don't reach the game buttons")
 			main.state.add_to_bag(GameData.random_item(2, main.rng))
 			var n_drop: int = pickups("item").size()
 			var drag := {"kind": "item", "where": "bag", "key": main.state.bag.size() - 1}
 			check(main.camp_ui._can_drop_world(Vector2.ZERO, drag), "in the tower an item can be dragged out of the inventory")
-			main.camp_ui._drop_world(Vector2.ZERO, drag)
+			main.camp_ui._drag_data = drag
+			main.camp_ui._notification(Control.NOTIFICATION_DRAG_END)  # released on the world (top-left)
 			check(pickups("item").size() == n_drop + 1, "dragged out of the panel = dropped on the ground")
 			for x in pickups("item"):
 				if x.dropped:
 					x.queue_free()
 			main.camp_ui.close_panel()
-			check(not main.camp_ui.is_open() and not paused, "closing it resumes the game")
+			check(not main.camp_ui.is_open() and not paused, "closing it: still running")
 			test_floor_features()
 			main.state.weapon = GameData.starter_weapon()
 			main.state.notify()
@@ -740,7 +747,7 @@ func test_state_rules() -> void:
 	s.save()
 	var t := GameState.new()
 	t.save_path = s.save_path
-	check(t.load_save() and t.gold == 777 and t.weapon["plus"] == 4 and typeof(t.weapon["plus"]) == TYPE_INT and t.bag.size() == GameState.BAG_SIZE, "save/load round trip")
+	check(t.load_save() and t.gold == 777 and t.weapon["plus"] == 4 and typeof(t.weapon["plus"]) == TYPE_INT and t.bag.size() == s.bag.size() and t.bag_used() == GameState.BAG_SIZE, "save/load round trip")
 	check(t.bag[0]["affixes"].size() == rare["affixes"].size() and typeof(t.bag[0]["affixes"][0]["value"]) == TYPE_INT, "affixes survive save/load")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(s.save_path))
 
@@ -805,8 +812,8 @@ func test_inventory_ui() -> void:
 		cells[b.get_meta("cell")] = cells.get(b.get_meta("cell"), 0) + 1
 		if not b.find_children("*", "TextureRect", true, false).is_empty():
 			with_icon += 1
-	check(cells.get("bag", 0) == GameState.BAG_SIZE and cells.get("worn", 0) == GameData.SLOTS.size() and cells.get("jewel", 0) == GameData.JEWELS.size(),
-		"bag squares, equipment slots and the jewel pouch shown %s" % [cells])
+	check(cells.get("bag", 0) + cells.get("jewel", 0) == maxi(GameState.BAG_SIZE, st.bag_used()) and cells.get("worn", 0) == GameData.SLOTS.size()
+		and cells.get("jewel", 0) == GameState.jewel_stacks(st.jewels), "bag squares (jewel stacks among them) and equipment slots shown %s" % [cells])
 	check(with_icon == 2, "worn weapon and bag helmet show their icons (%d)" % with_icon)
 	check(ui._inv.visible and not ui._panel.visible and ui._root.color.a < 0.01, "the inventory alone leaves the world visible")
 	check(ui._preview != null and ui._preview.rig.item_node("weapon") != null, "the paper doll shows the hero holding his weapon")
@@ -836,11 +843,24 @@ func test_inventory_ui() -> void:
 	st.jewels["jade"] = 1
 	ui.refresh()
 	var affixes: int = helm["affixes"].size()
-	var jdata := {"kind": "jewel", "id": "jade"}
+	var jdata := {"kind": "jewel", "id": "jade", "from": "jewel"}
 	check(ui._can_drop_cell(Vector2.ZERO, jdata, "bag", 1), "a crafting jewel can be dropped on an item")
 	ui._drop_cell(Vector2.ZERO, jdata, "bag", 1)
 	check(st.jewels["jade"] == 0 and helm["affixes"].size() == affixes + 1, "dropping Jade on the helmet adds an affix")
 	check(not ui._can_drop_world(Vector2.ZERO, {"kind": "item", "where": "bag", "key": 0}), "nothing is dropped on the ground in the camp")
+	# jewels are stacks in the bag: each kind takes one square
+	var used: int = st.bag_used()
+	var had_amber: int = st.jewels.get("amber", 0)
+	st.jewels["amber"] = 0
+	st.add_jewel("amber", 2)
+	check(st.bag_used() == used + (1 if had_amber == 0 else 0) and st.jewels["amber"] == 2, "a jewel kind takes one square in the bag, however many")
+	ui.refresh()
+	var stack_cells := 0
+	for b in ui._inv_box.find_children("*", "Button", true, false):
+		if not b.is_queued_for_deletion() and b.get_meta("cell", "") == "jewel":
+			stack_cells += 1
+	check(stack_cells == GameState.jewel_stacks(st.jewels), "jewel stacks show as squares in the bag (%d)" % stack_cells)
+	check(ui._root.mouse_filter == Control.MOUSE_FILTER_IGNORE and ui.lets_play(), "the inventory lets touches through: the game goes on")
 	ui.close_panel()
 	# the trader: right-click sells, drag from his stock buys
 	ui.open("merchant")
@@ -860,6 +880,11 @@ func test_inventory_ui() -> void:
 	check(st.vault.size() == vn + 1 and st.bag.size() == 1, "right-click at the vault stores the item")
 	ui._activate("vault", st.vault.size() - 1)
 	check(st.vault.size() == vn and st.bag.size() == 2, "double-tap in the vault takes it back")
+	var amber: int = st.jewels["amber"]
+	ui._context("jewel", "amber")
+	check(st.jewels["amber"] == 0 and st.vault_jewels["amber"] >= amber, "right-click a jewel stack at the vault stores it")
+	ui._drop_inv(Vector2.ZERO, {"kind": "jewel", "id": "amber", "from": "vjewel"})
+	check(st.jewels["amber"] >= amber and st.vault_jewels["amber"] == 0, "drag a jewel stack from the vault to the bag takes it")
 	ui.close_panel()
 	st.bag.clear()
 	var no_icon: Array = []

@@ -71,7 +71,7 @@ Status marks: ✅ done · 🚧 in progress
 | **Trading** | D2: player trades; high runes and gems became currency | Global market (stage 4). Jewels and glyph stones as currency, because they only drop | ⭐ |
 | **Gambling** | Gheed: buy unidentified items with random results | **Ubirajara's "sealed crates":** pay gold for a random item; small chance of a unique | 🔥 |
 | **Imbue** | Charsi turns a normal item into a rare (quest reward) | Arumã quest reward: imbue one weapon | ◻ |
-| **Stash** | Shared storage chest | A stash chest in the camp (bag is 16 slots) | ⭐ |
+| **Stash** | Shared storage chest | A stash chest in the camp (bag is 24 squares) | ⭐ |
 | **Ladder seasons** | Fresh start with a leaderboard | Seasonal towers (stage 4+) | 💤 |
 | **Uber events** | Pandemonium keys, Uber Tristram | Rare **"Lua de Sangue"** (blood moon) keys open a secret floor with super bosses | ◻ |
 

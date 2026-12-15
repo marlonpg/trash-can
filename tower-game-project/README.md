@@ -90,7 +90,7 @@ for the future global market.
 ### Systems
 - Floating joystick (left half of the screen) plus ATTACK (hold), SPIN skill and POTION buttons. Multi-touch works.
 - Attacks auto-aim at the nearest monster
-- Loot: gold, potions, 3 kinds of jewels, and weapons in common, magic and rare. A better weapon is equipped right away and the old one goes to your **bag** (16 slots); other weapons go to the bag.
+- Loot: gold, potions, 3 kinds of jewels, and weapons in common, magic and rare. A better weapon is equipped right away and the old one goes to your **bag** (24 squares; each jewel kind is one stack in one square); other weapons go to the bag.
 - **Durability:** every hit wears your weapon. A broken weapon does half damage until it's repaired.
 - XP and levels
 - **Druaga-style secret:** kill every monster on a floor to reveal a hidden treasure chest
@@ -106,9 +106,9 @@ for the future global market.
 
 Desktop controls: **WASD** to move, **J/Space** to attack, **K** for the skill, **Q** for a potion, **E** to talk.
 
-**Inventory** (**I** or the bag button; the tower pauses while it is open): docked on the right like
-Path of Exile, so the world stays visible. Diablo 3 style stats sit next to the paper doll and show
-what a selected item would change (green/red). Below are the bag and the jewel pouch. Tap an item
+**Inventory** (**I** or the bag button): docked on the right like Path of Exile, so the world
+stays visible, and the game does **not** pause: monsters keep coming and you can still walk. Diablo 3 style stats sit next to the paper doll and show
+what a selected item would change (green/red). Below is the bag, where jewels are stacks (one square per kind) like in the vault. Tap an item
 to see its card. Double-tap equips it (or takes it off, takes it from the vault, or buys it).
 Drag and drop moves items, equips them, stores or takes them at the vault, buys and sells at the
 trader, and drops them on the ground (drag out of the panel, in the tower only). Drag a crafting

@@ -57,6 +57,7 @@ func _initialize() -> void:
 		{"name": "kills", "frames": 360, "setup": _setup_crowd.bind(true), "tick": _tick_kills},
 		{"name": "drops", "frames": 300, "setup": _clear_enemies, "tick": _tick_drops},
 		{"name": "skill", "frames": 300, "setup": _setup_crowd.bind(false), "tick": _tick_skill},
+		{"name": "crowd-inv", "frames": 240, "setup": _setup_crowd_inventory, "tick": _tick_crowd_inventory},
 		{"name": "crowd-noai", "frames": 240, "setup": _setup_crowd_mode.bind("noai"), "tick": func(_f): return ""},
 		{"name": "crowd-frozen", "frames": 240, "setup": _setup_crowd_mode.bind("frozen"), "tick": func(_f): return ""},
 		{"name": "parts", "frames": 60, "setup": _setup_parts, "tick": func(_f): return ""},
@@ -192,6 +193,23 @@ func _setup_crowd(kill_easy: bool) -> void:
 	_clear_enemies()
 	for i in crowd:
 		_spawn_near(kill_easy)
+
+
+## A crowd fighting you while the inventory is open (the game no longer pauses for it): the
+## paper doll renders a second 3D view and the panel redraws when loot comes in.
+func _setup_crowd_inventory() -> void:
+	_setup_crowd(false)
+	main.open_inventory()
+	main.camp_ui._tap("bag", 0)
+
+
+func _tick_crowd_inventory(f: int) -> String:
+	if f == 120:
+		main.state.add_jewel("lapis")  # loot arriving while it is open -> one redraw
+		return "inv-refresh"
+	if f == 239:
+		main.camp_ui.close_panel()
+	return ""
 
 
 ## noai: monsters keep animating but don't think or move (AI + physics cost removed);

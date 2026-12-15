@@ -165,6 +165,10 @@ Items remember their item level (`ilvl`), which sets the affix ranges of craftin
 
 ## Hardcore death
 
+**Bag:** 24 squares. An item takes one; each jewel kind you carry is one stack (one square,
+any count). Jewels are never refused when the bag is full; items are (they sell for gold).
+The vault (40 squares) works the same way.
+
 When you die, **everything you carry stays on that floor**: worn gear (except the free rusty facão), the bag, gold, jewels and potions. You wake up in the camp with only a rusty facão.
 
 **Recovering your remains:**

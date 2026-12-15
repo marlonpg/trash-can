@@ -218,6 +218,7 @@ func _ready() -> void:
 	camp_ui.toast.connect(func(t, c): hud.toast(t, c))
 	camp_ui.closed.connect(_on_panel_closed)
 	camp_ui.drop_item.connect(_drop_item)
+	hud.touch.blockers = [camp_ui._inv, camp_ui._panel, camp_ui._tip]
 
 	player = Player.new()
 	player.state = state
@@ -321,6 +322,8 @@ func _setup_environment() -> void:
 
 ## The survivors' cave: shops, healer and the Tower Gate. No monsters here.
 func enter_camp() -> void:
+	if camp_ui.is_open():
+		camp_ui.close_panel()
 	floor_num = 0
 	in_camp = true
 	has_key = false
@@ -375,6 +378,8 @@ func _retreat_to_camp() -> void:
 
 
 func start_floor(n: int) -> void:
+	if camp_ui.is_open():
+		camp_ui.close_panel()
 	floor_num = n
 	in_camp = false
 	hud.set_camp_mode(false)
@@ -920,7 +925,8 @@ func _on_boss_summon(count: int, center: Vector3) -> void:
 func _physics_process(_delta: float) -> void:
 	if player == null:
 		return
-	if camp_ui.is_open():
+	# NPC screens stop the hero; the inventory doesn't (the game goes on, like Path of Exile)
+	if camp_ui.is_open() and not camp_ui.lets_play():
 		player.move_input = Vector2.ZERO
 		return
 	if Input.is_action_just_pressed("inventory"):
@@ -1027,19 +1033,15 @@ func _flat_dist(a: Vector3, b: Vector3) -> float:
 	return Vector2(a.x - b.x, a.z - b.z).length()
 
 
-## Character + bag + vault view, from anywhere. In the tower the game pauses meanwhile.
+## Stats + gear + bag, from anywhere. The game does NOT pause: monsters keep coming, and you
+## can still walk (joystick / keys) while you look.
 func open_inventory() -> void:
 	if camp_ui.is_open() or player.dead or hud._overlay.visible or _transitioning:
 		return
 	if Engine.get_physics_frames() - camp_ui.closed_at_frame <= 1:
 		return
-	hud.touch.visible = false
-	hud.touch.attack_held = false
-	hud.touch.move_vector = Vector2.ZERO
 	camp_ui.in_tower = not in_camp
 	camp_ui.open("inventory")
-	if not in_camp:
-		get_tree().paused = true
 
 
 func _on_panel_closed() -> void:
@@ -1104,10 +1106,10 @@ func _pick_up_dropped() -> void:
 		return
 	var item: Dictionary = p.data["item"]
 	if not state.add_to_bag(item):
-		hud.toast("Bag full (%d/%d)" % [state.bag.size(), GameState.BAG_SIZE], Color(1, 0.5, 0.4), 1.6)
+		hud.toast("Bag full (%d/%d)" % [state.bag_used(), GameState.BAG_SIZE], Color(1, 0.5, 0.4), 1.6)
 		return
 	Juice.sfx("pickup", p.global_position, -4.0)
-	hud.toast("%s → bag (%d/%d)" % [item["name"], state.bag.size(), GameState.BAG_SIZE], GameData.RARITY_COLORS[item["rarity"]].darkened(0.2), 1.6)
+	hud.toast("%s → bag (%d/%d)" % [item["name"], state.bag_used(), GameState.BAG_SIZE], GameData.RARITY_COLORS[item["rarity"]].darkened(0.2), 1.6)
 	p.dropped = false
 	p.queue_free()
 	hud.set_pick("")
@@ -1241,7 +1243,7 @@ func _use_potion() -> void:
 
 
 func _refresh_inventory() -> void:
-	hud.set_inventory(state.gold, state.jewels, state.potions, state.bag.size(), GameState.BAG_SIZE)
+	hud.set_inventory(state.gold, state.jewels, state.potions, state.bag_used(), GameState.BAG_SIZE)
 	var w: Dictionary = state.weapon
 	var detail := "Durability %d/%d" % [ceil(w["durability"]), w["max_durability"]]
 	var color: Color = GameData.RARITY_COLORS[w["rarity"]]
@@ -1373,7 +1375,7 @@ func _on_item_found(w: Dictionary) -> void:
 		var lines := GameData.affix_lines(w)
 		hud.toast("Equipped: %s%s" % [GameData.item_label(w), ("\n" + ", ".join(lines)) if not lines.is_empty() else ""], color, 3.0)
 	elif state.add_to_bag(w):
-		hud.toast("%s → bag (%d/%d)" % [w["name"], state.bag.size(), GameState.BAG_SIZE], color.darkened(0.2), 1.6)
+		hud.toast("%s → bag (%d/%d)" % [w["name"], state.bag_used(), GameState.BAG_SIZE], color.darkened(0.2), 1.6)
 	else:
 		var value := GameData.item_value(w)
 		state.gold += value
@@ -1382,6 +1384,8 @@ func _on_item_found(w: Dictionary) -> void:
 
 ## Hardcore: everything carried stays on this floor (see GameState.die).
 func _on_player_died() -> void:
+	if camp_ui.is_open():
+		camp_ui.close_panel()
 	var r: Dictionary = state.die(floor_num, _cell_dist(player.global_position))
 	state.save()
 	var text := "The tower claims another climber...\n"

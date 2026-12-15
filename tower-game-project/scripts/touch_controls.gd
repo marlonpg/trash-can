@@ -23,6 +23,8 @@ var camp_mode := false
 var action_label := ""
 
 ## Controls (e.g. the minimap) where a touch must not start the joystick.
+## Controls (panels drawn above, like the inventory) where touches never reach the game.
+var blockers: Array = []
 var no_joystick: Array = []
 
 var _joy_index := -1
@@ -80,6 +82,8 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		var t := event as InputEventScreenTouch
 		if t.pressed:
+			if _over(blockers, event.position):
+				return  # a touch on a panel (the inventory) is the panel's, not the game's
 			var btn := _hit_button(t.position)
 			if btn != "":
 				_feedback(btn)
@@ -115,8 +119,12 @@ func _input(event: InputEvent) -> void:
 
 
 func _over_no_joystick(local: Vector2) -> bool:
+	return _over(no_joystick, local)
+
+
+func _over(list: Array, local: Vector2) -> bool:
 	var g := get_global_transform() * local
-	for c in no_joystick:
+	for c in list:
 		if is_instance_valid(c) and c.is_visible_in_tree() and c.get_global_rect().has_point(g):
 			return true
 	return false
