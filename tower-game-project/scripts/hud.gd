@@ -373,6 +373,7 @@ func hide_overlay() -> void:
 ## yellow = some frames over 33 ms, red = under 30 FPS.
 class FpsMeter extends Label:
 	const WINDOW := 0.5
+	var note := ""  # phones: the 3D resolution and GPU time (main._adapt_resolution)
 	var _last_us := 0
 	var _acc_us := 0
 	var _frames := 0
@@ -402,6 +403,8 @@ class FpsMeter extends Label:
 			var avg_ms := _acc_us / 1000.0 / _frames
 			var fps_v := 1000.0 / avg_ms
 			text = "%d fps  %.1f ms  worst %d ms" % [roundi(fps_v), avg_ms, roundi(_worst_us / 1000.0)]
+			if note != "":
+				text += "\n" + note
 			var c := Color(0.45, 1.0, 0.45)
 			if fps_v < 30.0:
 				c = Color(1.0, 0.35, 0.3)
@@ -426,10 +429,16 @@ class Emblem extends Control:
 	func _init() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 
+	var _drawn := []
+
 	func _process(delta: float) -> void:
 		_t += delta
+		var animating := flash > 0.0 or hp_ratio < 0.3  # level-up flash, low-life throb
 		flash = maxf(0.0, flash - delta * 0.8)
-		queue_redraw()
+		var now := [level, xp_ratio, hp_ratio < 0.3, size]
+		if animating or now != _drawn:  # redraw only when something shows a change
+			_drawn = now
+			queue_redraw()
 
 	func _draw() -> void:
 		var c := size * 0.5

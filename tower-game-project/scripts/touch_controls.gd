@@ -37,6 +37,8 @@ var _ripples: Array = []  # [pos, radius, age, color]
 var _was_cooling := false
 var _ready_flash := 0.0
 var _time := 0.0
+var _was_animating := false
+var _drawn := []  # state of the last redraw: redraw only when it changes or something animates
 
 
 func _ready() -> void:
@@ -166,7 +168,12 @@ func _process(delta: float) -> void:
 		_ready_flash = 1.0  # the skill is back: make it pop
 	_was_cooling = cooling
 	_ready_flash = maxf(0.0, _ready_flash - delta * 2.0)
-	queue_redraw()
+	var animating := attack_held or _ready_flash > 0.0 or not _ripples.is_empty() or _press.values().any(func(v): return v > 0.0)
+	var now := [move_vector, skill_cooldown_ratio, potion_count, camp_mode, action_label, _joy_index, _joy_center, _joy_knob, _attack_index, size]
+	if animating or _was_animating or now != _drawn:  # one more frame after an effect ends, to clear it
+		_drawn = now
+		queue_redraw()
+	_was_animating = animating
 
 
 func _draw() -> void:

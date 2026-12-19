@@ -42,7 +42,11 @@ var _last_cell := Vector2i(-999, -999)
 ## Bounds of the explored cells in screen-rotated map space (the full map zooms to them).
 var _rmin := Vector2(INF, INF)
 var _rmax := Vector2(-INF, -INF)
-var _map: Control  # clipped child: terrain + markers of the minimap
+var _map: Control  # clipped child: terrain + markers of the minimap, in map space
+var _dots_t := 0.0
+## Phones: the map scrolls by moving `_map` every frame (free); the markers (monsters, loot)
+## are redrawn only this often. Redrawing the canvas every frame cost ~1.4 ms on a desktop.
+const DOTS_EVERY := 0.1
 var _big: Control  # full-screen overlay
 
 
@@ -53,9 +57,9 @@ func _ready() -> void:
 	clip_children = CanvasItem.CLIP_CHILDREN_AND_DRAW  # the round backdrop masks the map
 	_map = Control.new()
 	_map.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_map.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_map.size = Vector2(SIZE, SIZE)
 	_map.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
-	_map.draw.connect(func(): _draw_map(_map, _map.size * 0.5, MINI_SCALE, _hero_pos(), true))
+	_map.draw.connect(func(): _draw_map(_map, Vector2.ZERO, MINI_SCALE, Vector3.ZERO, true))
 	add_child(_map)
 	var ring := Control.new()  # the frame and the hero arrow sit on top, unclipped
 	ring.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -134,7 +138,7 @@ func is_seen(p: Vector3) -> bool:
 	return _forest != null and x >= 0 and y >= 0 and x < _w and y < _h and _seen[y * _w + x] == 1
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if _forest == null or world == null or world.player == null:
 		return
 	var p: Vector3 = world.player.global_position
@@ -142,9 +146,14 @@ func _process(_delta: float) -> void:
 	if cell != _last_cell:
 		_last_cell = cell
 		_reveal(p)
-	_map.queue_redraw()
-	if full:
-		_big.queue_redraw()
+	# the hero stays in the middle: slide the whole drawn map under him
+	_map.position = size * 0.5 - Vector2(p.x, p.z).rotated(FX.CAM_YAW) * MINI_SCALE
+	_dots_t -= delta
+	if _dots_t <= 0.0:
+		_dots_t = DOTS_EVERY
+		_map.queue_redraw()
+		if full:
+			_big.queue_redraw()
 	if Input.is_action_just_pressed("map"):
 		set_full(not full)
 

@@ -497,6 +497,12 @@ func revive() -> void:
 
 
 ## In the camp the campfire already casts the shadows: a second shadow light there only costs.
+## Phones: the moving torch re-renders its shadow every frame; dual paraboloid takes 2 passes
+## instead of the cube's 6 (slightly softer shadow edges).
+func set_torch_cheap_shadow() -> void:
+	_torch.omni_shadow_mode = OmniLight3D.SHADOW_DUAL_PARABOLOID
+
+
 func set_torch_shadow(on: bool) -> void:
 	if _torch:
 		_torch.shadow_enabled = on

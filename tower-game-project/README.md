@@ -56,7 +56,8 @@ formulas are in [`BALANCE.md`](BALANCE.md).
 - Dead twisted trees, bones and skulls, eerie bioluminescent mushrooms, and blood stains where monsters fall.
 - Vignette, film grain, a fade from black on every floor, and a **red pulse plus a heartbeat** at low HP.
 - Random **lightning** briefly reveals the whole floor, followed by thunder (more often on the boss floor).
-- Procedurally generated sound (wind, low drone, thunder, heartbeat) in `scripts/ambience.gd`. It's a placeholder until real audio.
+- Procedural sound (wind, low drone, thunder, heartbeat), baked to `assets/audio/` by
+  `tools/bake_ambience.gd` and played by `scripts/ambience.gd`. It's a placeholder until real audio.
 - Tuning: torch size and brightness are `TORCH_RANGE`/`TORCH_ENERGY` in `player.gd`. Darkness and fog are in `_setup_environment()` in `main.gd`.
 
 ### Jewel upgrades (Mu Online style)
@@ -179,6 +180,17 @@ What it found, and the rules that came out of it (the smoke test guards them):
 - **Common monsters cast no shadows** (they doubled the triangles of a fight); champions, elites
   and bosses keep theirs. Effects, damage numbers, telegraphs and HP bars never cast shadows.
 - **Blood stains are capped** (`Juice.MAX_SPLATS`): each is a see-through draw call.
+- **Nothing is redrawn or synthesized every frame for nothing** (a phone CPU is ~6-8x slower
+  than the PC): the minimap scrolls by moving its drawn layer and redraws its markers 10 times a
+  second; the touch buttons and the level emblem redraw only when they change or animate; the
+  ambience is baked WAV files, not samples made in GDScript. Together this took ~2 ms off a
+  desktop frame (5 ms -> 3 ms with 25 monsters around the hero).
+- **Monsters far out in the fog** (over `Enemy.ANIM_CULL` m, not hunting you) freeze their
+  animation and skip line-of-sight raycasts.
+- **Phones** (and `TOWER_MOBILE=1` on a PC, to try it): the 3D world renders at 50-80% of the
+  screen and FSR upscales it; the scale adapts once a second to the GPU time
+  (`main._adapt_resolution`), and the FPS label shows it ("3D 70%  gpu 9.1 ms"). The torch
+  shadow uses dual paraboloid (2 passes instead of 6).
 
 ## Code map
 
@@ -200,7 +212,7 @@ What it found, and the rules that came out of it (the smoke test guards them):
 | `scripts/hud.gd`, `scripts/touch_controls.gd` | Interface and touch controls |
 | `scripts/pickup.gd`, `scripts/projectile.gd` | Loot on the ground, thrown projectiles |
 | `scripts/atmosphere.gd` | Screen shader: vignette, grain, low-HP pulse, fades |
-| `scripts/ambience.gd` | Procedural horror ambience and heartbeat |
+| `scripts/ambience.gd` | Horror ambience, thunder and heartbeat (baked by `tools/bake_ambience.gd`) |
 
 All visuals are placeholder shapes built in code. They will be replaced by AI-generated
 3D models (ChatGPT → Hunyuan3D/TRELLIS → Mixamo).

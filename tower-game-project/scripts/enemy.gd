@@ -426,6 +426,10 @@ func _player():
 	return get_tree().get_first_node_in_group("player")
 
 
+## Beyond this distance from the hero (in the black fog, off screen) idle monsters freeze their animation.
+const ANIM_CULL := 30.0
+
+
 func _physics_process(delta: float) -> void:
 	if dead:
 		return
@@ -448,7 +452,11 @@ func _physics_process(delta: float) -> void:
 	_sight_t -= delta
 	if _sight_t <= 0.0:
 		_sight_t = randf_range(0.2, 0.3)
-		_sees = dist < 1.0 or FX.los(self, global_position, p.global_position)
+		# no raycast for idle monsters far out of reach (most of the floor, most of the time)
+		_sees = dist < 1.0 or ((_aggro or dist <= aggro_range * 1.5) and FX.los(self, global_position, p.global_position))
+		# out in the fog nobody sees them: stop animating the skeleton (a big cost on phones)
+		if _anim:
+			_anim.active = _aggro or dist < ANIM_CULL
 
 	_counter_cd = maxf(0.0, _counter_cd - delta)
 	if _grabbed != null:
@@ -1005,6 +1013,7 @@ func _die() -> void:
 	died.emit(self)
 	if _anim:
 		_set_overlay(null)
+		_anim.active = true
 		_anim.speed_scale = 1.0
 		_anim.play("Die", 0.1)
 		var tw2 := create_tween()

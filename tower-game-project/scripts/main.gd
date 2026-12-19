@@ -229,6 +229,8 @@ func _ready() -> void:
 	player = Player.new()
 	player.state = state
 	add_child(player)
+	if mobile:
+		player.set_torch_cheap_shadow()
 	camp_ui.player = player
 	player.weapon_broke.connect(func(): Juice.sfx("break", player.global_position))
 	player.weapon_broke.connect(func(): hud.toast("Your weapon BROKE! Half damage until Arumã repairs it.", Color(1, 0.4, 0.3), 3.5))
@@ -281,11 +283,52 @@ func _add_action(action: String, keys: Array) -> void:
 
 ## Phones have very dense screens: draw the 3D world at 75% and upscale it with FSR
 ## (sharpened), the UI stays at full resolution.
+## Phones (or TOWER_MOBILE=1 on a desktop, to try it): the 3D world renders below the screen
+## resolution and FSR upscales it (the HUD stays sharp). The scale follows the GPU: once a second
+## it steps down while the GPU needs more than RES_GPU_HIGH ms a frame, and back up while it needs
+## less than RES_GPU_LOW, between RES_MIN and RES_MAX. The torch shadow uses 2 passes, not 6.
+const RES_START := 0.7
+const RES_MIN := 0.5
+const RES_MAX := 0.8
+const RES_STEP := 0.05
+const RES_GPU_HIGH := 13.0
+const RES_GPU_LOW := 8.0
+var mobile := false
+var _res_t := 0.0
+var _gpu_sum := 0.0
+var _gpu_n := 0
+
+
 func _setup_mobile_rendering() -> void:
-	if OS.has_feature("mobile"):
-		get_viewport().scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR
-		get_viewport().scaling_3d_scale = 0.75
-		get_viewport().fsr_sharpness = 0.4
+	mobile = OS.has_feature("mobile") or OS.get_environment("TOWER_MOBILE") == "1"
+	if not mobile:
+		return
+	var vp := get_viewport()
+	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR
+	vp.scaling_3d_scale = RES_START
+	vp.fsr_sharpness = 0.4
+	RenderingServer.viewport_set_measure_render_time(vp.get_viewport_rid(), true)
+
+
+func _adapt_resolution(delta: float) -> void:
+	var vp := get_viewport()
+	var gpu := RenderingServer.viewport_get_measured_render_time_gpu(vp.get_viewport_rid())
+	if gpu > 0.0:  # 0 = the device can't time the GPU: keep RES_START
+		_gpu_sum += gpu
+		_gpu_n += 1
+	_res_t += delta
+	if _res_t < 1.0 or _gpu_n == 0:
+		return
+	var avg := _gpu_sum / _gpu_n
+	_res_t = 0.0
+	_gpu_sum = 0.0
+	_gpu_n = 0
+	var s := vp.scaling_3d_scale
+	if avg > RES_GPU_HIGH and s > RES_MIN + 0.001:
+		vp.scaling_3d_scale = maxf(RES_MIN, s - RES_STEP)
+	elif avg < RES_GPU_LOW and s < RES_MAX - 0.001:
+		vp.scaling_3d_scale = minf(RES_MAX, s + RES_STEP)
+	hud.fps.note = "3D %d%%  gpu %.1f ms" % [roundi(vp.scaling_3d_scale * 100.0), avg]
 
 
 func _setup_environment() -> void:
@@ -998,6 +1041,8 @@ func _physics_process(_delta: float) -> void:
 func _process(delta: float) -> void:
 	if Input.is_action_just_pressed("fps"):
 		hud.fps.visible = not hud.fps.visible
+	if mobile:
+		_adapt_resolution(delta)
 	_locked_msg_cooldown = max(0.0, _locked_msg_cooldown - delta)
 	# smooth camera follow
 	var target := player.global_position + camera.global_transform.basis.z * CAM_DIST + Vector3(0, 1.0, 0)
