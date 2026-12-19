@@ -1,0 +1,43 @@
+# The tower game's online server: MySQL + the Java game server.
+#   docker compose up --build        (from this folder)
+# Players connect to this PC's IP, port 7777.
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: tower-mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-rootpass}
+      MYSQL_DATABASE: tower_game
+      MYSQL_USER: tower
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-towerpass}
+    ports:
+      - "127.0.0.1:3307:3306"   # for tools on this PC only (3307: doesn't clash with a local MySQL)
+    volumes:
+      - tower_mysql:/var/lib/mysql
+      - ./database/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  server:
+    build: .
+    container_name: tower-server
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      STORAGE: mysql
+      DATABASE_HOST: mysql
+      DATABASE_PORT: 3306
+      DATABASE_NAME: tower_game
+      DATABASE_USER: tower
+      DATABASE_PASSWORD: ${MYSQL_PASSWORD:-towerpass}
+      TICK_RATE: 20
+    ports:
+      - "7777:7777"
+    restart: on-failure
+
+volumes:
+  tower_mysql:

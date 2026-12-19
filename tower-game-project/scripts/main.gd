@@ -27,6 +27,8 @@ const GameState := preload("res://scripts/game_state.gd")
 const Camp := preload("res://scripts/camp.gd")
 const CampUI := preload("res://scripts/camp_ui.gd")
 const CharacterRig := preload("res://scripts/character_rig.gd")
+const Online := preload("res://scripts/net/online.gd")
+const LoginScreen := preload("res://scripts/net/login_screen.gd")
 
 const BOSS_FLOOR := 5
 ## TEMPORARY, for testing upgrade looks and set auras: Ubirajara also sells full sets at
@@ -180,6 +182,10 @@ var ambience: Ambience
 var _env: Environment
 var _moon: DirectionalLight3D
 var _lightning_timer := 12.0
+## Playing online (scripts/net/online.gd); null offline.
+var online: Online
+var _login: LoginScreen
+var _remote_root: Node3D
 
 
 func _ready() -> void:
@@ -257,6 +263,8 @@ func _ready() -> void:
 	if FileAccess.file_exists("user://bench.json"):
 		DirAccess.remove_absolute("user://bench.json")
 		add_child(load("res://tests/device_bench.gd").new())
+	if _wants_login():
+		show_login()
 
 
 # ---------------------------------------------------------------- setup
@@ -400,7 +408,9 @@ func enter_camp() -> void:
 	hud.set_pick("")
 	_centers = {}
 	_radii = {}
-	_camp = Camp.build(_level, rng)
+	var camp_rng := RandomNumberGenerator.new()
+	camp_rng.seed = Camp.SEED
+	_camp = Camp.build(_level, camp_rng)
 	# the river trader restocks after every climb
 	camp_ui.stock = []
 	for i in 4:
@@ -418,6 +428,8 @@ func enter_camp() -> void:
 	else:
 		hud.toast("Back in the cave. The fire is warm.", Color(0.8, 0.72, 0.6))
 	state.save()
+	if online:
+		online.enter_camp()
 
 
 ## The temporary test stock: three full armor sets (see TEST_SETS_IN_SHOP).
@@ -438,7 +450,84 @@ func _test_sets() -> Array:
 
 func _on_gate_chosen(n: int) -> void:
 	camp_ui.close_panel()
+	if online:
+		online.enter_tower(n)
 	start_floor(n)
+
+
+# ---------------------------------------------------------------- online (scripts/net/)
+
+## The title screen with online login; not in tests or headless runs (TOWER_OFFLINE=1 skips it).
+func _wants_login() -> bool:
+	return DisplayServer.get_name() != "headless" and not OS.has_environment("TOWER_SAVE_PATH") \
+		and not OS.has_environment("TOWER_OFFLINE")
+
+
+func show_login() -> void:
+	if _login:
+		return
+	_login = LoginScreen.new()
+	add_child(_login)
+	_login.play_offline.connect(_close_login)
+	_login.login_requested.connect(go_online)
+
+
+func _close_login() -> void:
+	if _login:
+		_login.queue_free()
+		_login = null
+
+
+## Logs in (or creates the hero, `register`) on the server at host[:port].
+func go_online(host: String, username: String, password: String, register: bool) -> void:
+	if online == null:
+		online = Online.new()
+		add_child(online)
+		_remote_root = Node3D.new()
+		_remote_root.name = "OtherPlayers"
+		add_child(_remote_root)
+		online.heroes_root = _remote_root
+		online.logged_in.connect(_on_logged_in)
+		online.login_failed.connect(_on_login_failed)
+		online.lost.connect(_on_online_lost)
+		online.corrected.connect(func(p: Vector3):
+			player.global_position = p
+			player.velocity = Vector3.ZERO)
+	online.login(host, username, password, register)
+
+
+func _on_logged_in(save: Variant, pos: Vector3) -> void:
+	_close_login()
+	if save is Dictionary:
+		state.from_dict(save)
+	else:
+		state.new_game()  # a new hero starts from scratch, like a new offline game
+	state.remote_save = online.save
+	state.notify()
+	player.hp = player.max_hp
+	player.health_changed.emit(player.hp, player.max_hp)
+	enter_camp()  # also saves the character on the server and tells it we're in the camp
+	player.global_position = pos
+	hud.toast("Welcome, %s. You are online." % online.hero_name, Color(0.6, 0.85, 1.0), 3.5)
+
+
+func _on_login_failed(message: String) -> void:
+	if _login:
+		_login.set_busy(false)
+		_login.show_status(message, true)
+
+
+## Back to the offline save on this device.
+func _on_online_lost(reason: String) -> void:
+	state.remote_save = Callable()
+	if not state.load_save():
+		state.new_game()
+	state.notify()
+	enter_camp()
+	hud.toast(reason, Color(1, 0.5, 0.4), 4.0)
+	show_login()
+	if _login:
+		_login.show_status(reason, true)
 
 
 func _retreat_to_camp() -> void:
@@ -1013,6 +1102,11 @@ func _on_boss_summon(count: int, center: Vector3) -> void:
 
 func _physics_process(_delta: float) -> void:
 	if player == null:
+		return
+	if online and in_camp:
+		online.report(player.global_position, player.facing(), player.move_input.length() > 0.1)
+	if _login:  # typing a name, not walking
+		player.move_input = Vector2.ZERO
 		return
 	# NPC screens stop the hero; the inventory doesn't (the game goes on, like Path of Exile)
 	if camp_ui.is_open() and not camp_ui.lets_play():

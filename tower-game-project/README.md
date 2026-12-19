@@ -136,6 +136,18 @@ trader and moves items between the bag and the vault. It never changes your gear
 Exile style). You keep playing with it open.
 The mouse also works as a finger: drag on the left side to move, and click the buttons.
 
+## Online (MMO server)
+The game is becoming an MMORPG. A **Java server** (`server/`, built like the Vampire Raiders
+backend: MySQL in Docker, a fixed-tick game loop, JSON over TCP) keeps accounts and characters
+and runs the shared camp, where every player sees the others. Each climb of the tower is private.
+
+- Start it with `cd server && docker compose up --build -d`.
+- In the game, the title screen asks for the server, a name and a password, or **PLAY OFFLINE**.
+- Phase 1 (now): accounts, characters stored in MySQL, the shared camp, and movement checked by the server.
+- Next: floors, monsters, combat and loot move to the server (phase 2), then the item rules (phase 3).
+
+Details, protocol and roadmap: [server/README.md](server/README.md).
+
 ## Backoffice (item workshop)
 
 `backoffice/start.cmd` opens a local web app (http://127.0.0.1:8765) to register items (name,
@@ -153,6 +165,9 @@ godot --headless --path . -s res://tests/smoke_test.gd
 
 # Saves screenshots of the camp, panels, floors 1-4 and the boss (opens a window)
 godot --path . -s res://tests/screenshot.gd -- <output_folder>
+
+# Online, against a running server (cd server && docker compose up -d); the server's own tests: cd server && ./mvnw test
+godot --headless --path . -s res://tests/online_test.gd -- 127.0.0.1:7777
 ```
 
 ## Performance
@@ -213,6 +228,8 @@ What it found, and the rules that came out of it (the smoke test guards them):
 | `scripts/main.gd` | Game manager: camp and tower flow, floors, spawning, loot, events |
 | `scripts/game_state.gd` | **Everything the player owns** plus all shop, blacksmith and upgrade rules, and saving |
 | `scripts/camp.gd` | Builds the cave camp (campfire, NPCs, Tower Gate) |
+| `scripts/net/` | Online play: `net_client.gd` (TCP + JSON lines), `online.gd` (the session: login, our position, the other players), `remote_hero.gd` (another player, interpolated), `login_screen.gd` (title screen) |
+| `server/` | The Java game server and its MySQL schema ([server/README.md](server/README.md)) |
 | `scripts/camp_ui.gd` | Touch-friendly panels for the inventory (jewels by drag and drop), blacksmith, trader, healer and gate |
 | `scripts/floor_generator.gd` | Procedural maze generator (floor 1) |
 | `scripts/wilds_generator.gd` | Organic layouts for floors 2-4: clearings and wandering paths |

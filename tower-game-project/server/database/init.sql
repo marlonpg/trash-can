@@ -1,0 +1,22 @@
+-- Tower game schema. The server also creates these tables on start (MySqlStore.createTables),
+-- so this file is for reference and for a fresh Docker volume.
+
+CREATE TABLE IF NOT EXISTS accounts (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  username VARCHAR(16) NOT NULL UNIQUE,
+  password_hash VARCHAR(255) NOT NULL,          -- pbkdf2$iterations$salt$hash, never the password
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  last_login TIMESTAMP NULL
+) CHARACTER SET utf8mb4;
+
+-- One character per account for now. save_json is the game's own save (GameState.to_dict);
+-- level and gold are copied out of it for queries (rankings, the backoffice).
+CREATE TABLE IF NOT EXISTS characters (
+  account_id BIGINT PRIMARY KEY,
+  name VARCHAR(16) NOT NULL,
+  level INT NOT NULL DEFAULT 1,
+  gold BIGINT NOT NULL DEFAULT 0,
+  save_json MEDIUMTEXT NOT NULL,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  FOREIGN KEY (account_id) REFERENCES accounts(id) ON DELETE CASCADE
+) CHARACTER SET utf8mb4;

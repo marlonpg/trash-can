@@ -43,6 +43,8 @@ var best_floor := 1
 var curupira_defeated := false
 
 var save_path := "user://save.json"
+## Online: the character is saved on the server (main.online.save), never in save_path.
+var remote_save := Callable()
 var rng := RandomNumberGenerator.new()
 
 
@@ -620,6 +622,9 @@ func _fix_item(w: Dictionary) -> Dictionary:
 
 
 func save() -> void:
+	if remote_save.is_valid():
+		remote_save.call(to_dict())
+		return
 	var f := FileAccess.open(save_path, FileAccess.WRITE)
 	if f:
 		f.store_string(JSON.stringify(to_dict(), "\t"))

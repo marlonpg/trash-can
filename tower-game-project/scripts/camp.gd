@@ -7,6 +7,9 @@ const StairsGate := preload("res://scripts/stairs_gate.gd")
 const LevelArt := preload("res://scripts/level_art.gd")
 
 const RADIUS := 15.0
+## The camp is always built from this seed: every player (and the server's walk map,
+## tools/export_walk_map.gd) sees the same rocks in the same places.
+const SEED := 20261219
 const SPAWN := Vector3(0, 0, 6)
 ## A spring under a crack in the ceiling (moonlight falls into it).
 const POOL := Vector3(-9.6, 0, -6.8)
