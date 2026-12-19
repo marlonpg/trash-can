@@ -253,6 +253,10 @@ func _ready() -> void:
 
 	_refresh_inventory()
 	enter_camp()
+	# phones: on-device GPU benchmark, started by a file pushed with adb (tests/device_bench.gd)
+	if FileAccess.file_exists("user://bench.json"):
+		DirAccess.remove_absolute("user://bench.json")
+		add_child(load("res://tests/device_bench.gd").new())
 
 
 # ---------------------------------------------------------------- setup
@@ -284,7 +288,7 @@ func _add_action(action: String, keys: Array) -> void:
 ## Phones have very dense screens: draw the 3D world at 75% and upscale it with FSR
 ## (sharpened), the UI stays at full resolution.
 ## Phones (or TOWER_MOBILE=1 on a desktop, to try it): the 3D world renders below the screen
-## resolution and FSR upscales it (the HUD stays sharp). The scale follows the GPU: once a second
+## resolution and is upscaled (the HUD stays sharp). The scale follows the GPU: once a second
 ## it steps down while the GPU needs more than RES_GPU_HIGH ms a frame, and back up while it needs
 ## less than RES_GPU_LOW, between RES_MIN and RES_MAX. The torch shadow uses 2 passes, not 6.
 const RES_START := 0.7
@@ -304,9 +308,8 @@ func _setup_mobile_rendering() -> void:
 	if not mobile:
 		return
 	var vp := get_viewport()
-	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR
+	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR  # FSR needs Forward+, not the Mobile renderer
 	vp.scaling_3d_scale = RES_START
-	vp.fsr_sharpness = 0.4
 	RenderingServer.viewport_set_measure_render_time(vp.get_viewport_rid(), true)
 
 

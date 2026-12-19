@@ -188,9 +188,14 @@ What it found, and the rules that came out of it (the smoke test guards them):
 - **Monsters far out in the fog** (over `Enemy.ANIM_CULL` m, not hunting you) freeze their
   animation and skip line-of-sight raycasts.
 - **Phones** (and `TOWER_MOBILE=1` on a PC, to try it): the 3D world renders at 50-80% of the
-  screen and FSR upscales it; the scale adapts once a second to the GPU time
+  screen and is upscaled (FSR needs Forward+, so bilinear); the scale adapts once a second to the GPU time
   (`main._adapt_resolution`), and the FPS label shows it ("3D 70%  gpu 9.1 ms"). The torch
   shadow uses dual paraboloid (2 passes instead of 6).
+- **On the phone itself**, `tests/device_bench.gd` times each system (scripts, physics, render
+  CPU, GPU) by switching them off one at a time. Start it by pushing a file with adb, then read
+  the log: `adb shell run-as com.example.towergameproject sh -c "echo {} > files/bench.json"`,
+  launch the game, `adb logcat -s godot | grep BENCH`. On a Samsung M62 (Mali-G76) the CPU had
+  room to spare and the GPU was the limit (frames snap to 30 or 20 FPS on a 60 Hz screen).
 
 ## Code map
 
