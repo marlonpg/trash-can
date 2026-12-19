@@ -70,7 +70,7 @@ func _ready() -> void:
 				_visual.add_child(FX.mesh_instance(FX.box(Vector3(0.12, 0.12, 1.1)), FX.mat(c)))
 			# a short, soft beam only for rare finds (the name on the ground tells the rest);
 			# never on something you dropped yourself
-			if item["rarity"] == "rare" and not dropped:
+			if item["rarity"] in ["rare", "unique"] and not dropped:
 				var beam := FX.mesh_instance(FX.box(Vector3(0.035, 1.6, 0.035)), FX.mat(Color(c.r, c.g, c.b, 0.22), true), Vector3(0, 0.8, 0))
 				beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				add_child(beam)

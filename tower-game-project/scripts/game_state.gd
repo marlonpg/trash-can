@@ -598,16 +598,20 @@ func _fix_item(w: Dictionary) -> Dictionary:
 	var base: String = w.get("base", "")
 	if not GameData.ITEM_BASES.has(base):
 		base = GameData.guess_base({"name": w.get("name", ""), "slot": slot})
+	if not GameData.MAX_DURABILITY.has(rarity):
+		rarity = "common"
 	var max_dur: float = float(w.get("max_durability", GameData.MAX_DURABILITY[rarity]))
 	var affixes: Array = []
 	for a in w.get("affixes", []):
 		if GameData.AFFIXES.has(a.get("id", "")):
 			affixes.append({"id": a["id"], "value": int(a.get("value", 0))})
 	var item := {
-		"base": base, "slot": slot, "name": str(w.get("name", "?")), "rarity": rarity,
+		"base": base, "slot": slot, "name": GameData.ITEM_BASES.get(base, {}).get("name", str(w.get("name", "?"))), "rarity": rarity,
 		"plus": int(w.get("plus", 0)), "durability": float(w.get("durability", max_dur)), "max_durability": max_dur,
 		"affixes": affixes, "ilvl": int(w.get("ilvl", 1)), "life": int(w.get("life", 0)),
 	}
+	if w.get("starter", false) or w.get("name", "") == GameData.LEGACY_STARTER_NAME:
+		item["starter"] = true
 	if slot == "weapon":
 		item["damage"] = float(w.get("damage", 8.0))
 	else:

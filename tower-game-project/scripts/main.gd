@@ -989,7 +989,7 @@ func _spawn_loot(drops: Array, pos: Vector3) -> void:
 		var offset := Vector3(rng.randf_range(-1.2, 1.2), 0, rng.randf_range(-1.2, 1.2))
 		_spawn_pickup(d["type"], d, pos + offset)
 		jewel = jewel or d["type"] == "jewel"
-		rare = rare or (d["type"] == "item" and d["item"].get("rarity", "") == "rare")
+		rare = rare or (d["type"] == "item" and d["item"].get("rarity", "") in ["rare", "unique"])
 	# you hear what fell before you see it (one sound per pile)
 	if jewel:
 		Juice.sfx("jewel_drop", pos, 2.0, 0.03)
@@ -1586,7 +1586,7 @@ func _on_item_found(w: Dictionary) -> void:
 	var current: Dictionary = state.equipment.get(GameData.item_slot(w), {})
 	if GameData.item_power(w) > GameData.item_power(current):
 		var old: Dictionary = state.equip_item(w)
-		if not old.is_empty() and (old["name"] != "Facão Enferrujado" or old["plus"] > 0):
+		if not old.is_empty() and not GameData.is_starter(old):
 			if not state.add_to_bag(old):
 				state.gold += GameData.item_value(old)
 		var lines := GameData.affix_lines(w)

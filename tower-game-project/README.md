@@ -72,9 +72,11 @@ tower (Carnelian from floor 2, Obsidian mainly from Curupira), so they hold thei
 for the future global market.
 
 ### Diablo-style loot and danger
-- **Random affixes:** magic weapons get 1–2 and rare weapons 3–4, from: +% damage, critical
+- **Rarity by colour:** common (white), magic (blue), rare (yellow), unique (orange). Items keep
+  their plain name ("Foice"); the colour and the card ("Unique Weapon") tell them apart.
+- **Random affixes:** magic items get 1–2, rare 3–4 and unique 5, from: +% damage, critical
   chance, +life, **+light radius**, life steal, attack speed, gold find, magic find, thorns and
-  life regeneration. They are named after their affixes ("Facão Cruel da Sanguessuga").
+  life regeneration.
 - **Champion monsters** (15% of spawns) have a glowing aura and a name, 2.5× life, 3× XP and
   extra loot. Modifiers: *Veloz* (fast), *Forte* (strong), *Pele de Pedra* (half damage),
   *Vampírico* (heals by hitting you), *Ardente* (leaves burning ground when it dies).

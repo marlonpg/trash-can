@@ -72,7 +72,11 @@ func _process(_delta: float) -> bool:
 		150:
 			_shot("gear_plus15.png")
 			_mark("inventory")
-			main.state.bag.append(GameData.make_armor("capuz", "Capuz", 3.0, "rare", [{"id": "life", "value": 25}]))
+			# one of each rarity in the bag (common, magic, rare, unique), the unique one selected
+			for r in ["common", "magic", "rare"]:
+				main.state.bag.append(GameData.make_weapon("Foice", 30.0, r, [], "foice"))
+			main.state.bag.append(GameData.make_armor("capuz", "Capuz", 3.0, "unique", [{"id": "life", "value": 25},
+				{"id": "mf", "value": 20}]))
 			main.open_inventory()
 			main.camp_ui._tap("bag", main.state.bag.size() - 1)
 		180:

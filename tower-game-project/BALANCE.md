@@ -152,17 +152,30 @@ Items remember their item level (`ilvl`), which sets the affix ranges of craftin
 
 **Items:** the item level equals the monster's level.
 
-- **Weapon damage** = (5 + 1.6 × item level + 0–2) × the base's multiplier (Adaga 0.85 … Machado 1.25). Magic weapons get +10%, rare +20%.
-- **Armor pieces** = (base armor + 1.2 × item level + 0–1.5, magic +1, rare +2) × the slot's multiplier:
+- **Names and rarity:** every item keeps the plain name of its base ("Foice"); the colour tells the
+  rarity, and the card's second line names it ("Unique Weapon · 44 damage").
+
+  | Rarity | Colour | Chance per item | Affixes | Damage / armor | Durability | Sell value |
+  |---|---|---|---|---|---|---|
+  | Common | white | the rest | 0 | ×1 / +0 | 40 | ×1 |
+  | Magic | blue | 30% | 1-2 | ×1.1 / +1 | 50 | ×1.6 |
+  | Rare | yellow | 7% | 3-4 | ×1.2 / +2 | 60 | ×2.8 |
+  | Unique | orange | 1% | 5 (2 prefixes + 3 suffixes) | ×1.35 / +3.5 | 80 | ×4.5 |
+
+  Magic find multiplies the three chances (elites and bosses +100%). Rares and uniques get a soft
+  light beam on the ground and the rare chime. Crafting can't make a unique (Emerald: magic → rare).
+
+- **Weapon damage** = (5 + 1.6 × item level + 0–2) × the base's multiplier (Adaga 0.85 … Machado 1.25). Magic weapons get +10%, rare +20%, unique +35%.
+- **Armor pieces** = (base armor + 1.2 × item level + 0–1.5, magic +1, rare +2, unique +3.5) × the slot's multiplier:
   helmet 1.0, body armor 1.2, pants 0.6, boots 0.45, gloves 0.4.
   Bases: Gibão 4 / Couraça 8 / Peitoral da Onça 12; gloves 2 / 5; pants 3 / 7; boots 2 / 5; helmets 3 / 6 / 9.
   A full common set at item level 10 is about 63 armor (~51% of a level-10 monster's hit blocked).
-- **Jewelry** (amulet, ring): no armor, always magic or rare (only affixes).
+- **Jewelry** (amulet, ring): no armor, always magic or better (only affixes).
 - **Which slot drops:** weapon 34%, helmet 12%, armor 12%, gloves / pants / boots 10% each, amulet / ring 6% each.
 - **Affix values** grow by their `per_floor` amount for every 2 item levels.
 - **Bases with `min_level`** only drop from monsters of that level up: Couraça 2; Manoplas, Perneiras,
   Grevas, Muiraquitã, Anel de Ouro 3; Machado, Elmo Cornudo, Peitoral da Onça 4.
-- **Starting weapon:** the rusty Facão (6 damage).
+- **Starting weapon:** a plain Facão (6 damage), marked `starter` (it stays out of corpses and the vault).
 - **River trader:** sells items at the highest monster level of your best floor.
 
 **Upgrades (+1 … +15, `GameState.upgrade`, `GameData.upgrade_rule`):** Arumã upgrades any weapon

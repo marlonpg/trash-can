@@ -214,11 +214,22 @@ const ALTARS := {
 }
 
 
+## Items keep their plain base name ("Foice"); the rarity is told by colour alone (Diablo style):
+## common white, magic blue, rare yellow, unique orange-brown.
 const RARITY_COLORS := {
 	"common": Color(0.9, 0.9, 0.9),
 	"magic": Color(0.35, 0.55, 1.0),
 	"rare": Color(1.0, 0.85, 0.25),
+	"unique": Color(0.92, 0.5, 0.18),
 }
+const RARITY_NAMES := {"common": "Common", "magic": "Magic", "rare": "Rare", "unique": "Unique"}
+## Chance of each rarity per item drop (before magic find, which multiplies all three).
+const UNIQUE_CHANCE := 0.01
+const RARE_CHANCE := 0.07
+const MAGIC_CHANCE := 0.3
+## Weapon damage and armor bonus per rarity.
+const RARITY_DAMAGE := {"common": 1.0, "magic": 1.1, "rare": 1.2, "unique": 1.35}
+const RARITY_ARMOR := {"common": 0.0, "magic": 1.0, "rare": 2.0, "unique": 3.5}
 
 ## Equipment slots (Mu Online style: everything you wear shows on the character).
 ##   socket: where the item's model attaches on the character (see art/scripts/rig_hero.py)
@@ -265,16 +276,6 @@ static func _load_item_bases() -> Dictionary:
 			b["min_level"] = int(b["min_level"])
 		out[id] = b
 	return out
-const RARE_NAMES := {
-	"weapon": ["Presa de Jaguar", "Raiz Ancestral", "Fúria do Igapó", "Lâmina da Lua"],
-	"helmet": ["Coroa de Espinhos", "Elmo do Afogado", "Máscara do Pajé", "Crânio do Caçador"],
-	"armor": ["Pele do Mapinguari", "Casca de Sumaúma", "Couro do Boitatá", "Manto da Cheia"],
-	"gloves": ["Garras do Gavião", "Mãos de Seringueiro", "Punhos da Tempestade", "Toque da Jararaca"],
-	"pants": ["Passos do Igarapé", "Perneiras do Caçador", "Raízes Andantes", "Calça do Garimpeiro"],
-	"boots": ["Rastro da Anta", "Pés de Curupira", "Botas do Atoleiro", "Pisada do Jacaré"],
-	"amulet": ["Olho de Boto", "Canto da Iara", "Coração da Mata", "Lágrima de Jaci"],
-	"ring": ["Aliança da Lua", "Elo de Guaraci", "Anel do Rio Negro", "Volta da Sucuri"],
-}
 
 
 static func is_jewelry(item: Dictionary) -> bool:
@@ -305,9 +306,9 @@ const JEWELS := {
 		"desc": "Strengthens one affix by a step (3 times per item).", "weight": 4.0, "min_level": 3},
 }
 const MAX_LIFE_JEWELS := 3
-const MAX_AFFIXES := {"magic": 2, "rare": 4}
-const MAX_PREFIXES := {"magic": 1, "rare": 2}
-const MAX_SUFFIXES := {"magic": 1, "rare": 3}
+const MAX_AFFIXES := {"magic": 2, "rare": 4, "unique": 5}
+const MAX_PREFIXES := {"magic": 1, "rare": 2, "unique": 2}
+const MAX_SUFFIXES := {"magic": 1, "rare": 3, "unique": 3}
 
 
 ## {jewel id: 0} for every jewel (empty purse).
@@ -330,8 +331,8 @@ static func jewel_summary(d: Dictionary, kind := "") -> String:
 static func jewels_of(kind: String) -> Array:
 	return JEWELS.keys().filter(func(id): return JEWELS[id]["kind"] == kind)
 const MAX_PLUS := 15
-const MAX_DURABILITY := {"common": 40.0, "magic": 50.0, "rare": 60.0}
-const RARITY_VALUE := {"common": 1.0, "magic": 1.6, "rare": 2.8}
+const MAX_DURABILITY := {"common": 40.0, "magic": 50.0, "rare": 60.0, "unique": 80.0}
+const RARITY_VALUE := {"common": 1.0, "magic": 1.6, "rare": 2.8, "unique": 4.5}
 
 
 ## Random item affixes (Diablo-style). Prefixes go after the item name ("Facão Cruel"),
@@ -381,12 +382,13 @@ static func item_icon(item: Dictionary) -> Texture2D:
 
 
 ## One line describing the item kind: "Weapon · Espada · 14 damage".
+## "Rare Weapon · 44 damage", "Magic Ring": rarity, slot and the main stat.
 static func item_kind_line(item: Dictionary) -> String:
-	var base: Dictionary = ITEM_BASES.get(item.get("base", ""), {})
+	var kind := "%s %s" % [RARITY_NAMES.get(item.get("rarity", "common"), ""), SLOTS[item_slot(item)]["name"]]
 	if is_jewelry(item):
-		return "%s · %s" % [SLOTS[item_slot(item)]["name"], base.get("name", "?")]
+		return kind
 	var stat := "%d damage" % int(weapon_damage(item)) if item_slot(item) == "weapon" else "%d armor" % int(armor_value(item))
-	return "%s · %s · %s" % [SLOTS[item_slot(item)]["name"], base.get("name", "?"), stat]
+	return "%s · %s" % [kind, stat]
 
 
 ## Body parts hidden while this item is worn.
@@ -524,15 +526,19 @@ static func weapon_power(w: Dictionary) -> float:
 
 
 static func starter_weapon() -> Dictionary:
-	return make_weapon(STARTER_NAME, 6.0, "common")
+	var w := make_weapon(ITEM_BASES["facao"]["name"], 6.0, "common")
+	w["starter"] = true
+	return w
 
 
-const STARTER_NAME := "Facão Enferrujado"
+## What the starter was called before items kept plain names (old saves).
+const LEGACY_STARTER_NAME := "Facão Enferrujado"
 
 
 ## The free rusty facão everyone starts with (not worth keeping in a corpse or the vault).
+## Marked with "starter": every common Facão has the same plain name.
 static func is_starter(item: Dictionary) -> bool:
-	return item.get("name", "") == STARTER_NAME and int(item.get("plus", 0)) == 0 and item.get("affixes", []).is_empty()
+	return item.get("starter", false) and int(item.get("plus", 0)) == 0 and item.get("affixes", []).is_empty()
 
 
 ## Any random item of item level `ilvl` (= the level of the monster that dropped it).
@@ -554,32 +560,31 @@ static func random_item(ilvl: int, rng: RandomNumberGenerator, magic_find := 0.0
 static func _roll_quality(slot: String, base_name: String, ilvl: int, rng: RandomNumberGenerator, magic_find: float) -> Dictionary:
 	var roll := rng.randf()
 	var mf := 1.0 + magic_find / 100.0
-	if SLOTS[slot].get("jewelry", false) and roll >= 0.07 * mf:
-		roll = 0.07 * mf + 0.001  # jewelry is never plain: at least magic
+	var u := UNIQUE_CHANCE * mf
+	var r := u + RARE_CHANCE * mf
+	if SLOTS[slot].get("jewelry", false) and roll >= r:
+		roll = r + 0.001  # jewelry is never plain: at least magic
 	var rarity := "common"
-	var item_name := base_name
 	var ids: Array = []
-	if roll < 0.07 * mf:
+	if roll < u:
+		rarity = "unique"
+		ids = _pick_affixes("prefix", 2, rng)
+		ids.append_array(_pick_affixes("suffix", 3, rng))
+	elif roll < r:
 		rarity = "rare"
-		var names: Array = RARE_NAMES[slot]
-		item_name = names[rng.randi() % names.size()]
 		var n_pre := rng.randi_range(1, 2)
 		ids = _pick_affixes("prefix", n_pre, rng)
 		ids.append_array(_pick_affixes("suffix", rng.randi_range(3, 4) - n_pre, rng))
-	elif roll < 0.07 * mf + 0.3 * mf:
+	elif roll < r + MAGIC_CHANCE * mf:
 		rarity = "magic"
 		var r2 := rng.randf()
 		var pre: Array = _pick_affixes("prefix", 1, rng) if r2 < 0.7 else []
 		var suf: Array = _pick_affixes("suffix", 1, rng) if (r2 > 0.4 or pre.is_empty()) else []
 		ids = pre + suf
-		if not pre.is_empty():
-			item_name += " " + AFFIXES[pre[0]]["name"]
-		if not suf.is_empty():
-			item_name += " " + AFFIXES[suf[0]]["name"]
 	var affixes: Array = []
 	for id in ids:
 		affixes.append(roll_affix(id, ilvl, rng))
-	return {"rarity": rarity, "name": item_name, "affixes": affixes}
+	return {"rarity": rarity, "name": base_name, "affixes": affixes}
 
 
 ## Weapon damage = (5 + 1.6 x item level + 0..2) x base multiplier x rarity (magic +10%, rare +20%).
@@ -588,7 +593,7 @@ static func random_weapon(ilvl: int, rng: RandomNumberGenerator, magic_find := 0
 	var base: String = bases[rng.randi() % bases.size()]
 	var q := _roll_quality("weapon", ITEM_BASES[base]["name"], ilvl, rng, magic_find)
 	var dmg: float = (5.0 + 1.6 * ilvl + rng.randf_range(0.0, 2.0)) * ITEM_BASES[base]["damage"]
-	dmg *= {"common": 1.0, "magic": 1.1, "rare": 1.2}[q["rarity"]]
+	dmg *= RARITY_DAMAGE[q["rarity"]]
 	var w := make_weapon(q["name"], dmg, q["rarity"], q["affixes"], base)
 	w["ilvl"] = ilvl
 	return w
@@ -603,7 +608,7 @@ static func random_armor(slot: String, ilvl: int, rng: RandomNumberGenerator, ma
 	var armor := 0.0
 	if not SLOTS[slot].get("jewelry", false):
 		armor = ITEM_BASES[base]["armor"] + 1.2 * ilvl + rng.randf_range(0.0, 1.5)
-		armor += {"common": 0.0, "magic": 1.0, "rare": 2.0}[q["rarity"]]
+		armor += RARITY_ARMOR[q["rarity"]]
 		armor *= SLOTS[slot].get("armor", 1.0)
 	var item := make_armor(base, q["name"], armor, q["rarity"], q["affixes"])
 	item["ilvl"] = ilvl
@@ -710,22 +715,14 @@ static func _open_kind(item: Dictionary, rarity: String, rng: RandomNumberGenera
 	return "" if kinds.is_empty() else kinds[rng.randi() % kinds.size()]
 
 
-## Magic items are named after their affixes ("Facão Cruel da Sanguessuga"); rares get a rare name.
-static func _rename(item: Dictionary, rng: RandomNumberGenerator, new_rare_name := false) -> void:
-	var slot := item_slot(item)
-	if item["rarity"] == "rare":
-		if new_rare_name or not item["name"] in RARE_NAMES.get(slot, []):
-			var names: Array = RARE_NAMES[slot]
-			item["name"] = names[rng.randi() % names.size()]
-		return
-	var n: String = ITEM_BASES.get(item.get("base", ""), {}).get("name", item["name"])
-	var pre := _affix_ids(item, "prefix")
-	var suf := _affix_ids(item, "suffix")
-	if not pre.is_empty():
-		n += " " + AFFIXES[pre[0]]["name"]
-	if not suf.is_empty():
-		n += " " + AFFIXES[suf[0]]["name"]
-	item["name"] = n
+## Items always carry the plain name of their base ("Foice"): the colour tells the rarity.
+static func _rename(item: Dictionary, _rng: RandomNumberGenerator = null, _unused := false) -> void:
+	item["name"] = plain_name(item)
+
+
+## The display name of an item: its base's name (falls back to what it was called).
+static func plain_name(item: Dictionary) -> String:
+	return ITEM_BASES.get(item.get("base", ""), {}).get("name", item.get("name", "?"))
 
 
 ## Why `jewel` can't be used on `item` ("" = it can).

@@ -477,7 +477,7 @@ func _process(_delta: float) -> bool:
 			wait = 3
 		23:
 			check(main.hud._overlay_title.text == "YOU DIED", "death screen shown")
-			check(main.state.gold == 0 and main.state.weapon["name"] == "Facão Enferrujado", "hardcore: you lose everything you carry")
+			check(main.state.gold == 0 and GameData.is_starter(main.state.weapon), "hardcore: you lose everything you carry")
 			check(main.state.has_corpse() and main.state.corpse["floor"] == 1 and main.state.corpse["gold"] == 100, "your remains stay on floor 1")
 			main.hud.overlay_button_pressed.emit()
 			step = 24
@@ -487,7 +487,7 @@ func _process(_delta: float) -> bool:
 			var saved := GameState.new()
 			saved.save_path = TEST_SAVE
 			check(saved.load_save() and saved.best_floor == 5 and saved.curupira_defeated, "progress saved to disk")
-			check(saved.has_corpse() and saved.corpse["equipment"]["weapon"]["name"] == "Espada Perdida", "the remains are saved to disk")
+			check(saved.has_corpse() and saved.corpse["equipment"]["weapon"]["base"] == "espada" and saved.corpse["equipment"]["weapon"]["rarity"] == "rare", "the remains are saved to disk")
 			main.camp_ui.enter_tower.emit(1)
 			step = 25
 			wait = 3
@@ -727,7 +727,7 @@ func test_state_rules() -> void:
 		if r["result"] == "destroyed":
 			destroyed = true
 			break
-	check(destroyed and s.weapon["name"] == "Facão Enferrujado" and s.weapon["plus"] == 0, "Obsidian failure destroys the weapon")
+	check(destroyed and GameData.is_starter(s.weapon) and s.weapon["plus"] == 0, "Obsidian failure destroys the weapon")
 	var none := GameState.new()
 	check(none.upgrade()["result"] == "error", "upgrade without jewels is refused")
 
@@ -761,9 +761,27 @@ func test_state_rules() -> void:
 	s.gold = 0
 	check(s.buy_potion() != "", "can't buy without gold")
 
-	# affixes
-	var rare := GameData.random_weapon(3, s.rng, 100000.0)
-	check(rare["rarity"] == "rare" and rare["affixes"].size() >= 3 and rare["affixes"].size() <= 4, "rare items get 3-4 affixes (%d)" % rare["affixes"].size())
+	# affixes and rarities: every item keeps its plain base name, the colour tells the rarity
+	var rare := {}
+	var unique := {}
+	var plain_names := true
+	for i in 3000:
+		var x := GameData.random_weapon(3, s.rng, 200.0)
+		plain_names = plain_names and x["name"] == GameData.ITEM_BASES[x["base"]]["name"]
+		if x["rarity"] == "rare" and rare.is_empty():
+			rare = x
+		if x["rarity"] == "unique" and unique.is_empty():
+			unique = x
+	check(plain_names, "dropped items are named after their base only (\"Foice\", not \"Foice Robusto da Fortuna\")")
+	check(rare.get("affixes", []).size() >= 3 and rare["affixes"].size() <= 4, "rare items get 3-4 affixes (%d)" % rare.get("affixes", []).size())
+	check(unique.get("affixes", []).size() == 5 and GameData.RARITY_COLORS.has("unique") and unique["max_durability"] == GameData.MAX_DURABILITY["unique"], "unique items (orange) drop, with 5 affixes")
+	check(GameData.item_kind_line(unique).begins_with("Unique Weapon"), "the card names the rarity (%s)" % GameData.item_kind_line(unique))
+	var old := GameState.new()
+	old.from_dict({"version": 3, "bag": [{"base": "espada", "slot": "weapon", "name": "Presa de Jaguar", "damage": 20.0, "rarity": "rare"}]})
+	check(old.bag[0]["name"] == "Espada", "old saves: rare names become the plain base name (%s)" % old.bag[0]["name"])
+	var old_start := GameState.new()
+	old_start.from_dict({"version": 3, "equipment": {"weapon": {"base": "facao", "slot": "weapon", "name": "Facão Enferrujado", "damage": 6.0, "rarity": "common"}}})
+	check(GameData.is_starter(old_start.weapon) and old_start.weapon["name"] == "Facão" and not GameData.is_starter(GameData.make_weapon("Facão", 6.0, "common")), "old saves keep their starter; a dropped Facão is not the starter")
 	var ids := {}
 	for a in rare["affixes"]:
 		ids[a["id"]] = true
@@ -805,7 +823,7 @@ func test_state_rules() -> void:
 	e.add_to_bag(helm2)
 	e.equip(0)
 	check(e.equipment["helmet"] == helm2 and e.bag[0] == helm, "equipping swaps with the item in the same slot")
-	check(e.equipment["weapon"]["name"] == "Facão Enferrujado", "the weapon slot is not touched by a helmet")
+	check(GameData.is_starter(e.equipment["weapon"]), "the weapon slot is not touched by a helmet")
 	check(e.unequip("weapon") != "", "the weapon can't be taken off")
 	check(e.unequip("helmet") == "" and not e.equipment.has("helmet") and e.bag.size() == 2, "helmet can be taken off into the bag")
 	e.equip(0)
@@ -1233,7 +1251,7 @@ func test_jewels_and_loot_names() -> void:
 	st.use_jewel("bag", 0, "jade", rng)
 	check(it["affixes"].size() == 2 and GameData.craft_problem(it, "jade") != "", "a second Jade fills the magic item (1 prefix + 1 suffix), a third is refused")
 	st.use_jewel("bag", 0, "emerald", rng)
-	check(it["rarity"] == "rare" and it["affixes"].size() == 3 and it["name"] in GameData.RARE_NAMES["boots"], "Emerald: magic -> rare with a third affix (%s)" % it["name"])
+	check(it["rarity"] == "rare" and it["affixes"].size() == 3 and it["name"] == "Botas de Couro", "Emerald: magic -> rare with a third affix, same plain name (%s)" % it["name"])
 	var ids_before: Array = it["affixes"].map(func(a): return a["id"])
 	var changed := false
 	for i in 4:
@@ -1572,7 +1590,7 @@ func test_hardcore_and_vault() -> void:
 	s.jewels["lapis"] = 2
 	var r: Dictionary = s.die(1, 4)
 	check(r["items"] == 4 and not r["lost_old"], "death: all 4 carried items stay behind")
-	check(s.gold == 0 and s.bag.is_empty() and s.jewels["lapis"] == 0 and s.weapon["name"] == "Facão Enferrujado" and not s.equipment.has("helmet"),
+	check(s.gold == 0 and s.bag.is_empty() and s.jewels["lapis"] == 0 and GameData.is_starter(s.weapon) and not s.equipment.has("helmet"),
 		"you wake up with only a rusty facão")
 	s.save()
 	var t := GameState.new()
@@ -1694,7 +1712,8 @@ func test_equipment_visuals() -> void:
 	check(ankle_y > -0.1 and ankle_y < 0.6, "the left boot sits at the left foot (%.2f m up)" % ankle_y)
 	check(not rig.part_visible("Hands") and not rig.part_visible("Feet") and not rig.part_visible("Sleeves"), "gloves, boots and the cuirass hide the rags under them")
 	check(st.armor() > 15.0, "every piece adds armor (%.0f)" % st.armor())
-	check(GameData.item_kind_line(st.equipment.get("ring", {})).begins_with("Ring"), "jewelry shows as Ring / Amulet, without armor")
+	var ring_line := GameData.item_kind_line(st.equipment.get("ring", {}))
+	check(ring_line.ends_with("Ring") and not "armor" in ring_line, "jewelry shows as \"Magic Ring\", without armor (%s)" % ring_line)
 	for slot in ["armor", "gloves", "pants", "boots", "amulet", "ring"]:
 		st.unequip(slot)
 	st.notify()
