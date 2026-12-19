@@ -1,7 +1,11 @@
 package com.towergame.server.world;
 
 import com.google.gson.JsonObject;
+import com.towergame.server.game.HeroStats;
 import com.towergame.server.net.Connection;
+
+import java.util.HashMap;
+import java.util.Map;
 
 /** A logged-in player's hero. Only touched on the game loop thread. */
 public final class Hero {
@@ -25,6 +29,18 @@ public final class Hero {
     public double moveBudget = 2.0;
     public long lastMoveMs;
     public long lastCorrectionMs;
+
+    /** His character as the client last saved it (null = brand new) and the numbers from it. */
+    public JsonObject save;
+    public HeroStats stats = HeroStats.NEW_HERO;
+
+    // ---- in a fight (floors the server runs, see FloorSim)
+    public double hp = HeroStats.NEW_HERO.maxHp();
+    public boolean dead;
+    public boolean hasKey;
+    /** Venom and the like: id -> {seconds left, power}. poison/bleed power = damage per second. */
+    final Map<String, double[]> effects = new HashMap<>();
+    double nextAttack, nextSkill, nextPotion, regenAcc, hpSentAt = -1, hpSent = -1;
 
     public Hero(int id, long accountId, String name, Connection conn) {
         this.id = id;

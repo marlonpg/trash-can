@@ -105,6 +105,48 @@ func build(boxes: Array, cols: int, rows: int, theme: Dictionary, water: Diction
 	_build_nav()
 
 
+## Online floors: the server grew the forest (server/.../Maze.java, the same rules as build()),
+## so what blocks the hero here is exactly what the server checks. plan: [[x, z, r, kind], ...]
+## kind: 0 wall, 1 wall corner, 2 bulge, 3 big island, 4 small island; +8 on the map border.
+func build_plan(plan: Array, boxes: Array, cols: int, rows: int, theme: Dictionary, water: Dictionary) -> void:
+	var s := FloorGenerator.CELL_SIZE
+	area = Vector2(cols * s, rows * s)
+	_body = StaticBody3D.new()
+	_body.collision_layer = FX.LAYER_WORLD
+	_body.collision_mask = 0
+	level.add_child(_body)
+	for b in boxes:
+		_walls[_key(b["center"])] = true
+	for e in plan:
+		var p := Vector3(float(e[0]), 0, float(e[1]))
+		var r := float(e[2])
+		var kind := int(e[3])
+		var border := kind >= 8
+		kind = kind % 8
+		match kind:
+			0, 1:
+				_collider(p, r)
+				_dress(p, r, kind == 1, theme)
+				if border and rng.randf() < 0.7:
+					# a second dressing row outside the map fakes endless forest
+					var out := Vector3.ZERO
+					var dx := minf(p.x, area.x - p.x)
+					var dz := minf(p.z, area.y - p.z)
+					if dx < dz:
+						out = Vector3(-1 if p.x < area.x * 0.5 else 1, 0, 0)
+					else:
+						out = Vector3(0, 0, -1 if p.z < area.y * 0.5 else 1)
+					var along := Vector3(absf(out.z), 0, absf(out.x))
+					_place(_pick(theme, rng.randf() < 0.35), p + out * rng.randf_range(2.2, 3.4) + along * rng.randf_range(-0.6, 0.6), 1.0, true)
+			2:
+				_blob(p, r, theme)
+			3, 4:
+				_island(p, theme, 1 if kind == 3 else 0)
+	_paint_trails(cols, rows, water)
+	_paint_water(water)
+	_build_nav()
+
+
 ## Organic floors (wilds_generator.gd): the forest is everything that is not clearing or path.
 ##  - a band of colliders + undergrowth/trees along the edge of the walkable area
 ##  - visual-only trees further in, thinning out into the dark
@@ -509,8 +551,9 @@ func _dress(p: Vector3, r: float, corner: bool, theme: Dictionary) -> void:
 		_place("roots", p + _rand_flat(r), 1.0, false)
 
 
-func _island(p: Vector3, theme: Dictionary) -> void:
-	var big := rng.randf() < 0.65
+## `kind`: 1 big (kapok), 0 small (boulders), -1 roll it.
+func _island(p: Vector3, theme: Dictionary, kind := -1) -> void:
+	var big := rng.randf() < 0.65 if kind < 0 else kind == 1
 	var r := 1.35 if big else 0.95  # as wide as the buttress roots / the boulder pile
 	_collider(p, r)
 	if big:

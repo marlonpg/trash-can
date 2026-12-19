@@ -143,8 +143,10 @@ and runs the shared camp, where every player sees the others. Each climb of the 
 
 - Start it with `cd server && docker compose up --build -d`.
 - In the game, the title screen asks for the server, a name and a password, or **PLAY OFFLINE**.
-- Phase 1 (now): accounts, characters stored in MySQL, the shared camp, and movement checked by the server.
-- Next: floors, monsters, combat and loot move to the server (phase 2), then the item rules (phase 3).
+- Phase 1: accounts, characters stored in MySQL, the shared camp, and movement checked by the server.
+- Phase 2 (now): floor 1 runs on the server: its maze and forest, the bullet ants and Tityus, every
+  hit (yours too), venom, XP, the key and the stairs. The game only draws it. Floors 2-5 and the
+  loot follow; then the item rules (phase 3).
 
 Details, protocol and roadmap: [server/README.md](server/README.md).
 

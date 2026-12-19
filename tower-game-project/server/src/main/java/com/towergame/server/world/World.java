@@ -3,6 +3,7 @@ package com.towergame.server.world;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.towergame.server.game.HeroStats;
 import com.towergame.server.net.Connection;
 import com.towergame.server.store.CharacterStore;
 import com.towergame.server.util.Log;
@@ -72,7 +73,10 @@ public final class World {
                 Log.error("world", "message failed", e);
             }
         }
-        for (Zone z : zones.values()) sync.send(z, tick);
+        for (Zone z : zones.values()) {
+            if (z.sim != null) z.sim.tick(dt, tick);
+            sync.send(z, tick);
+        }
     }
 
     // ------------------------------------------------------------------ joining and leaving
@@ -91,7 +95,10 @@ public final class World {
         if (saveJson != null) {
             save = JsonParser.parseString(saveJson).getAsJsonObject();
             readLook(h, save);
+            h.save = save.deepCopy();
+            h.stats = HeroStats.from(h.save);
         }
+        h.hp = h.stats.maxHp();
         byAccount.put(account.id(), h);
         byConnection.put(conn, h);
         enter(h, camp());
@@ -145,6 +152,10 @@ public final class World {
             case "move" -> onMove(h, msg);
             case "zone" -> onZone(h, msg);
             case "save" -> onSave(h, msg);
+            case "attack" -> { if (h.zone.sim != null) h.zone.sim.attack(h, Msg.num(msg, "fx"), Msg.num(msg, "fz")); }
+            case "skill" -> { if (h.zone.sim != null) h.zone.sim.skill(h); }
+            case "potion" -> { if (h.zone.sim != null) h.zone.sim.potion(h); }
+            case "key" -> { if (h.zone.sim != null) h.zone.sim.takeKey(h); }
             default -> Log.debug("world", "unknown message from " + h.name + ": " + msg);
         }
     }
@@ -156,14 +167,13 @@ public final class World {
      */
     void onMove(Hero h, JsonObject msg) {
         double x = Msg.num(msg, "x"), z = Msg.num(msg, "z");
-        if (!Double.isFinite(x) || !Double.isFinite(z)) return;
+        if (!Double.isFinite(x) || !Double.isFinite(z) || h.dead) return;
         long now = System.currentTimeMillis();
         double dt = Math.min(2.0, (now - h.lastMoveMs) / 1000.0);
         h.lastMoveMs = now;
         h.moveBudget = Math.min(MAX_BUDGET, h.moveBudget + Hero.SPEED * SPEED_SLACK * dt);
         double dist = Math.hypot(x - h.x, z - h.z);
-        boolean ok = dist <= h.moveBudget
-                && (h.zone.map == null || !h.zone.map.blocked(x, z, OVERLAP_TOLERANCE));
+        boolean ok = dist <= h.moveBudget && !blocked(h.zone, x, z);
         if (!ok) {
             if (now - h.lastCorrectionMs > 250) {  // one correction is enough until it arrives
                 h.lastCorrectionMs = now;
@@ -184,19 +194,73 @@ public final class World {
         h.moving = msg.has("m") && msg.get("m").getAsBoolean();
     }
 
-    /** The hero takes the tower gate ("tower", floor n) or comes back to the camp. */
+    private static boolean blocked(Zone z, double x, double z2) {
+        if (z.sim != null) return z.sim.map.blocked(x, z2, WalkMap.HERO_RADIUS, OVERLAP_TOLERANCE);
+        return z.map != null && z.map.blocked(x, z2, OVERLAP_TOLERANCE);
+    }
+
+    /**
+     * The hero takes the tower gate in the camp ("tower", any floor he has reached), the stairs up
+     * (the next floor: on a floor the server runs he needs its key and to stand at the stairs),
+     * or goes back to the camp. Floors the server runs come with their layout ("floor").
+     */
     void onZone(Hero h, JsonObject msg) {
         String where = Msg.str(msg, "zone");
         if (where.equals(CAMP)) {
             if (h.zone != camp()) enter(h, camp());
+            h.dead = false;
+            h.effects.clear();
+            h.hp = h.stats.maxHp();  // rested by the fire
         } else if (where.equals("tower")) {
             int floor = (int) Msg.num(msg, "floor");
-            if (floor < 1 || floor > 5) return;
+            String refused = climbProblem(h, floor);
+            if (refused != null) {
+                h.conn.send(Msg.obj("type", "zone", "zone", h.zone.id, "refused", refused));
+                return;
+            }
+            if (h.zone == camp()) {
+                h.dead = false;
+                h.effects.clear();
+                h.hp = h.stats.maxHp();
+            }
+            h.hasKey = false;
             String id = "climb-" + h.accountId + "-" + floor;
-            Zone z = zones.computeIfAbsent(id, k -> new Zone(k, null, false));
+            exitZone(h);
+            Zone z = new Zone(id, null, false);
+            z.floor = floor;
+            if (FloorSim.runs(floor)) z.sim = new FloorSim(floor, z, System.nanoTime() ^ (h.accountId * 31L + floor));
+            zones.put(id, z);
             enter(h, z);
+            if (z.sim != null) {
+                double[] p = z.sim.arrival();
+                h.x = p[0];
+                h.z = p[1];
+                h.moveBudget = 6.0;  // the client puts him on the steps of the stairs, ~3 m off
+                JsonObject reply = new JsonObject();
+                reply.addProperty("type", "zone");
+                reply.addProperty("zone", z.id);
+                reply.addProperty("x", h.x);
+                reply.addProperty("z", h.z);
+                reply.add("floor", z.sim.layout(h));
+                h.conn.send(reply.toString());
+                return;
+            }
         }
         h.conn.send(Msg.obj("type", "zone", "zone", h.zone.id, "x", h.x, "z", h.z));
+    }
+
+    /** Why he can't go to that floor now (null = he can). */
+    private String climbProblem(Hero h, int floor) {
+        if (floor < 1 || floor > 5) return "There is no such floor.";
+        if (h.zone == camp()) {
+            int best = h.save != null ? (int) Math.max(1, FloorSim.HeroStatsNum.of(h.save, "best_floor", 1)) : 1;
+            return floor <= best ? null : "You haven't reached that floor yet.";
+        }
+        if (floor != h.zone.floor + 1) return "The stairs only go up one floor.";
+        if (h.zone.sim != null && !h.zone.sim.atDoor(h)) {
+            return h.dead ? "You are dead." : (h.hasKey ? "Walk to the stairs." : "The door is locked. Find the key!");
+        }
+        return null;
     }
 
     /**
@@ -214,6 +278,10 @@ public final class World {
         }
         JsonObject save = data.getAsJsonObject();
         readLook(h, save);
+        h.save = save.deepCopy();
+        double ratio = h.stats.maxHp() > 0 ? h.hp / h.stats.maxHp() : 1.0;
+        h.stats = HeroStats.from(h.save);
+        if (!h.dead) h.hp = Math.max(1.0, Math.min(h.stats.maxHp(), h.stats.maxHp() * ratio));
         int level = h.level;
         long gold = save.has("gold") ? (long) Msg.num(save, "gold") : 0;
         long account = h.accountId;

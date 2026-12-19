@@ -51,6 +51,11 @@ const EFFECT_COLORS := {"poison": Color(0.45, 1.0, 0.3), "bleed": Color(1.0, 0.2
 	"stun": Color(0.5, 0.8, 1.0), "grab": Color(1.0, 0.6, 0.3)}
 const MAX_POISON_STACK := 5.0
 
+## Online, on a floor the server runs: swings and the spin are sent there (with our aim) and the
+## server decides what they hit; our life and venom come from the server (net_* below).
+var net_attack := Callable()
+var net_skill := Callable()
+var remote_hp := false
 ## Set every frame by the game (joystick / keyboard), in screen space (-1..1).
 var move_input := Vector2.ZERO
 var dead := false
@@ -165,7 +170,7 @@ func _physics_process(delta: float) -> void:
 		return
 	_update_anim()
 	var regen := stat("regen")
-	if regen > 0 and hp < max_hp:
+	if regen > 0 and hp < max_hp and not remote_hp:
 		_regen_acc += regen * delta
 		if _regen_acc >= 1.0:
 			hp = minf(max_hp, hp + floorf(_regen_acc))
@@ -249,7 +254,7 @@ func _tick_effects(delta: float) -> void:
 			_effects.erase(id)
 		elif id == "poison" or id == "bleed":
 			dps += e["power"]
-	if dps <= 0.0:
+	if dps <= 0.0 or remote_hp:  # online the server takes the venom's toll
 		return
 	# venom ignores defense and armor
 	_dot_acc += dps * delta
@@ -322,8 +327,11 @@ func attack() -> void:
 		to_e.y = 0
 		var reach: float = ATTACK_RANGE + e.radius
 		if to_e.length() <= reach and (to_e.length() < 0.8 or fwd.dot(to_e.normalized()) > 0.3) and _can_reach(e):
-			_hit(e, damage())
+			if not net_attack.is_valid():
+				_hit(e, damage())
 			hit_any = true
+	if net_attack.is_valid():
+		net_attack.call(fwd)
 	if hit_any:
 		Juice.shake(0.12)
 		Juice.hitstop(0.025)  # a sliver of freeze: the blade "bites"
@@ -364,8 +372,11 @@ func skill_spin() -> bool:
 		if e.dead:
 			continue
 		if global_position.distance_to(e.global_position) <= SKILL_RADIUS + e.radius and _can_reach(e):
-			_hit(e, damage() * 1.8)
+			if not net_skill.is_valid():
+				_hit(e, damage() * 1.8)
 			hits += 1
+	if net_skill.is_valid():
+		net_skill.call()
 	if hits > 0:
 		Juice.hitstop(minf(0.04 + 0.015 * hits, 0.09))  # the more you catch, the heavier it lands
 		Juice.shake(minf(0.3 + 0.08 * hits, 0.55))
@@ -456,6 +467,65 @@ func take_damage(amount: float, source: Node = null, attacker_level := -1) -> vo
 		_die()
 	else:
 		rig.play_hit()
+
+
+# ------------------------------------------------------------------ online (the server's numbers)
+
+## A monster's hit, already worked out by the server (defense included).
+func net_hurt(amount: float, new_hp: float) -> void:
+	if dead:
+		return
+	hp = clampf(new_hp, 0.0, max_hp)
+	FX.floating_text(get_parent(), global_position + Vector3(0, 2.2, 0), str(maxi(1, roundi(amount))), Color(1, 0.3, 0.3), 52, true)
+	Juice.hurt(amount / maxf(max_hp, 1.0))
+	Juice.sfx("hurt", global_position)
+	Juice.burst(get_parent(), global_position + Vector3(0, 1.2, 0), Color(0.5, 0.02, 0.02), 8, 3.0)
+	_set_flash(true)
+	var tw := create_tween()
+	tw.tween_interval(0.12)
+	tw.tween_callback(_set_flash.bind(false))
+	health_changed.emit(hp, max_hp)
+	rig.play_hit()
+
+
+func net_heal(amount: float, new_hp: float) -> void:
+	hp = clampf(new_hp, 0.0, max_hp)
+	if amount >= 1.0:
+		FX.floating_text(get_parent(), global_position + Vector3(0, 2.2, 0), "+%d" % int(amount), Color(0.3, 1, 0.4))
+	health_changed.emit(hp, max_hp)
+
+
+## Life, max life and venom ({id: [seconds left, power]}) as the server sees them.
+func net_status(new_hp: float, new_max: float, fx: Dictionary) -> void:
+	if dead:
+		return
+	max_hp = new_max
+	var before := hp
+	hp = clampf(new_hp, 0.0, max_hp)
+	for id in fx:
+		if not _effects.has(id) and EFFECT_NAMES.has(id):
+			FX.floating_text(get_parent(), global_position + Vector3(0, 2.6, 0), EFFECT_NAMES[id], EFFECT_COLORS[id], 44)
+	for id in _effects.keys():
+		if not fx.has(id):
+			_effects.erase(id)
+	for id in fx:
+		if EFFECT_NAMES.has(id):
+			_effects[id] = {"time": float(fx[id][0]), "power": float(fx[id][1]), "source": null}
+	if hp < before - 0.5 and (_effects.has("poison") or _effects.has("bleed")):
+		_dot_acc += before - hp
+		_dot_text_timer -= 0.25
+		if _dot_text_timer <= 0.0:
+			_dot_text_timer = 0.6
+			FX.floating_text(get_parent(), global_position + Vector3(0, 2.2, 0), str(maxi(1, roundi(_dot_acc))),
+				EFFECT_COLORS["bleed" if _effects.has("bleed") else "poison"], 36)
+			_dot_acc = 0.0
+	health_changed.emit(hp, max_hp)
+
+
+func net_dead() -> void:
+	hp = 0.0
+	health_changed.emit(hp, max_hp)
+	_die()
 
 
 func _die() -> void:

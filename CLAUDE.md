@@ -17,8 +17,9 @@
 - Before committing, run the headless smoke test (must be all green):
   `godot --headless --path tower-game-project -s res://tests/smoke_test.gd`
 - Online (MMO): Java server in `tower-game-project/server/` (see its README; the user chose all-Java,
-  Vampire Raiders style, MySQL in Docker). Phase 1 = accounts, characters, shared camp; floors/combat
-  (phase 2) and item rules (phase 3) move to Java next. When touching it: `cd server && ./mvnw test`, and
+  Vampire Raiders style, MySQL in Docker). Phase 1 = accounts, characters, shared camp. Phase 2 = floors
+  run by the server (floor 1 done: `FloorSim`, `Maze`, `Monster`; the game shows them via `net_*`); item rules
+  are phase 3. Formulas in `server/.../game/Rules.java` and `HeroStats.java` mirror `game_data.gd`: keep in sync. When touching it: `cd server && ./mvnw test`, and
   with `docker compose up -d` running, `tests/online_test.gd` (must be all green). Re-run
   `tools/export_walk_map.gd` after changing `camp.gd`.
 

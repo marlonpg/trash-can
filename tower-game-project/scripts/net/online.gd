@@ -1,10 +1,11 @@
 ## The online session: logs in to the Java tower server, sends where our hero is, and draws the
 ## other players. Owned by main.gd (main.online), only while playing online.
 ##
-## Phase 1 (now): the server keeps accounts and characters (MySQL) and runs the shared camp;
-## the phone moves our hero and the server checks every step. The climbs still run on the
-## phone (each climb is a private zone on the server); phase 2 moves floors, monsters, combat
-## and loot to the server, phase 3 the item rules (shop, upgrades, vault).
+## The server keeps accounts and characters (MySQL) and runs the shared camp; the phone moves
+## our hero and the server checks every step. Each climb is a private zone on the server.
+## Phase 2 (now): floors the server runs (floor 1 so far) come as a layout; the server moves the
+## monsters, decides every hit (ours too) and our life; the phone only draws it. Loot is still
+## rolled here; phase 3 moves the item rules (loot, shop, upgrades, vault) to the server.
 extends Node
 
 const NetClient := preload("res://scripts/net/net_client.gd")
@@ -15,6 +16,14 @@ signal login_failed(message: String)
 signal lost(reason: String)
 ## The server put our hero somewhere else (a refused step, or a zone change).
 signal corrected(pos: Vector3)
+## We are on tower floor `floor_num`; `layout` is the server's floor (empty: the phone runs it).
+signal tower_entered(floor_num: int, layout: Dictionary)
+## The server said no to the stairs / the gate (no key, not there yet...).
+signal tower_refused(message: String)
+## Monsters that moved: [[id, x, z, fx, fz, moving], ...]
+signal mobs_moved(list: Array)
+## What happened on the floor this tick: [{k: "tele" | "hit" | "die" | "hurt" | ...}, ...]
+signal floor_events(list: Array)
 
 const SEND_EVERY := 1.0 / 15.0  # position reports per second while moving
 
@@ -30,6 +39,7 @@ var _send_t := 0.0
 var _last_sent := {}
 var _pending_login := {}
 var _kick_reason := ""
+var _want_floor := 0
 
 
 func _init() -> void:
@@ -86,10 +96,32 @@ func enter_camp() -> void:
 		net.send({"type": "zone", "zone": "camp"})
 
 
+## The gate in the camp, or the stairs up. The answer comes as tower_entered / tower_refused.
 func enter_tower(floor_num: int) -> void:
 	if logged:
-		clear_heroes()
+		_want_floor = floor_num
 		net.send({"type": "zone", "zone": "tower", "floor": floor_num})
+
+
+## On a floor the server runs: a swing toward `aim`, the spin, a potion, taking the key.
+func attack(aim: Vector3) -> void:
+	if logged:
+		net.send({"type": "attack", "fx": snappedf(aim.x, 0.01), "fz": snappedf(aim.z, 0.01)})
+
+
+func skill() -> void:
+	if logged:
+		net.send({"type": "skill"})
+
+
+func potion() -> void:
+	if logged:
+		net.send({"type": "potion"})
+
+
+func take_key() -> void:
+	if logged:
+		net.send({"type": "key"})
 
 
 ## The character, as the game saves it (GameState.to_dict).
@@ -145,8 +177,18 @@ func _on_message(m: Dictionary) -> void:
 			corrected.emit(Vector3(float(m["x"]), 0, float(m["z"])))
 		"zone":
 			_last_sent = {}
-			if m.get("zone") == "camp":
+			if m.has("refused"):
+				tower_refused.emit(str(m["refused"]))
+			elif m.get("zone") == "camp":
 				corrected.emit(Vector3(float(m["x"]), 0, float(m["z"])))
+			else:
+				clear_heroes()
+				var layout = m.get("floor")
+				tower_entered.emit(_want_floor, layout if layout is Dictionary else {})
+		"mobs":
+			mobs_moved.emit(m.get("m", []))
+		"ev":
+			floor_events.emit(m.get("e", []))
 
 
 func _on_state(m: Dictionary) -> void:

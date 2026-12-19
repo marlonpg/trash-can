@@ -58,6 +58,39 @@ func generate(p_cols: int, p_rows: int, rng: RandomNumberGenerator, braid_chance
 	}
 
 
+## The same dictionary as generate(), from a floor the server made (online, see
+## server/.../Maze.java): walls as rows of "0"/"1", start / key / door cells.
+func from_layout(d: Dictionary) -> Dictionary:
+	cols = int(d["cols"])
+	rows = int(d["rows"])
+	v_walls = []
+	for line in d["v"]:
+		var row := []
+		for ch in str(line):
+			row.append(ch == "1")
+		v_walls.append(row)
+	h_walls = []
+	for line in d["h"]:
+		var row := []
+		for ch in str(line):
+			row.append(ch == "1")
+		h_walls.append(row)
+	var start := Vector2i(int(d["start"][0]), int(d["start"][1]))
+	var cells: Array = []
+	for r in rows:
+		for c in cols:
+			cells.append(Vector2i(c, r))
+	return {
+		"walls": _wall_boxes(),
+		"start": start,
+		"key": Vector2i(int(d["key"][0]), int(d["key"][1])),
+		"door": Vector2i(int(d["door"][0]), int(d["door"][1])),
+		"cells": cells,
+		"dist_from_start": _distances(start),
+		"size": Vector2(cols * CELL_SIZE, rows * CELL_SIZE),
+	}
+
+
 static func cell_center(cell: Vector2i) -> Vector3:
 	return Vector3((cell.x + 0.5) * CELL_SIZE, 0.0, (cell.y + 0.5) * CELL_SIZE)
 

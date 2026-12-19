@@ -106,6 +106,14 @@ var _grab_tick := 0.0
 var _grab_taken := 0.0
 ## Attack being wound up by _attack() (see there).
 var _pending: Dictionary = {}
+## Online, on a floor the server runs (server/.../Monster.java): no AI here, the monster only
+## shows what the server says (net_update / net_telegraph / net_hit / net_die).
+var net_id := -1
+## XP the server gave for it (read by main.gd when it dies).
+var net_xp := 0
+var _net_pos := Vector3.ZERO
+var _net_face := Vector3.ZERO
+var _net_cull_t := 0.0
 
 
 ## Must be called before adding the monster to the scene tree.
@@ -433,6 +441,9 @@ const ANIM_CULL := 30.0
 func _physics_process(delta: float) -> void:
 	if dead:
 		return
+	if net_id >= 0:
+		_net_step(delta)
+		return
 	_attack_timer = max(0.0, _attack_timer - delta)
 	_dash_cooldown = max(0.0, _dash_cooldown - delta)
 	if _stun > 0.0:
@@ -505,6 +516,77 @@ func _physics_process(delta: float) -> void:
 		if off.length() > leash:
 			global_position = home + off.limit_length(leash)
 	_update_model_anim(delta)
+
+
+# ------------------------------------------------------------------ online (server-run floors)
+
+## Where the server says it is (sent ~20 times a second while it moves).
+func net_update(pos: Vector3, face: Vector3) -> void:
+	_net_pos = pos
+	if face.length_squared() > 0.01:
+		_net_face = face
+
+
+## Glides toward the server's position (the server is ahead by a tick or two: smooth, no snap).
+func _net_step(delta: float) -> void:
+	if _net_pos == Vector3.ZERO:
+		_net_pos = global_position
+	var to := _net_pos - global_position
+	to.y = 0.0
+	if to.length() > 4.0:
+		global_position = Vector3(_net_pos.x, 0, _net_pos.z)
+		velocity = Vector3.ZERO
+	else:
+		var step := to * minf(1.0, delta * 12.0)
+		global_position += step
+		velocity = step / maxf(delta, 0.001)
+	if _winding_up:
+		_face(_attack_dir)
+	elif _net_face != Vector3.ZERO:
+		_face(_net_face)
+	_net_cull_t -= delta
+	if _net_cull_t <= 0.0 and _anim:
+		_net_cull_t = 0.3
+		var p = _player()
+		_anim.active = p == null or global_position.distance_to(p.global_position) < ANIM_CULL
+	_update_model_anim(delta)
+
+
+## The server started an attack: its marker on the ground and the wind-up pose.
+func net_telegraph(shape: String, reach: float, width: float, dir: Vector3, t: float, anim: String) -> void:
+	if hidden:
+		set_hidden(false)
+	_attack_dir = dir
+	_winding_up = true
+	if shape == "line":
+		Telegraph.line(get_parent(), global_position, dir, reach, width, t)
+	else:
+		Telegraph.cone(get_parent(), global_position, dir, reach, width, t)
+	_windup_pose(t, anim)
+	get_tree().create_timer(t, false).timeout.connect(func(): _winding_up = false)
+
+
+## The server says it was hit: the numbers, the blood, the flash (no knockback: the server moves it).
+func net_hit(amount: float, crit: bool, new_hp: float) -> void:
+	if dead:
+		return
+	if hidden:
+		set_hidden(false)
+	hp = new_hp
+	health_changed.emit(maxf(hp, 0.0), max_hp)
+	var txt := str(int(amount)) + ("!" if crit else "")
+	FX.floating_text(get_parent(), global_position + Vector3(0, 2.0, 0), txt, Color(1, 0.85, 0.25) if crit else Color.WHITE, 72 if crit else 48, crit)
+	_update_hp_bar()
+	_flash()
+	_impact(amount, crit)
+
+
+func net_die(xp: int) -> void:
+	if dead:
+		return
+	net_xp = xp
+	hp = 0.0
+	_die()
 
 
 ## Comes out of hiding; ambushers strike at once.

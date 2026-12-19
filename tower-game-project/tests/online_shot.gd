@@ -1,6 +1,7 @@
 ## Screenshots of online play (needs a running server and a window):
 ##   godot --path . -s res://tests/online_shot.gd -- 127.0.0.1:7777 C:/path/to/folder
-## login.png: the title screen; camp_online.png: another player next to our hero.
+## login.png: the title screen; camp_online.png: another player next to our hero;
+## floor_online.png: floor 1 as the server runs it, with its ants coming at us.
 extends SceneTree
 
 const Online := preload("res://scripts/net/online.gd")
@@ -68,5 +69,35 @@ func _run() -> void:
 	main.hud.toast("Online: %d other player(s) here" % main.online.remote_count(), Color(0.6, 0.85, 1.0))
 	await _shot("camp_online.png")
 	other.logout()
+	# floor 1 from the server: walk toward the nearest ants and let them come
+	main._on_gate_chosen(1)
+	await _wait(func(): return main.net_floor)
+	var end := Time.get_ticks_msec() + 15000
+	while Time.get_ticks_msec() < end:
+		var near := 99.0
+		var target = null
+		for e in main._net_mobs.values():
+			if is_instance_valid(e) and e != main._guardian:
+				var d: float = e.global_position.distance_to(main.player.global_position)
+				if d < near:
+					near = d
+					target = e
+		if target == null or near < 4.0:
+			break
+		main._forest.update_flow(target.global_position)
+		var dir: Vector3 = main._forest.flow_dir(main.player.global_position)
+		if dir == Vector3.ZERO:
+			dir = (target.global_position - main.player.global_position).normalized()
+		var mv := dir.rotated(Vector3.UP, -main.FX.CAM_YAW)
+		main.hud.touch.move_vector = Vector2(mv.x, mv.z)
+		await physics_frame
+	main.hud.touch.move_vector = Vector2.ZERO
+	for i in 50:
+		await physics_frame
+	main.hud.touch.attack_held = true
+	for i in 25:
+		await physics_frame
+	main.hud.touch.attack_held = false
+	await _shot("floor_online.png")
 	main.online.logout()
 	quit()

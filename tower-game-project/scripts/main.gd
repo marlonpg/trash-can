@@ -186,6 +186,9 @@ var _lightning_timer := 12.0
 var online: Online
 var _login: LoginScreen
 var _remote_root: Node3D
+## This floor is run by the server (online, phase 2): its monsters are puppets (net_id -> Enemy).
+var net_floor := false
+var _net_mobs := {}
 
 
 func _ready() -> void:
@@ -384,6 +387,7 @@ func _setup_environment() -> void:
 func enter_camp() -> void:
 	if camp_ui.is_open():
 		camp_ui.close_panel()
+	_set_net_floor(false)
 	floor_num = 0
 	in_camp = true
 	has_key = false
@@ -450,8 +454,10 @@ func _test_sets() -> Array:
 
 func _on_gate_chosen(n: int) -> void:
 	camp_ui.close_panel()
-	if online:
-		online.enter_tower(n)
+	if online and online.logged:
+		_transitioning = true
+		online.enter_tower(n)  # the floor starts when the server answers (_on_tower_entered)
+		return
 	start_floor(n)
 
 
@@ -493,6 +499,10 @@ func go_online(host: String, username: String, password: String, register: bool)
 		online.corrected.connect(func(p: Vector3):
 			player.global_position = p
 			player.velocity = Vector3.ZERO)
+		online.tower_entered.connect(_on_tower_entered)
+		online.tower_refused.connect(_on_tower_refused)
+		online.mobs_moved.connect(_on_mobs_moved)
+		online.floor_events.connect(_on_floor_events)
 	online.login(host, username, password, register)
 
 
@@ -530,6 +540,81 @@ func _on_online_lost(reason: String) -> void:
 		_login.show_status(reason, true)
 
 
+## The server let us onto floor `n` (the gate or the stairs). With a layout it runs the floor.
+func _on_tower_entered(n: int, layout: Dictionary) -> void:
+	if floor_num > 0:
+		hud.toast("You climb the stairs...", Color(0.7, 0.85, 1))
+	start_floor(n, layout)
+	if net_floor:
+		player.net_status(float(layout.get("hp", player.hp)), float(layout.get("max", player.max_hp)), {})
+
+
+func _on_tower_refused(message: String) -> void:
+	_transitioning = false
+	hud.toast(message, Color(1, 0.5, 0.4))
+
+
+## Online floors: the monsters are the server's; swings, the spin and our life go through it.
+func _set_net_floor(on: bool) -> void:
+	net_floor = on
+	_net_mobs.clear()
+	player.remote_hp = on
+	player.net_attack = online.attack if on else Callable()
+	player.net_skill = online.skill if on else Callable()
+
+
+## [id, type, level, champion, x, z, hp, max hp] for every monster of the server's floor.
+func _spawn_net_mobs(layout: Dictionary) -> void:
+	var guardian_id := int(layout.get("guardian", -1))
+	for m in layout.get("mobs", []):
+		var e = _spawn_enemy(str(m[1]), Vector3(float(m[4]), 0, float(m[5])), str(m[3]), int(m[2]))
+		e.net_id = int(m[0])
+		e.max_hp = float(m[7])
+		e.hp = float(m[6])
+		_net_mobs[e.net_id] = e
+		if e.net_id == guardian_id:
+			_guardian = e
+
+
+func _on_mobs_moved(list: Array) -> void:
+	for m in list:
+		var e = _net_mobs.get(int(m[0]))
+		if e != null and is_instance_valid(e):
+			e.net_update(Vector3(float(m[1]), 0, float(m[2])), Vector3(float(m[3]), 0, float(m[4])))
+
+
+func _on_floor_events(list: Array) -> void:
+	if not net_floor:
+		return
+	for ev in list:
+		var e = _net_mobs.get(int(ev.get("id", -1)))
+		if e != null and not is_instance_valid(e):
+			e = null
+		match str(ev.get("k", "")):
+			"tele":
+				if e:
+					e.net_telegraph(str(ev["s"]), float(ev["r"]), float(ev["w"]), Vector3(float(ev["dx"]), 0, float(ev["dz"])), float(ev["t"]), str(ev["anim"]))
+			"hit":
+				if e:
+					e.net_hit(float(ev["a"]), ev.has("c"), float(ev["hp"]))
+			"die":
+				if e:
+					_net_mobs.erase(e.net_id)
+					e.net_die(int(ev["xp"]))
+			"hurt":
+				player.net_hurt(float(ev["a"]), float(ev["hp"]))
+			"heal":
+				player.net_heal(float(ev["a"]), float(ev["hp"]))
+			"you":
+				player.net_status(float(ev["hp"]), float(ev["max"]), ev.get("fx", {}))
+			"dead":
+				player.net_dead()
+			"key":
+				has_key = true
+				_set_door_unlocked()
+				hud.set_key_text(_key_hint())
+
+
 func _retreat_to_camp() -> void:
 	if in_camp or player.dead or _transitioning:
 		return
@@ -537,9 +622,13 @@ func _retreat_to_camp() -> void:
 	enter_camp()
 
 
-func start_floor(n: int) -> void:
+## `layout`: the floor the server made (online, see online.gd); empty = build and run it here.
+func start_floor(n: int, layout: Dictionary = {}) -> void:
 	if camp_ui.is_open():
 		camp_ui.close_panel()
+	_set_net_floor(not layout.is_empty())
+	if net_floor:
+		rng.seed = int(layout.get("seed", 0))  # the plants and props: the same for everyone
 	floor_num = n
 	in_camp = false
 	hud.set_camp_mode(false)
@@ -579,7 +668,7 @@ func start_floor(n: int) -> void:
 	if n == BOSS_FLOOR:
 		_build_boss_floor(info)
 	else:
-		_build_maze_floor(info)
+		_build_maze_floor(info, layout)
 	hud.minimap.setup(_forest)  # fresh fog of war for the new floor
 	_snap_camera()
 	atmosphere.fade_in()
@@ -599,11 +688,13 @@ func _level_at(dist: int, max_dist: int) -> int:
 	return lv[0] + int(t * (lv[1] - lv[0] + 1))
 
 
-func _build_maze_floor(info: Dictionary) -> void:
+func _build_maze_floor(info: Dictionary, layout: Dictionary = {}) -> void:
 	# floor 1 is the ants' maze; the open-forest floors use organic clearings and paths
-	var wild: bool = info.has("wilds")
+	var wild: bool = info.has("wilds") and layout.is_empty()
 	var maze: Dictionary
-	if wild:
+	if not layout.is_empty():
+		maze = FloorGenerator.new().from_layout(layout)
+	elif wild:
 		maze = WildsGenerator.new().generate(info["wilds"], rng)
 		_centers = maze["centers"]
 		_radii = maze["radius"]
@@ -635,6 +726,12 @@ func _build_maze_floor(info: Dictionary) -> void:
 		Forest.current = _forest
 		_forest.build_wilds(maze, theme, _water)
 		LevelArt.set_ground_masks(_ground_mat, _forest.trail_tex, _forest.water_tex, _forest.area, theme, _forest.walk_tex)
+	elif not layout.is_empty():
+		# the server grew this forest: build exactly its colliders, dress them with plants
+		_forest = Forest.new(_level, rng, _prop)
+		Forest.current = _forest
+		_forest.build_plan(layout["blobs"], maze["walls"], int(layout["cols"]), int(layout["rows"]), theme, _water)
+		LevelArt.set_ground_masks(_ground_mat, _forest.trail_tex, _forest.water_tex, _forest.area, theme)
 	else:
 		_build_forest(maze["walls"], info["cols"], info["rows"], theme, true, [maze["start"], maze["key"], maze["door"]])
 	_build_water()
@@ -645,6 +742,12 @@ func _build_maze_floor(info: Dictionary) -> void:
 	_build_arrival(_center(maze["start"]))
 
 	_build_door(_center(maze["door"]))
+	if not layout.is_empty():
+		_spawn_net_mobs(layout)
+		_spawn_remains_if_here()
+		hud.set_key_text(_key_hint())
+		hud.toast(info["intro"], Color(0.75, 0.68, 0.6), 4.0)
+		return
 	var dist: Dictionary = maze["dist_from_start"]
 	var max_dist := 0
 	for c in dist:
@@ -1103,7 +1206,7 @@ func _on_boss_summon(count: int, center: Vector3) -> void:
 func _physics_process(_delta: float) -> void:
 	if player == null:
 		return
-	if online and in_camp:
+	if online and (in_camp or net_floor):
 		online.report(player.global_position, player.facing(), player.move_input.length() > 0.1)
 	if _login:  # typing a name, not walking
 		player.move_input = Vector2.ZERO
@@ -1533,6 +1636,8 @@ func _check_door() -> void:
 			state.curupira_defeated = true
 			state.save()
 			hud.show_overlay("THE JUNGLE IS FREE", "Curupira has fallen. The jungle floors are conquered.\nThe stairs above are still sealed... for now.\n(End of the current content — more floors coming)", "Return to the camp", Color(0.95, 0.75, 0.3))
+		elif online and online.logged:
+			online.enter_tower(floor_num + 1)  # the server checks the key and where we stand
 		else:
 			hud.toast("You climb the stairs...", Color(0.7, 0.85, 1))
 			start_floor(floor_num + 1)
@@ -1552,7 +1657,10 @@ func _use_potion() -> void:
 	if player.dead or player.hp >= player.max_hp:
 		return
 	state.potions -= 1
-	player.heal(player.max_hp * 0.45)
+	if net_floor:
+		online.potion()  # the server heals us (net_heal)
+	else:
+		player.heal(player.max_hp * 0.45)
 	Juice.sfx("potion", player.global_position)
 	Juice.burst(_level, player.global_position + Vector3(0, 1.0, 0), Color(1, 0.3, 0.35), 16, 2.5, 1.0, true)
 	state.notify()
@@ -1576,7 +1684,7 @@ func _refresh_inventory() -> void:
 
 func _on_enemy_died(e) -> void:
 	# XP shrinks for monsters far below your level (Diablo 2 rule, see BALANCE.md)
-	var xp := maxi(1, roundi(e.xp_reward * GameData.xp_level_factor(state.level, e.level)))
+	var xp: int = e.net_xp if e.net_id >= 0 else maxi(1, roundi(e.xp_reward * GameData.xp_level_factor(state.level, e.level)))
 	player.add_xp(xp)
 	FX.floating_text(_level, e.global_position + Vector3(0, 2.6, 0), "+%d xp" % xp, Color(0.75, 0.6, 1.0), 32)
 	var is_boss: bool = e.behavior == "boss"
@@ -1599,7 +1707,7 @@ func _on_enemy_died(e) -> void:
 		if rng.randf() < 0.4:
 			extra.append({"type": "jewel", "jewel": GameData.roll_jewel(e.level, rng)})
 		_spawn_loot(extra, e.global_position)
-		if e.champion == "ardente":
+		if e.champion == "ardente" and not net_floor:  # (online: not run by the server yet)
 			_spawn_fire(e.global_position)
 	_refresh_inventory()  # durability changes with every hit
 	if is_boss:
@@ -1653,6 +1761,8 @@ func _on_pickup_collected(p) -> void:
 			Juice.sfx("levelup", null, -2.0, 0.0)
 			Juice.burst(_level, p.global_position + Vector3(0, 0.5, 0), Color(1, 0.85, 0.3), 24, 4.0, 1.0, true)
 			has_key = true
+			if net_floor:
+				online.take_key()
 			_set_door_unlocked()
 			hud.set_key_text(_key_hint())
 			hud.toast("You found the KEY!", Color(1, 0.9, 0.3))
