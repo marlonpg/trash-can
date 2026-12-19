@@ -9,7 +9,8 @@ extends RefCounted
 ##   cells            Array[Vector2i]   one per clearing: Vector2i(index, 0)
 ##   centers          {cell: Vector3}   where the clearing is
 ##   radius           {cell: float}     how big it is (m)
-##   start/key/door   cells (key = farthest from the start, door = farthest from the key)
+##   start/key/door   cells (key = farthest from the start, door = deep in, away from the key:
+##                                     FloorGenerator.pick_door)
 ##   dist_from_start  {cell: hops}
 ##   size             Vector2           map size (m)
 ##   walk             Image (L8)        walkable mask, WALK_PPM pixels per metre
@@ -17,6 +18,7 @@ extends RefCounted
 ## Params (FLOORS entry, "wilds" dictionary): size, glades, glade_radius [min, max],
 ## path_width [min, max] (half width, m), loops (0..1).
 
+const FloorGenerator := preload("res://scripts/floor_generator.gd")
 const WALK_PPM := 2.0
 const MARGIN := 7.0  # forest all around the edge of the map
 
@@ -117,14 +119,14 @@ func generate(params: Dictionary, rng: RandomNumberGenerator) -> Dictionary:
 			adj[l[0]].append(l[1])
 			adj[l[1]].append(l[0])
 
-	# 4. start near a corner of the map, key at the far end, door far from the key
+	# 4. start near a corner of the map, key at the far end, stairs deep in and away from the key
 	var start := 0
 	for i in pos.size():
 		if rad[i] >= 3.2 and pos[i].x + pos[i].z < pos[start].x + pos[start].z:
 			start = i
 	var dist := _hops(adj, start)
 	var key := _farthest(dist, [start])
-	var door := _farthest(_hops(adj, key), [start, key])
+	var door: int = FloorGenerator.pick_door(dist, _hops(adj, key), [start, key])
 
 	# 5. walkable mask
 	var walk := Image.create(int(size.x * WALK_PPM), int(size.y * WALK_PPM), false, Image.FORMAT_L8)

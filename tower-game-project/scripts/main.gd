@@ -153,6 +153,8 @@ const NAME_SHOW_DIST := 5.5  # camp NPC name labels fade in inside this radius
 
 var _level: Node3D
 var _door: Node3D
+## The stairs you came up by: the hero steps out of them at the start of every floor.
+var _arrival: Node3D
 var _door_open := false
 var _cells: Array = []
 var _secret_found := false
@@ -332,6 +334,7 @@ func enter_camp() -> void:
 	in_camp = true
 	has_key = false
 	_door = null
+	_arrival = null
 	_boss = null
 	_transitioning = false
 	if _level:
@@ -504,8 +507,7 @@ func _build_maze_floor(info: Dictionary) -> void:
 	var plain: Array = maze["cells"].filter(func(c): return not landmarks.any(func(l): return l["cell"] == c))
 	_decorate(plain, theme)
 
-	player.global_position = _center(maze["start"])
-	player.velocity = Vector3.ZERO
+	_build_arrival(_center(maze["start"]))
 
 	_build_door(_center(maze["door"]))
 	var dist: Dictionary = maze["dist_from_start"]
@@ -590,8 +592,7 @@ func _build_boss_floor(info: Dictionary) -> void:
 	for p in [Vector2(2, 2), Vector2(3, 2), Vector2(2, 3), Vector2(3, 3)]:
 		_build_totem(Vector3(p.x * s, 0, p.y * s))
 
-	player.global_position = FloorGenerator.cell_center(Vector2i(2, 4))
-	player.velocity = Vector3.ZERO
+	_build_arrival(FloorGenerator.cell_center(Vector2i(2, 4)))
 
 	_dist_from_start = {}
 	_boss = Curupira.new()
@@ -882,6 +883,26 @@ func _build_door(pos: Vector3) -> void:
 	_door = StairsGate.build(_level, pos, facing, DOOR_LOCKED, "STAIRS UP")
 
 
+## The stairs down, where the hero arrives: the same outcrop as the way up, set into the forest
+## wall of the starting clearing, with the hero standing on its steps, facing into the floor.
+## Its runes are cold and unlit (it is only a landmark: RETURN TO CAMP is the way back).
+func _build_arrival(pos: Vector3) -> void:
+	var facing := Vector3.BACK
+	if _forest:
+		var cam_fwd := Vector3(-sin(FX.CAM_YAW), 0, -cos(FX.CAM_YAW))
+		var spot: Dictionary = _forest.edge_spot(pos, cam_fwd)
+		pos = spot["pos"]
+		facing = spot["facing"]
+		_forest.clear_props(pos, facing, 3.2)
+	_arrival = StairsGate.build(_level, pos, facing, ARRIVAL_RUNES)
+	(_arrival.get_meta("rune_light") as OmniLight3D).visible = false
+	player.global_position = pos + facing * ARRIVAL_STEP
+	player.velocity = Vector3.ZERO
+	player._face(facing)
+
+
+const ARRIVAL_STEP := 2.4  # m in front of the doorway: on the steps, clear of the rock
+const ARRIVAL_RUNES := Color(0.3, 0.32, 0.36)
 const DOOR_LOCKED := Color(0.9, 0.12, 0.06)
 const DOOR_OPEN := Color(0.35, 0.65, 1.0)
 

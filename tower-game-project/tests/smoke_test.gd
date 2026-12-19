@@ -168,6 +168,14 @@ func _process(_delta: float) -> bool:
 			wait = 3
 		4:
 			check(not main.in_camp and main.floor_num == 1, "Tower Gate leads to floor 1")
+			var arr: Node3D = main._arrival
+			check(arr != null and is_instance_valid(arr), "floor 1 has the stairs you arrive by")
+			if arr:
+				var out: Vector3 = main.player.global_position - arr.global_position
+				out.y = 0
+				check(out.length() < main.ARRIVAL_STEP + 0.5 and out.normalized().dot(arr.global_transform.basis.z) > 0.9, "the hero steps out right in front of the arrival stairs")
+				check(main.player.facing().dot(arr.global_transform.basis.z) > 0.9, "the hero faces away from the arrival stairs, into the floor")
+				check(arr.global_position.distance_to(main._door.global_position) > 15.0, "the stairs up are far from the arrival (%.0f m)" % arr.global_position.distance_to(main._door.global_position))
 			var ants := 0
 			var tityus = null
 			for x in enemies():
@@ -1163,6 +1171,21 @@ func test_minimap() -> void:
 	var f0 = main._forest
 	check(not f0._nav_blocked(door.global_position) and f0._nav_blocked(door.global_position - fwd * 1.6), "the stairs are set into the forest wall, on open ground")
 	check(fwd.dot(Vector3(1, 0, 1).normalized()) > -0.2, "the doorway faces the camera side (the rock never hides the hero)")
+	# the way up is always deep in the floor, never near the start (maze and wilds, many seeds)
+	var near_doors := 0
+	var grng := RandomNumberGenerator.new()
+	for seed in 40:
+		grng.seed = seed
+		var mz: Dictionary = main.FloorGenerator.new().generate(6, 6, grng, 0.22)
+		var wl: Dictionary = main.WildsGenerator.new().generate(main.FLOORS[2]["wilds"], grng)
+		for m in [mz, wl]:
+			var deepest := 0
+			for c in m["dist_from_start"]:
+				deepest = maxi(deepest, m["dist_from_start"][c])
+			var dd: int = m["dist_from_start"][m["door"]]
+			if m["door"] == m["start"] or m["door"] == m["key"] or dd < ceili(deepest * 0.6):
+				near_doors += 1
+	check(near_doors == 0, "the stairs up are always deep in the floor, never by the start (%d bad of 80)" % near_doors)
 	print("Minimap")
 	var mm = main.hud.minimap
 	check(mm.visible and mm._forest == main._forest, "the minimap is on in the tower")

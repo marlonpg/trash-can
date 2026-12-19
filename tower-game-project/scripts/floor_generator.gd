@@ -37,8 +37,7 @@ func generate(p_cols: int, p_rows: int, rng: RandomNumberGenerator, braid_chance
 	var start := Vector2i(0, 0)
 	var dist_from_start := _distances(start)
 	var key_cell := _farthest(dist_from_start, [])
-	var dist_from_key := _distances(key_cell)
-	var door_cell := _farthest(dist_from_key, [start])
+	var door_cell: Vector2i = pick_door(dist_from_start, _distances(key_cell), [start, key_cell])
 
 	var cells: Array = []
 	for r in rows:
@@ -124,6 +123,36 @@ func _distances(from: Vector2i) -> Dictionary:
 					dist[n] = dist[cur] + 1
 					queue.append(n)
 	return dist
+
+
+## The stairs up: deep in the floor, never near where the hero arrives. Only cells in the far
+## part of the floor (at least DOOR_DEPTH of the deepest walk from the start) qualify; of those,
+## the one farthest from the key, so the climb is start -> key -> back across to the stairs.
+## Works on maze cells (Vector2i) and on wilds clearings (int) alike.
+const DOOR_DEPTH := 0.6
+
+
+static func pick_door(dist_start: Dictionary, dist_key: Dictionary, exclude: Array) -> Variant:
+	var deepest := 0
+	for c in dist_start:
+		deepest = maxi(deepest, int(dist_start[c]))
+	var need := ceili(deepest * DOOR_DEPTH)
+	var best: Variant = null
+	var best_score := -1
+	for c in dist_start:
+		if c in exclude or int(dist_start[c]) < need:
+			continue
+		# farthest from the key first, then deeper from the start
+		var score: int = int(dist_key.get(c, 0)) * 1000 + int(dist_start[c])
+		if score > best_score:
+			best_score = score
+			best = c
+	if best == null:  # tiny floor: anything but the start
+		for c in dist_start:
+			if c != exclude[0] and int(dist_start[c]) > best_score:
+				best_score = int(dist_start[c])
+				best = c
+	return best
 
 
 func _farthest(dist: Dictionary, exclude: Array) -> Vector2i:

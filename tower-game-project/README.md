@@ -21,7 +21,9 @@ Walk up to someone and the ATTACK button becomes **TALK** (or **CLIMB** at the g
 
 Floor 1 is a random maze (the ants' nest); floors 2-4 are open jungle: clearings of different
 sizes joined by winding trails, Path of Exile style. There are no walls: the edges are thickets,
-trees and boulders. Each floor's **boss** guards the key in the farthest clearing. Numbers and
+trees and boulders. You arrive on the steps of the stairs you came up by. Each floor's **boss**
+guards the key in the farthest clearing, and the **stairs up** are always deep in the floor
+(at least 60% of the longest walk from the start) and as far from the key as possible. Numbers and
 formulas are in [`BALANCE.md`](BALANCE.md).
 
 | Floor | Monsters | Boss |

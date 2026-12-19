@@ -88,7 +88,9 @@ piranha, jacaré and onça never poison; the poraquê stuns with electricity, no
 | XP kept | 81% | 62% | 43% | 24% | 5% |
 
 **Floors** (the fauna of the Brazilian Amazon, from the forest floor up). Every floor's boss guards
-the KEY in the farthest cell / clearing; monsters get stronger deeper in.
+the KEY in the farthest cell / clearing; monsters get stronger deeper in. The stairs up are in a
+cell at least 60% of the deepest walk from the start (`FloorGenerator.DOOR_DEPTH`), the one of
+those farthest from the key. The hero arrives in front of the stairs down, in the start cell.
 
 | Floor | Monster levels | Layout |
 |---|---|---|
