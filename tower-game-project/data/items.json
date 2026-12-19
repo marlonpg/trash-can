@@ -198,7 +198,8 @@
    "slot": "weapon",
    "name": "Foice",
    "model": "foice",
-   "damage": 1.0,
+   "damage": 2.0,
+   "min_level": 10,
    "desc": "Foice"
   }
  ]
