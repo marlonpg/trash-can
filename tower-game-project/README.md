@@ -11,7 +11,7 @@ people trapped there. The only way out is to climb the tower.
 ### The cave camp (hub)
 | Who | What |
 |---|---|
-| **Arumã**, o ferreiro (the blacksmith) | Repairs your weapon; upgrades any weapon or armor piece with jewels (+1…+15). +7 shines, +11 gleams, +15 blazes; a full Couro or Ferro set at +11 / +15 gives an aura |
+| **Arumã**, o ferreiro (the blacksmith) | Repairs your weapon (upgrades are done in the inventory, see below) |
 | **Ubirajara**, o comerciante (the trader) | Sells items (restocks after each climb), shown next to your inventory: drag or double-tap to buy, right-click or drag to his panel to sell |
 | **Potira**, a curandeira (the healer) | Heals for free; sells potions (25 gold) |
 | **The Tower Gate** | Start on any floor you have already reached |
@@ -61,6 +61,13 @@ formulas are in [`BALANCE.md`](BALANCE.md).
 - Tuning: torch size and brightness are `TORCH_RANGE`/`TORCH_ENERGY` in `player.gd`. Darkness and fog are in `_setup_environment()` in `main.gd`.
 
 ### Jewel upgrades (Mu Online style)
+Drag an upgrade jewel from the bag onto a weapon or armor piece (worn or in the bag): **one jewel
+per drop**, anywhere, no blacksmith needed. The item card says which jewel its next + needs.
+The wrong jewel is refused with what it needs. Crafting jewels work the same way. Each result has
+its own sound: a jewel ringing as it drops, a magical bloom when it works, a dull fall when it
+fails, a shatter when the item is destroyed (`tools/bake_sfx.gd`). +7 shines, +11 gleams,
++15 blazes; a full Couro or Ferro set at +11 / +15 gives an aura.
+
 | Level | Jewel | Chance | If it fails |
 |---|---|---|---|
 | +0 → +6 | Lapis of Dawn (blue) | 100% | nothing |
@@ -206,7 +213,7 @@ What it found, and the rules that came out of it (the smoke test guards them):
 | `scripts/main.gd` | Game manager: camp and tower flow, floors, spawning, loot, events |
 | `scripts/game_state.gd` | **Everything the player owns** plus all shop, blacksmith and upgrade rules, and saving |
 | `scripts/camp.gd` | Builds the cave camp (campfire, NPCs, Tower Gate) |
-| `scripts/camp_ui.gd` | Touch-friendly panels for the blacksmith, trader, healer and gate |
+| `scripts/camp_ui.gd` | Touch-friendly panels for the inventory (jewels by drag and drop), blacksmith, trader, healer and gate |
 | `scripts/floor_generator.gd` | Procedural maze generator (floor 1) |
 | `scripts/wilds_generator.gd` | Organic layouts for floors 2-4: clearings and wandering paths |
 | `scripts/forest.gd` | Dresses a layout as jungle: thicket colliders, trees, trails, ponds, camera fade |

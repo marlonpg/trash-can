@@ -18,6 +18,7 @@ var _skip := 0
 func _initialize() -> void:
 	Engine.max_fps = 60
 	OS.set_environment("TOWER_SAVE_PATH", TEST_SAVE)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_SAVE))  # fresh every run
 	var args := OS.get_cmdline_user_args()
 	if args.size() > 0:
 		out_dir = args[0]

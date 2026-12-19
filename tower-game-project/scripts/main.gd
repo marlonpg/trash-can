@@ -1734,6 +1734,7 @@ func activate_altar() -> void:
 		"esquecido":
 			if rng.randf() < 0.5:
 				_spawn_pickup("jewel", {"jewel": GameData.roll_jewel(floor_item_level(floor_num), rng)}, _altar.global_position + Vector3(0, 0, 1.2))
+				Juice.sfx("jewel_drop", _altar.global_position, 2.0, 0.03)
 				def = def.duplicate()
 				def["msg"] = "Under the altar, a forgotten jewel glimmers."
 			else:

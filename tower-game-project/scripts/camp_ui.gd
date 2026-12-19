@@ -19,6 +19,7 @@ const Camp := preload("res://scripts/camp.gd")
 const GameState := preload("res://scripts/game_state.gd")
 const HeroPreview := preload("res://scripts/hero_preview.gd")
 const UiTheme := preload("res://scripts/ui_theme.gd")
+const Juice := preload("res://scripts/juice.gd")
 
 ## Mu Online style item squares: one item = one square with its icon.
 const SLOT_PX := 64
@@ -906,8 +907,8 @@ func _build_tip() -> void:
 	var key = _sel["key"]
 	var worn_now: Dictionary = state.equipment.get(GameData.item_slot(item), {}) if where != "worn" else {}
 	_card(_tip_box, item, worn_now)
-	if _current == "blacksmith" and where in ["bag", "worn"] and GameData.can_upgrade(item):
-		_tip_box.add_child(_label("← Arumã can upgrade this", 13, GOLD))
+	if where in ["bag", "worn"]:
+		_upgrade_hint(item)
 	if where != "worn":
 		if worn_now.is_empty():
 			_tip_box.add_child(_label("You wear nothing there", 13, DIM))
@@ -953,8 +954,6 @@ func _build_tip() -> void:
 			btn.disabled = bt[2]
 			hb.add_child(btn)
 		_tip_box.add_child(hb)
-	if where in ["bag", "worn"]:
-		_craft_row(item, where, key)
 
 
 ## An item's card: name, kind and base stat, durability, affixes, set. With `vs` (the item worn
@@ -1016,8 +1015,8 @@ func _jewel_tip(id: String, where: String) -> void:
 	var d := _label(j["desc"], 15, PARCHMENT)
 	_wrap(d, TIP_W - 28.0)
 	_tip_box.add_child(d)
-	var how := "Drag it onto an item (bag or worn) to use it, or pick the item and tap its button." if j["kind"] == "craft" \
-		else "Arumã the blacksmith uses it to upgrade your weapon."
+	var how := "Drag it onto an item (bag or worn): one jewel per drop." if j["kind"] == "craft" \
+		else "Drag it onto a weapon or armor piece (bag or worn) to upgrade it: one jewel per drop."
 	var h := _label(how, 13, DIM)
 	_wrap(h, TIP_W - 28.0)
 	_tip_box.add_child(h)
@@ -1026,26 +1025,22 @@ func _jewel_tip(id: String, where: String) -> void:
 		_tip_box.add_child(b)
 
 
-## Crafting jewels (Path of Exile orbs / Mu's Jewel of Life) owned, as buttons that use one on
-## the selected item. A jewel that can't work on it is greyed out.
-func _craft_row(item: Dictionary, where: String, key) -> void:
-	var owned: Array = GameData.jewels_of("craft").filter(func(id): return state.jewels.get(id, 0) > 0)
-	if owned.is_empty():
+## The next upgrade of a weapon or armor piece: which jewel to drop on it, the chance and the risk.
+func _upgrade_hint(item: Dictionary) -> void:
+	var info: Dictionary = state.upgrade_info(item)
+	if info.get("maxed", false):
+		if not info.get("jewelry", false):
+			_tip_box.add_child(_label("Upgraded to the maximum", 13, GOLD))
 		return
-	_tip_box.add_child(_label("USE A JEWEL ON IT", 13, SECTION))
-	var flow := HFlowContainer.new()
-	flow.add_theme_constant_override("h_separation", 4)
-	flow.add_theme_constant_override("v_separation", 4)
-	_tip_box.add_child(flow)
-	for id in owned:
-		var j: Dictionary = GameData.JEWELS[id]
-		var btn := _small_button("%s ×%d" % [j["short"], state.jewels[id]], _do_craft.bind(where, key, id))
-		btn.custom_minimum_size = Vector2(96, 36)
-		btn.add_theme_color_override("font_color", j["color"])
-		var problem := GameData.craft_problem(item, id)
-		btn.disabled = problem != ""
-		btn.tooltip_text = j["desc"] if problem == "" else problem
-		flow.add_child(btn)
+	var j: Dictionary = GameData.JEWELS[info["jewel"]]
+	var risk := "safe"
+	if info["fail"] == "drop":
+		risk = "may drop a level"
+	elif info["fail"] == "destroy":
+		risk = "may be DESTROYED"
+	var l := _label("Upgrade +%d → +%d: drop a %s on it (%d%%, %d gold, %s) · you have %d" % [item["plus"], item["plus"] + 1,
+		j["name"], roundi(info["chance"] * 100.0), info["fee"], risk, info["have"]], 13, j["color"])
+	_tip_box.add_child(_wrap(l, TIP_W - 28.0))
 
 
 # ------------------------------------------------------------------ drag and drop
@@ -1125,6 +1120,9 @@ func _drop_action(data, where: String, key):
 				var target: Dictionary = state.item_at(where, key)
 				if not target.is_empty() and GameData.craft_problem(target, id) == "":
 					return _do_craft.bind(where, key, id)
+			if where in ["bag", "worn"] and GameData.JEWELS[id]["kind"] == "upgrade":
+				if GameData.can_upgrade(state.item_at(where, key)):
+					return _do_upgrade.bind(where, key, id)
 			if where == "vault" and _current == "vault":
 				return _do_move_jewel.bind(id, true)
 		elif data["from"] == "vjewel" and where == "bag" and _current == "vault":
@@ -1318,6 +1316,8 @@ func _do_craft(where: String, key, jewel: String) -> void:
 	var r: Dictionary = state.use_jewel(where, key, jewel, _craft_rng)
 	_sel = {"where": where, "key": key}  # show what it became
 	_set_result(r["message"], GameData.JEWELS[jewel]["color"] if r["ok"] else BAD)
+	if r["ok"]:
+		Juice.sfx("jewel_apply", null, 0.0, 0.03)
 
 
 func _do_stat(id: String, amount: int) -> void:
@@ -1334,64 +1334,44 @@ func _build_blacksmith() -> void:
 	_row("Your weapon: durability %d / %d" % [ceil(w["durability"]), w["max_durability"]], dur_color,
 		[["REPAIR (%d gold)" % cost if cost > 0 else "REPAIRED", _do_repair, cost == 0 or state.gold < cost]])
 
-	var target := _smith_target()
-	var item: Dictionary = target["item"]
-	_section("UPGRADE WITH JEWELS  —  tap a weapon or armor piece in your inventory")
-	var name_l := _label(GameData.weapon_label(item) if GameData.item_slot(item) == "weapon" else GameData.item_label(item), 24, GameData.RARITY_COLORS[item["rarity"]])
-	name_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_content.add_child(name_l)
-	_content.add_child(_label(("worn · " if target["where"] == "worn" else "in your bag · ") + GameData.item_kind_line(item), 15, DIM))
+	_section("UPGRADES")
+	var how := _label("\"You don't need me for that: drag a Lapis, Carnelian or Obsidian from your bag onto the weapon " +
+		"or armor piece itself. One jewel per drop.\"", 17, GOLD)
+	how.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_content.add_child(how)
 	_content.add_child(_label("Your upgrade jewels: " + GameData.jewel_summary(state.jewels, "upgrade"), 17, PARCHMENT))
-	var info: Dictionary = state.upgrade_info(item)
-	if info.get("jewelry", false):
-		_content.add_child(_label("\"Amulets and rings? Those I don't touch. Bring me steel or leather.\"", 18, GOLD))
-		return
-	if info.get("maxed", false):
-		_content.add_child(_label("This is at its maximum: +%d." % GameData.MAX_PLUS, 20, GOLD))
-		return
-	var jewel: Dictionary = GameData.JEWELS[info["jewel"]]
-	var risk := "Safe: cannot fail."
-	var risk_color := GOOD
-	if info["fail"] == "drop":
-		risk = "On failure: it DROPS one level."
-		risk_color = GOLD
-	elif info["fail"] == "destroy":
-		risk = "On failure: it is DESTROYED!"
-		risk_color = BAD
-	var need := _label("+%d  →  +%d      Needs 1 %s (you have %d) + %d gold" % [
-		item["plus"], item["plus"] + 1, jewel["name"], info["have"], info["fee"]], 20, jewel["color"])
-	need.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_content.add_child(need)
-	_row("Chance: %d%%.  %s" % [roundi(info["chance"] * 100.0), risk], risk_color,
-		[["UPGRADE", _do_upgrade, not info["can"]]])
 	var looks := _label("+7 shines brighter · +11 polished, with a rim of light · +15 blazing.\n" +
 		"A full Couro or Ferro set (helmet, armor, gloves, pants, boots) all at +11 gives an aura; at +15 a pillar of light.", 14, DIM)
 	looks.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_content.add_child(looks)
 
 
-## What the blacksmith works on: the item selected in the inventory (bag or worn) or the weapon.
-func _smith_target() -> Dictionary:
-	if _sel.get("where", "") in ["bag", "worn"]:
-		var it := _selected_item()
-		if not it.is_empty():
-			return {"where": _sel["where"], "key": _sel["key"], "item": it}
-	return {"where": "worn", "key": "weapon", "item": state.weapon}
-
-
 func _do_repair() -> void:
 	_done(state.repair(), "Arumã hammers the blade back into shape.")
 
 
-func _do_upgrade() -> void:
-	var t := _smith_target()
-	var r: Dictionary = state.upgrade(t["where"], t["key"])
-	if r["result"] == "destroyed":
-		_sel = {}
+## An upgrade jewel (Lapis / Carnelian / Obsidian) dropped on a weapon or armor piece: one try.
+## The wrong jewel for the item's current + is refused with what it needs.
+func _do_upgrade(where: String, key, jewel: String) -> void:
+	var item: Dictionary = state.item_at(where, key)
+	var info: Dictionary = state.upgrade_info(item)
+	if info.get("maxed", false):
+		_set_result("This can't be improved any further." if not info.get("jewelry", false) else "Amulets and rings can't be upgraded.", BAD)
+		return
+	if info["jewel"] != jewel:
+		_set_result("+%d → +%d needs a %s (that was %s)." % [item["plus"], item["plus"] + 1,
+			GameData.JEWELS[info["jewel"]]["name"], GameData.JEWELS[jewel]["name"]], BAD)
+		return
+	var r: Dictionary = state.upgrade(where, key)
+	_sel = {} if r["result"] == "destroyed" else {"where": where, "key": key}
 	var color := GOOD
 	match r["result"]:
 		"drop", "fail": color = GOLD
 		"destroyed", "error": color = BAD
+	# the jewel's verdict, heard: it works, it fizzles, or the item shatters
+	var sound: String = {"drop": "jewel_fail", "fail": "jewel_fail", "destroyed": "jewel_break"}.get(r["result"], "jewel_apply")
+	if r["result"] != "error":
+		Juice.sfx(sound, null, 0.0, 0.03)
 	_set_result(r["message"], color)
 	toast.emit(r["message"], color)
 	_save()

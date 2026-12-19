@@ -322,14 +322,11 @@ func _build_sounds() -> void:
 		return sin(TAU * (300.0 + 200.0 * sin(t * 60.0)) * t) * exp(-t * 6.0) * 0.35)
 	_sounds["click"] = _make(0.07, func(t: float, n: float) -> float:
 		return (sin(TAU * 420.0 * t) * 0.6 + n * 0.4) * exp(-t * 70.0) * 0.5)  # wooden UI tick
-	# loot drops you should HEAR (Path of Exile / Mu style): jewels shimmer, rares toll
-	_sounds["jewel_drop"] = _make(0.9, func(t: float, _n: float) -> float:
-		var notes := [1568.0, 2093.0, 2637.0, 3136.0]  # G6 C7 E7 G7, a rising sparkle
-		var i := mini(int(t / 0.07), 3)
-		var lt := t - i * 0.07
-		var bell := sin(TAU * notes[i] * t) + 0.35 * sin(TAU * notes[i] * 2.01 * t)
-		var shimmer := sin(TAU * 4186.0 * t) * 0.15 * (0.5 + 0.5 * sin(t * 60.0))
-		return (bell * exp(-lt * 9.0) * 0.32 + shimmer * exp(-t * 3.5)))
+	# loot drops you should HEAR (Path of Exile / Mu style): jewels ring, rares toll
+	# jewels (Mu Online style feedback), baked by tools/bake_sfx.gd: dropping on the ground,
+	# working on an item, an upgrade failing, an item shattering
+	for id in ["jewel_drop", "jewel_apply", "jewel_fail", "jewel_break"]:
+		_sounds[id] = load("res://assets/audio/%s.wav" % id)
 	_sounds["rare_drop"] = _make(1.1, func(t: float, _n: float) -> float:
 		var f := 196.0  # low G: a heavy bronze bell
 		var tone := sin(TAU * f * t) + 0.6 * sin(TAU * f * 2.76 * t) + 0.35 * sin(TAU * f * 5.4 * t)

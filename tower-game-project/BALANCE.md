@@ -137,7 +137,7 @@ Champions add two "normal" rolls with +50% magic find, plus a 40% chance of a je
 
 | Jewel | Kind | Weight | Min level | Effect |
 |---|---|---|---|---|
-| Lapis of Dawn | upgrade | 40 | 1 | +0 → +6 at Arumã (100%) |
+| Lapis of Dawn | upgrade | 40 | 1 | +0 → +6 (100%) |
 | Carnelian of Fate | upgrade | 20 | 5 | +6 → +9 (50%, failure drops a level) |
 | Obsidian of the Abyss | upgrade | 3 | 5 | +9 → +15 (40%..15%, failure destroys) |
 | Jade of Awakening | craft | 22 | 1 | adds an affix: plain → magic, magic up to 2 (1 prefix + 1 suffix), rare up to 4 |
@@ -178,8 +178,8 @@ Items remember their item level (`ilvl`), which sets the affix ranges of craftin
 - **Starting weapon:** a plain Facão (6 damage), marked `starter` (it stays out of corpses and the vault).
 - **River trader:** sells items at the highest monster level of your best floor.
 
-**Upgrades (+1 … +15, `GameState.upgrade`, `GameData.upgrade_rule`):** Arumã upgrades any weapon
-or armor piece, worn or in the bag (not amulets or rings). Each + gives +10% damage (weapons) or
+**Upgrades (+1 … +15, `GameState.upgrade`, `GameData.upgrade_rule`):** drop the jewel on any weapon
+or armor piece, worn or in the bag (not amulets or rings), one jewel per drop. Each + gives +10% damage (weapons) or
 +10% armor (armor pieces). The jewel, chance and fee depend only on the current +:
 Lapis to +6 (safe), Carnelian +6 → +9 (50%, failure drops one level), Obsidian +9 → +15
 (40% down to 15%, failure destroys the item; a destroyed weapon leaves the rusty facão).

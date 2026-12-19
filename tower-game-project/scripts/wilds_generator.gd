@@ -126,7 +126,10 @@ func generate(params: Dictionary, rng: RandomNumberGenerator) -> Dictionary:
 			start = i
 	var dist := _hops(adj, start)
 	var key := _farthest(dist, [start])
-	var door: int = FloorGenerator.pick_door(dist, _hops(adj, key), [start, key])
+	var where := {}
+	for i in pos.size():
+		where[i] = pos[i]
+	var door: int = FloorGenerator.pick_door(dist, _hops(adj, key), [start, key], where)
 
 	# 5. walkable mask
 	var walk := Image.create(int(size.x * WALK_PPM), int(size.y * WALK_PPM), false, Image.FORMAT_L8)

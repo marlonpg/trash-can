@@ -1019,7 +1019,9 @@ func test_click_to_pick() -> void:
 		q.motion = dir * 3.4
 		q.transform = Transform3D(Basis(), from)
 		q.exclude = [main.player.get_rid()]
-		if space.cast_motion(q)[0] >= 1.0:
+		# clear for physics AND for the forest's walk map (what the hero's pathing follows)
+		var walkable: bool = main._forest == null or [1.0, 2.0, 3.0].all(func(d): return not main._forest._nav_blocked(main.player.global_position + dir * d))
+		if space.cast_motion(q)[0] >= 1.0 and walkable:
 			at = main.player.global_position + dir * 3.0
 			break
 	var p = main._spawn_pickup("item", {"item": item}, at)
@@ -1040,6 +1042,8 @@ func test_click_to_pick() -> void:
 		main.player._physics_process(1.0 / 60.0)
 		steps += 1
 	check(main.state.bag.has(item), "the hero walks to it and puts it in the bag (%d frames)" % steps)
+	if not main.state.bag.has(item):
+		print("DEBUG pick: hero ", main.player.global_position, " item ", p.global_position if is_instance_valid(p) else Vector3.ZERO, " at ", at, " blocked ", main._forest._nav_blocked(at) if main._forest else false, " arrival ", main._arrival.global_position if main._arrival else Vector3.ZERO)
 	var rare_item: Dictionary = GameData.random_item(2, main.rng)
 	rare_item["rarity"] = "rare"
 	var r = main._spawn_pickup("item", {"item": rare_item}, at)
@@ -1118,12 +1122,27 @@ func test_gear_upgrades_and_sets() -> void:
 	check(bright and no_rim and rig.aura_tier() == 0, "+7 is only brighter; the set aura goes away below +11")
 	main.state.equipment = saved
 	rig.set_equipment(saved)
-	# the blacksmith works on what you select
+	# upgrades: drop the jewel on the item itself, one per drop (Arumã has no upgrade buttons)
 	var ui = main.camp_ui
-	main.state.equip_item(GameData.make_armor("elmo", "Elmo Teste", 6.0, "common"))
+	var st = main.state
+	st.equip_item(GameData.make_armor("elmo", "Elmo", 6.0, "common"))
+	st.gold += 1000
+	st.jewels["lapis"] = 2
+	st.jewels["obsidian"] = 1
 	ui.open("blacksmith")
-	ui._sel = {"where": "worn", "key": "helmet"}
-	check(ui._smith_target()["item"] == main.state.equipment["helmet"], "the blacksmith upgrades the item selected in the inventory")
+	var lapis := {"kind": "jewel", "id": "lapis", "from": "jewel"}
+	var obsidian := {"kind": "jewel", "id": "obsidian", "from": "jewel"}
+	check(ui._can_drop_cell(Vector2.ZERO, lapis, "worn", "helmet"), "a Lapis can be dropped on a worn helmet")
+	ui._drop_cell(Vector2.ZERO, lapis, "worn", "helmet")
+	check(st.equipment["helmet"]["plus"] == 1 and st.jewels["lapis"] == 1, "one Lapis per drop: the helmet goes +0 -> +1")
+	ui._drop_cell(Vector2.ZERO, obsidian, "worn", "helmet")
+	check(st.equipment["helmet"]["plus"] == 1 and st.jewels["obsidian"] == 1 and "needs a Lapis" in ui._result_text,
+		"the wrong jewel is refused and says which one it needs (%s)" % ui._result_text)
+	st.equip_item(GameData.make_armor("anel_ouro", "Anel de Ouro", 0.0, "magic"))
+	check(not ui._can_drop_cell(Vector2.ZERO, lapis, "worn", "ring"), "rings take no upgrade jewels")
+	var smith_buttons: Array = ui._content.find_children("*", "Button", true, false).map(func(b): return b.text)
+	check(not smith_buttons.any(func(t): return "UPGRADE" in t), "Arumã only repairs: no upgrade button")
+	st.equipment.erase("ring")
 	ui.close_panel()
 	main.state.equipment.erase("helmet")
 	main.state.equipment.merge(saved, true)
@@ -1181,6 +1200,11 @@ func test_balance() -> void:
 
 
 ## The Amazon animals' special mechanics (GDD: fauna_amazonia).
+## Where a maze cell or a wilds clearing is (metres).
+func _cell_pos(m: Dictionary, c) -> Vector3:
+	return m["centers"][c] if m.has("centers") else main.FloorGenerator.cell_center(c)
+
+
 ## Map: fog of war fills in where the hero walks; markers; full overlay toggles.
 func test_minimap() -> void:
 	print("Stairs gate")
@@ -1201,9 +1225,13 @@ func test_minimap() -> void:
 			for c in m["dist_from_start"]:
 				deepest = maxi(deepest, m["dist_from_start"][c])
 			var dd: int = m["dist_from_start"][m["door"]]
-			if m["door"] == m["start"] or m["door"] == m["key"] or dd < ceili(deepest * 0.6):
+			var far_m := 0.0
+			for c in m["cells"]:
+				far_m = maxf(far_m, _cell_pos(m, c).distance_to(_cell_pos(m, m["start"])))
+			var door_m := _cell_pos(m, m["door"]).distance_to(_cell_pos(m, m["start"]))
+			if m["door"] == m["start"] or m["door"] == m["key"] or dd < ceili(deepest * 0.6) or door_m < far_m * 0.6 - 0.01:
 				near_doors += 1
-	check(near_doors == 0, "the stairs up are always deep in the floor, never by the start (%d bad of 80)" % near_doors)
+	check(near_doors == 0, "the stairs up are always deep in the floor and far in metres, never by the start (%d bad of 80)" % near_doors)
 	print("Minimap")
 	var mm = main.hud.minimap
 	check(mm.visible and mm._forest == main._forest, "the minimap is on in the tower")
@@ -1235,6 +1263,9 @@ func test_minimap() -> void:
 ## Crafting jewels (PoE orbs + Mu's Jewel of Life) and the names of loot on the ground.
 func test_jewels_and_loot_names() -> void:
 	print("Crafting jewels and loot names")
+	var snd: Dictionary = main.juice._sounds
+	var jewel_sounds := ["jewel_drop", "jewel_apply", "jewel_fail", "jewel_break"].all(func(id): return snd.get(id) is AudioStreamWAV and snd[id].get_length() > 0.5)
+	check(jewel_sounds, "jewel sounds are loaded: drop, apply, fail, break (tools/bake_sfx.gd)")
 	var st = main.state
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 3
