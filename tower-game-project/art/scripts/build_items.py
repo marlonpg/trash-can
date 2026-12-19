@@ -129,6 +129,67 @@ def arco_curto(P):
     return parts
 
 
+def foice(P):
+    """Foice: a grass sickle-scythe turned weapon. Gnarled wooden haft with a forked root end,
+    wrapped in leather and blood-red rags, a bone knob at the top and a long curved blade that
+    sticks out forward (-Y, like the axe's edge) and hooks down; the cutting edge is the inner
+    (lower) curve. ~1.15 m haft, blade reaches ~0.5 m out from it."""
+    top = 0.76
+    # gnarled haft: a slightly crooked tube, thicker at the root end
+    haft_pts = [(0.0, 0.0, -0.36), (0.008, 0.004, -0.22), (-0.004, -0.003, -0.05), (0.004, 0.006, 0.15),
+                (-0.006, 0.0, 0.35), (0.004, -0.006, 0.55), (0.0, 0.0, top)]
+    parts = [tube("haft", haft_pts, [0.026, 0.021, 0.019, 0.019, 0.018, 0.019, 0.022], P["WOOD"], segs=7,
+                  smooth=False)]
+    # forked root at the butt (like the concept's twisted branch end)
+    for k, d in enumerate(((0.05, 0.02), (-0.045, -0.02))):
+        parts.append(tube(f"root{k}", [(0.0, 0.0, -0.33), (d[0] * 0.6, d[1], -0.39), (d[0], d[1] * 1.5, -0.43)],
+                          [0.016, 0.011, 0.005], P["WOOD"], segs=5, smooth=False))
+    # blade: outline in XZ (x = distance out from the haft), rotated so it sticks out towards -Y
+    spine = bezier((0.0, top + 0.02), (0.34, top + 0.08), (0.53, top - 0.36), 8)
+    edge = bezier((0.53, top - 0.36), (0.27, top - 0.06), (0.0, top - 0.11), 8)
+    outline = [(p.x, p.y) for p in spine] + [(p.x, p.y) for p in edge[1:-1]]
+    blade = prism("blade", outline, 0.008, P["STEEL"])
+    blade.rotation_euler.z = math.radians(-90)
+    # dried blood smeared over the blade root, both faces
+    # (on the cutting edge: it follows the edge curve between ~0.03 and ~0.33 m out)
+    blood_out = bezier((0.03, top - 0.05), (0.2, top - 0.02), (0.34, top - 0.15), 5)
+    blood_in = [p for p in bezier((0.53, top - 0.36), (0.27, top - 0.06), (0.0, top - 0.11), 11)
+                if 0.03 < p.x < 0.33]
+    blood = prism("blood", [(p.x, p.y) for p in blood_out] + [(p.x, p.y + 0.003) for p in blood_in],
+                  0.0105, P["CLOAK"])
+    blood.rotation_euler.z = math.radians(-90)
+    parts += [blade, blood,
+              # iron collar holding the blade to the haft
+              lathe("collar", [(top - 0.13, 0.027, 0.027), (top + 0.03, 0.026, 0.026)], P["IRON"], segs=7),
+              # bone knob (an animal skull) on top, leaning back
+              ellipsoid("skull", (0.0, 0.03, top + 0.06), (0.042, 0.055, 0.045), P["BONE"], segs=8, rings=6,
+                        smooth=False)]
+    for k, s in enumerate((-1, 1)):  # two short antler spikes off the skull
+        parts.append(tube(f"spike{k}", bezier((0.02 * s, 0.05, top + 0.08), (0.05 * s, 0.07, top + 0.13),
+                                              (0.06 * s, 0.11, top + 0.15), 4),
+                          [0.012, 0.009, 0.005, 0.001], P["BONE"], segs=5, smooth=False))
+    # leather wraps along the haft (dark) and red rag bands
+    for k, (z, m) in enumerate(((0.0, "LEATHER_DARK"), (0.07, "LEATHER_DARK"), (0.26, "CLOAK"),
+                                (0.42, "LEATHER_DARK"), (top - 0.08, "CLOAK"), (-0.27, "CLOAK"))):
+        parts.append(lathe(f"wrap{k}", [(z - 0.025, 0.025, 0.024), (z + 0.025, 0.025, 0.024)], P[m], segs=7))
+    # torn red rags hanging from under the blade and from the lower band
+    for k, (x, y, z, ln) in enumerate(((0.024, 0.01, top - 0.06, 0.24), (-0.02, 0.018, top - 0.07, 0.17),
+                                      (0.022, -0.01, -0.25, 0.16))):
+        rag = prism(f"rag{k}", [(-0.016, 0.0), (0.016, 0.0), (0.012, -ln * 0.7), (0.02, -ln),
+                                (0.002, -ln * 0.8), (-0.012, -ln * 0.95)], 0.004, P["CLOAK"])
+        rag.location = (x, y, z)
+        rag.rotation_euler.z = math.atan2(y, x) + math.pi / 2
+        parts.append(rag)
+    # bone teeth hanging on cords from the skull
+    for k, (x, ln) in enumerate(((0.035, 0.12), (-0.03, 0.08))):
+        parts.append(tube(f"cord{k}", [(x, 0.035, top + 0.03), (x * 1.3, 0.045, top + 0.03 - ln)],
+                          [0.003, 0.003], P["LEATHER"], segs=4, smooth=False))
+        tooth = lathe(f"tooth{k}", [(0.0, 0.009, 0.009), (0.04, 0.0, 0.0)], P["BONE"], segs=5)
+        place_along(tooth, (x * 1.3, 0.045, top + 0.03 - ln), (x * 1.3, 0.05, top - 0.02 - ln))
+        parts.append(tooth)
+    return parts
+
+
 # ----------------------------------------------------------------------------- helmets
 
 def helm_leather(P):
@@ -202,6 +263,7 @@ ITEMS = {
     "machado": (machado, "weapon"),
     "clava": (clava, "weapon"),
     "arco_curto": (arco_curto, "weapon"),
+    "foice": (foice, "weapon"),
     "helm_leather": (helm_leather, "helmet"),
     "helm_iron": (helm_iron, "helmet"),
     "helm_horned": (helm_horned, "helmet"),

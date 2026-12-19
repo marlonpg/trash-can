@@ -192,6 +192,14 @@
    "model": "anel_ouro",
    "min_level": 3,
    "desc": "A gold ring found on the hand of a climber who never came down."
+  },
+  {
+   "id": "foice",
+   "slot": "weapon",
+   "name": "Foice",
+   "model": "foice",
+   "damage": 1.0,
+   "desc": "Foice"
   }
  ]
 }

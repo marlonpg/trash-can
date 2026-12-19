@@ -367,6 +367,22 @@
    "notes": "",
    "status": "modeled",
    "sort": 220
+  },
+  {
+   "id": "foice",
+   "name": "Foice",
+   "slot": "weapon",
+   "model": "foice",
+   "damage": 1.0,
+   "armor": null,
+   "set_id": null,
+   "min_level": null,
+   "hides": null,
+   "desc": "Foice",
+   "art_brief": "It is a foice like the ones to cut grass, but covered with leather and blood",
+   "notes": "",
+   "status": "published",
+   "sort": 230
   }
  ]
 }
