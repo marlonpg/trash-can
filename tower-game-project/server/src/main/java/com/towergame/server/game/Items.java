@@ -339,14 +339,14 @@ public final class Items {
 
     // ------------------------------------------------------------------ upgrades and crafting
 
-    /** jewel, chance, fail ("none" | "drop" | "destroy"), fee. Null at +15. */
-    public record UpgradeRule(String jewel, double chance, String fail, int fee) {}
+    /** jewel, chance, fail ("none" | "drop" | "destroy"). Null at +15. The jewel is the whole price (no gold). */
+    public record UpgradeRule(String jewel, double chance, String fail) {}
 
     public static UpgradeRule upgradeRule(int plus) {
         if (plus >= MAX_PLUS) return null;
-        if (plus < 6) return new UpgradeRule("lapis", 1.0, "none", 20 * (plus + 1));
-        if (plus < 9) return new UpgradeRule("carnelian", 0.5, "drop", 60 * (plus + 1));
-        return new UpgradeRule("obsidian", 0.4 - 0.05 * (plus - 9), "destroy", 150 * (plus + 1));
+        if (plus < 6) return new UpgradeRule("lapis", 1.0, "none");
+        if (plus < 9) return new UpgradeRule("carnelian", 0.5, "drop");
+        return new UpgradeRule("obsidian", 0.4 - 0.05 * (plus - 9), "destroy");
     }
 
     public static String rollJewel(int level, Random rng, boolean boss) {

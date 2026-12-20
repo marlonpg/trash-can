@@ -70,16 +70,16 @@ class CharacterTest {
     }
 
     @Test
-    void upgradesNeedTheRightJewelAndGold() {
+    void upgradesNeedTheRightJewelAndNoGold() {
         Character c = new Character();
         JsonPrimitive weapon = new JsonPrimitive("weapon");
         assertEquals("error", c.upgrade("worn", weapon, "lapis", new Random(1)).result());
         c.jewels.put("lapis", 1);
-        c.gold = 20;
+        c.gold = 0;  // the jewel is the whole price
         assertEquals("error", c.upgrade("worn", weapon, "obsidian", new Random(1)).result(), "wrong jewel for +0");
         assertEquals("success", c.upgrade("worn", weapon, "lapis", new Random(1)).result());
         assertEquals(1, (int) Items.num(c.weapon(), "plus", 0));
-        assertEquals(0, c.gold);
+        assertEquals(0, c.gold, "no gold spent");
         assertEquals(0, (int) c.jewels.get("lapis"));
     }
 

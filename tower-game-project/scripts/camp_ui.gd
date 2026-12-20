@@ -1043,8 +1043,8 @@ func _upgrade_hint(item: Dictionary) -> void:
 		risk = "may drop a level"
 	elif info["fail"] == "destroy":
 		risk = "may be DESTROYED"
-	var l := _label("Upgrade +%d → +%d: drop a %s on it (%d%%, %d gold, %s) · you have %d" % [item["plus"], item["plus"] + 1,
-		j["name"], roundi(info["chance"] * 100.0), info["fee"], risk, info["have"]], 13, j["color"])
+	var l := _label("Upgrade +%d → +%d: drop a %s on it (%d%%, %s) · you have %d" % [item["plus"], item["plus"] + 1,
+		j["name"], roundi(info["chance"] * 100.0), risk, info["have"]], 13, j["color"])
 	_tip_box.add_child(_wrap(l, TIP_W - 28.0))
 
 

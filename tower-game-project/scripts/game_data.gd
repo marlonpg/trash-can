@@ -663,10 +663,10 @@ static func upgrade_rule(plus: int) -> Dictionary:
 	if plus >= MAX_PLUS:
 		return {}
 	if plus < 6:
-		return {"jewel": "lapis", "chance": 1.0, "fail": "none", "fee": 20 * (plus + 1)}
+		return {"jewel": "lapis", "chance": 1.0, "fail": "none"}
 	if plus < 9:
-		return {"jewel": "carnelian", "chance": 0.5, "fail": "drop", "fee": 60 * (plus + 1)}
-	return {"jewel": "obsidian", "chance": 0.4 - 0.05 * (plus - 9), "fail": "destroy", "fee": 150 * (plus + 1)}
+		return {"jewel": "carnelian", "chance": 0.5, "fail": "drop"}
+	return {"jewel": "obsidian", "chance": 0.4 - 0.05 * (plus - 9), "fail": "destroy"}
 
 
 ## Jewels by monster level, weighted by JEWELS "weight" among those whose "min_level" is met.

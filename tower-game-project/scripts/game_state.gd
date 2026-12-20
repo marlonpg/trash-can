@@ -288,7 +288,7 @@ func upgrade_info(item: Dictionary = {}) -> Dictionary:
 	var info := rule.duplicate()
 	info["maxed"] = false
 	info["have"] = jewels.get(rule["jewel"], 0)
-	info["can"] = info["have"] > 0 and gold >= rule["fee"]
+	info["can"] = info["have"] > 0  # the jewel is the whole price: no gold
 	return info
 
 
@@ -307,10 +307,7 @@ func upgrade(where := "worn", key = "weapon") -> Dictionary:
 	var jewel_name: String = GameData.JEWELS[info["jewel"]]["name"]
 	if info["have"] <= 0:
 		return {"result": "error", "message": "You need a %s." % jewel_name}
-	if gold < info["fee"]:
-		return {"result": "error", "message": "Not enough gold."}
 	jewels[info["jewel"]] -= 1
-	gold -= info["fee"]
 	var is_weapon := GameData.item_slot(item) == "weapon"
 	var result := {}
 	if rng.randf() < info["chance"]:

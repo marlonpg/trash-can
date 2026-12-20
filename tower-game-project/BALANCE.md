@@ -180,7 +180,7 @@ Items remember their item level (`ilvl`), which sets the affix ranges of craftin
 
 **Upgrades (+1 … +15, `GameState.upgrade`, `GameData.upgrade_rule`):** drop the jewel on any weapon
 or armor piece, worn or in the bag (not amulets or rings), one jewel per drop. Each + gives +10% damage (weapons) or
-+10% armor (armor pieces). The jewel, chance and fee depend only on the current +:
++10% armor (armor pieces). The jewel and the chance depend only on the current +; the jewel is the whole price (no gold):
 Lapis to +6 (safe), Carnelian +6 → +9 (50%, failure drops one level), Obsidian +9 → +15
 (40% down to 15%, failure destroys the item; a destroyed weapon leaves the rusty facão).
 

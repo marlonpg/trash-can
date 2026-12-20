@@ -74,7 +74,7 @@ fails, a shatter when the item is destroyed (`tools/bake_sfx.gd`). +7 shines, +1
 | +6 → +9 | Carnelian of Fate (orange) | 50% | the weapon **drops one level** |
 | +9 → +15 | Obsidian of the Abyss (purple) | 40% down to 15% | the weapon is **DESTROYED** |
 
-Each level adds +10% damage. Each upgrade also costs a gold fee. Jewels only drop in the
+Each level adds +10% damage. The jewel is the whole price: upgrades cost no gold. Jewels only drop in the
 tower (Carnelian from floor 2, Obsidian mainly from Curupira), so they hold their value
 for the future global market.
 

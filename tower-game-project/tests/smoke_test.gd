@@ -705,6 +705,7 @@ func test_state_rules() -> void:
 		if r["result"] != "success":
 			check(false, "lapis upgrade %d should always succeed" % i)
 	check(s.weapon["plus"] == 6 and s.jewels["lapis"] == 0, "Lapis of Dawn: +0 -> +6 always succeeds")
+	check(s.gold == 100000, "upgrades cost only the jewel, no gold")
 	check(GameData.weapon_damage(s.weapon) > base * 1.5, "upgrades raise damage")
 	check(s.upgrade_info()["jewel"] == "carnelian", "+6 needs Carnelian of Fate")
 	var drops := 0

@@ -262,9 +262,7 @@ public final class Character {
                     + " (that was " + (had != null ? had.name() : jewel) + ").");
         }
         if (jewels.getOrDefault(rule.jewel(), 0) <= 0) return new Result("error", "You need a " + need + ".");
-        if (gold < rule.fee()) return new Result("error", "Not enough gold.");
         jewels.merge(rule.jewel(), -1, Integer::sum);
-        gold -= rule.fee();
         if (rng.nextDouble() < rule.chance()) {
             item.addProperty("plus", plus + 1);
             return new Result("success", "Success! " + Items.str(item, "name", "?") + " +" + (plus + 1));
