@@ -7,6 +7,7 @@ import com.towergame.server.game.Items;
 import com.towergame.server.net.Connection;
 import com.towergame.server.store.CharacterStore;
 import com.towergame.server.util.Log;
+import com.towergame.server.util.Metrics;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -164,7 +165,9 @@ public final class World {
         saver.submit(() -> {
             try {
                 store.saveCharacter(account, name, level, gold, json);
+                Metrics.count("save");
             } catch (CharacterStore.StoreException e) {
+                Metrics.count("save.failed");
                 Log.error("db", "save failed for " + name, e);
             }
         });
@@ -185,7 +188,7 @@ public final class World {
         if (old != null) {  // the same account logged in again (e.g. the phone reconnected)
             old.conn.send(Msg.obj("type", "kicked", "reason", "Logged in from another device."));
             leave(old.conn);
-            old.conn.close();
+            old.conn.closeAfterSending();
         }
         if (conn.isClosed()) return;
         Hero h = new Hero(nextHeroId++, account.id(), account.username(), conn);
@@ -223,6 +226,7 @@ public final class World {
         welcome.addProperty("online", byAccount.size());
         conn.send(welcome.toString());
         sendChar(h, null);  // + the trader's stock
+        Metrics.count("login");
         Log.info("world", h.name + " joined (" + byAccount.size() + " online)");
     }
 
@@ -305,6 +309,7 @@ public final class World {
             if (now - h.zoneChangedMs < ZONE_GRACE_MS && Math.hypot(x - h.oldX, z - h.oldZ) < 4.0) return;
             if (now - h.lastCorrectionMs > 250) {  // one correction is enough until it arrives
                 h.lastCorrectionMs = now;
+                Metrics.count("step.corrected");
                 h.conn.send(Msg.obj("type", "correct", "x", h.x, "z", h.z));
                 Log.debug("world", h.name + " bad move: " + String.format("%.2f m, budget %.2f, to (%.1f, %.1f) from (%.1f, %.1f), zone %s %d ms ago, old (%.1f, %.1f)",
                         dist, h.moveBudget, x, z, h.x, h.z, h.zone.id, now - h.zoneChangedMs, h.oldX, h.oldZ));
@@ -349,9 +354,11 @@ public final class World {
             int floor = (int) Msg.num(msg, "floor");
             String refused = climbProblem(h, floor);
             if (refused != null) {
+                Metrics.count("climb.refused");
                 h.conn.send(Msg.obj("type", "zone", "zone", h.zone.id, "refused", refused));
                 return;
             }
+            Metrics.count("climb");
             if (h.zone == camp()) {
                 h.dead = false;
                 h.effects.clear();
@@ -557,6 +564,7 @@ public final class World {
         long now = System.currentTimeMillis();
         for (Hero h : byAccount.values()) {
             JsonObject o = new JsonObject();
+            o.addProperty("name", h.name);
             o.addProperty("zone", h.zone == null ? "" : h.zone.id);
             o.addProperty("floor", h.zone == null || h.zone.sim == null ? 0 : h.zone.sim.floor);
             o.addProperty("x", Math.round(h.x * 10) / 10.0);
@@ -566,6 +574,28 @@ public final class World {
             o.addProperty("level", h.ch.level);
             o.addProperty("idleMs", now - h.conn.lastHeardMs());
             out.put(h.accountId, o);
+        }
+        return out;
+    }
+
+    /** The zones now: the camp and every climb (floor, heroes, monsters left, loot on the ground). Game loop thread only. */
+    public com.google.gson.JsonArray zonesNow() {
+        com.google.gson.JsonArray out = new com.google.gson.JsonArray();
+        for (Zone z : zones.values()) {
+            JsonObject o = new JsonObject();
+            o.addProperty("id", z.id);
+            o.addProperty("shared", z.shared);
+            com.google.gson.JsonArray names = new com.google.gson.JsonArray();
+            for (Hero h : z.heroes.values()) names.add(h.name);
+            o.add("heroes", names);
+            if (z.sim != null) {
+                int alive = 0;
+                for (Monster m : z.sim.mobs.values()) if (!m.dead) alive++;
+                o.addProperty("floor", z.sim.floor);
+                o.addProperty("monsters", alive);
+                o.addProperty("drops", z.sim.drops.size());
+            }
+            out.add(o);
         }
         return out;
     }
@@ -635,6 +665,7 @@ public final class World {
             h.conn.send(Msg.obj("type", "kicked", "reason", reason));
             leave(h.conn);
             h.conn.closeAfterSending();
+            Metrics.count("kick");
             Log.info("world", h.name + " kicked: " + reason);
             return true;
         });

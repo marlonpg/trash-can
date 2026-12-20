@@ -50,6 +50,7 @@ public final class AdminServer {
     private final ItemTools items;
     private final LootTools loot;
     private final PlayerTools players;
+    private final LiveTools live;
     private HttpServer http;
 
     public AdminServer(World world, CharacterStore store, String password) {
@@ -60,6 +61,7 @@ public final class AdminServer {
         this.items = new ItemTools(world, store);
         this.loot = new LootTools(world, store);
         this.players = new PlayerTools(world, store);
+        this.live = new LiveTools(world);
     }
 
     public int start(int port) throws IOException {
@@ -165,6 +167,15 @@ public final class AdminServer {
                 };
             } else if (route.equals("players") && method.equals("GET")) {
                 out = players.list(queryParam(ex, "q"));
+            } else if (route.equals("live") && method.equals("GET")) {
+                String since = queryParam(ex, "since");
+                try {
+                    out = live.live(since.isEmpty() ? 0 : Long.parseLong(since));
+                } catch (IllegalArgumentException e) {
+                    throw e;
+                } catch (Exception e) {
+                    throw new IllegalStateException("the game loop didn't answer: " + e);
+                }
             } else if (route.equals("players/meta") && method.equals("GET")) {
                 out = PlayerTools.meta();
             } else if (route.equals("support-log") && method.equals("GET")) {

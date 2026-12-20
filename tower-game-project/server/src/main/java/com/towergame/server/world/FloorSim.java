@@ -8,6 +8,7 @@ import com.towergame.server.game.MonsterType;
 import com.towergame.server.game.MonsterType.Effect;
 import com.towergame.server.game.Rules;
 import com.towergame.server.util.Log;
+import com.towergame.server.util.Metrics;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -540,6 +541,7 @@ public final class FloorSim {
     void attack(Hero h, double fx, double fz) {
         if (h.dead || h.effects.containsKey("stun")) return;
         if (time < h.nextAttack) {
+            Metrics.count("swing.refused");
             Log.debug("fight", String.format("%s swing refused: cooldown, %.3f s early", h.name, h.nextAttack - time));
             return;
         }
@@ -556,12 +558,23 @@ public final class FloorSim {
                 hit = true;
             }
         }
-        if (hit) wear(h);
-        else logMiss(h);
+        Metrics.count("swing");
+        if (hit) {
+            Metrics.count("swing.hit");
+            wear(h);
+        } else {
+            logMiss(h);
+        }
     }
 
     /** A swing that met nothing while a monster was close: what the server saw (to find out why). */
     private void logMiss(Hero h) {
+        for (Monster m : mobs.values()) {  // a monster was close: the Live tab watches these (lag? aim?)
+            if (!m.dead && Math.hypot(m.x - h.x, m.z - h.z) <= ATTACK_RANGE + m.radius() + REACH_SLACK + 1.5) {
+                Metrics.count("swing.near_miss");
+                break;
+            }
+        }
         if (!Log.debugOn()) return;
         for (Monster m : mobs.values()) {
             double tx = m.x - h.x, tz = m.z - h.z, d = Math.hypot(tx, tz);
@@ -602,6 +615,7 @@ public final class FloorSim {
     void skill(Hero h) {
         if (h.dead || h.effects.containsKey("stun") || time < h.nextSkill) return;
         h.nextSkill = time + SKILL_COOLDOWN * 0.9;
+        Metrics.count("skill");
         boolean hit = false;
         for (Monster m : new ArrayList<>(mobs.values())) {
             if (!m.dead && inReach(h, m, SKILL_RADIUS, false)) {
@@ -800,6 +814,7 @@ public final class FloorSim {
 
     private void die(Monster m) {
         m.dead = true;
+        Metrics.count("kill");
         m.pending = null;
         if (m.grabbed != null) m.release(this);
         for (Hero h : zone.heroes.values()) {
@@ -974,7 +989,11 @@ public final class FloorSim {
      */
     String pick(Hero h, int id) {
         Drop d = drops.get(id);
-        if (d == null || h.dead || Math.hypot(h.x - d.x(), h.z - d.z()) > PICK_DIST) return null;
+        if (d == null || h.dead || Math.hypot(h.x - d.x(), h.z - d.z()) > PICK_DIST) {
+            Metrics.count("pickup.refused");
+            return null;
+        }
+        Metrics.count("pickup");
         Character c = h.ch;
         String msg = "";
         switch (d.type()) {
@@ -1115,6 +1134,7 @@ public final class FloorSim {
     /** Hardcore: everything he carries stays here (Character.die). */
     private void heroDies(Hero h) {
         h.dead = true;
+        Metrics.count("hero.death");
         h.hp = 0;
         h.effects.clear();
         for (Monster m : mobs.values()) if (m.grabbed == h) m.release(this);

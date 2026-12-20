@@ -28,6 +28,7 @@ public final class Log {
     }
 
     private static void print(String level, String tag, String msg) {
+        if (!level.startsWith("INFO") && !level.startsWith("DEBUG")) Metrics.logged(level.trim(), tag, msg);
         System.out.println(LocalTime.now().format(TIME) + " " + level + " [" + tag + "] " + msg);
     }
 }

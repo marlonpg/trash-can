@@ -291,5 +291,3 @@ async function plShowAllLog() {
   v.innerHTML = "";
   v.append(plLogSet(r.log, true));
 }
-
-routeFromHash();

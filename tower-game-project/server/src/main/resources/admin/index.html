@@ -16,7 +16,7 @@
     <button data-tab="items" class="tab" title="The item workshop: weapons, armor, jewelry; their art (AI, on this PC) and stats">Items</button>
     <button data-tab="loot" class="tab" title="Loot tables, jewel drop rates, upgrade chances, and a drop simulator">Loot</button>
     <button data-tab="players" class="tab" title="Support: find a player, see their character, give back what they lost, kick, ban (all logged)">Players</button>
-    <button class="tab" disabled title="Next: who is online, server health">Live</button>
+    <button data-tab="live" class="tab" title="Who is online and where, the game loop's health, refused and missed swings, errors">Live</button>
   </nav>
   <span id="status"></span>
 </header>
@@ -184,11 +184,25 @@
 </main>
 </div>
 
+<!-- ============================================================ Live (dashboard) -->
+<div id="tab-live" class="page" hidden>
+<div class="bar">
+  <label><input id="lvAuto" type="checkbox" checked> refresh every 2 s</label>
+  <span class="sep"></span>
+  <span id="lvGauges" class="hint"></span>
+</div>
+<main>
+  <section id="lvMain"></section>
+  <aside id="lvSide"></aside>
+</main>
+</div>
+
 <script src="editor.js"></script>
 <script src="studio.js"></script>
 <script src="monsters.js"></script>
 <script src="items.js"></script>
 <script src="loot.js"></script>
 <script src="players.js"></script>
+<script src="live.js"></script>
 </body>
 </html>

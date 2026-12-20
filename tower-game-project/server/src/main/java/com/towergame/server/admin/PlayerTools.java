@@ -267,6 +267,7 @@ final class PlayerTools {
         }
         detail.addProperty("result", msg);
         store.audit(by, id, action, detail.toString());
+        com.towergame.server.util.Metrics.count("support");
         Log.info("support", by + " -> " + p.username() + ": " + action + ": " + msg + " (" + reason + ")");
         JsonObject o = get(id);
         o.addProperty("msg", msg);

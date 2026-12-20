@@ -199,4 +199,37 @@ class PlayerSupportTest {
         assertFalse(log.toString().contains("newpass9"), "passwords never reach the log");
         assertEquals("Moema", log.get(0).getAsJsonObject().get("username").getAsString());
     }
+
+    /** The Live tab: who is online and where, the zones, the loop's tick time each second, counters, warnings. */
+    @Test
+    void theLiveTabSeesTheServer() throws Exception {
+        try (Client c = new Client()) {
+            c.login("register", "Ceci", "secret1");
+            try (Client d = new Client()) {
+                assertEquals("error", d.login("login", "Ceci", "wrong!!").get("type").getAsString());
+            }
+            Thread.sleep(1300);  // a sample a second
+            JsonObject live = ok("GET", "api/live", null);
+            assertEquals(20, live.get("tickRate").getAsInt());
+            assertEquals(50.0, live.get("budgetMs").getAsDouble());
+            JsonArray samples = live.getAsJsonArray("samples");
+            assertTrue(samples.size() >= 1, live.toString());
+            JsonObject last = samples.get(samples.size() - 1).getAsJsonObject();
+            assertTrue(last.get("ticks").getAsInt() >= 15 && last.get("avg").getAsDouble() < 50, last.toString());
+            assertTrue(live.getAsJsonObject("totals").get("login.failed").getAsLong() >= 1);
+            assertTrue(live.getAsJsonObject("gauges").get("connections").getAsInt() >= 1);
+            boolean seen = false;
+            for (JsonElement e : live.getAsJsonArray("players")) {
+                JsonObject p = e.getAsJsonObject();
+                if (p.get("name").getAsString().equals("Ceci")) {
+                    seen = true;
+                    assertEquals("camp", p.get("zone").getAsString());
+                }
+            }
+            assertTrue(seen, live.getAsJsonArray("players").toString());
+            assertTrue(live.getAsJsonArray("zones").toString().contains("Ceci"));
+            long t = last.get("t").getAsLong();
+            assertEquals(0, ok("GET", "api/live?since=" + t, null).getAsJsonArray("samples").size(), "only what's new");
+        }
+    }
 }

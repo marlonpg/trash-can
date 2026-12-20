@@ -187,3 +187,25 @@ dialog.smoke pre.log { max-height: 65vh; }
 .small { font-size: 11px; color: #9d8a70; }
 button.danger { border-color: #8a3a2a; color: #ffb09a; }
 #pView .row select, #pView .row input { flex: none; width: auto; }
+
+/* ---- Live tab (dashboard). Chart series: slot 1 blue #338ced, slot 2 orange #e76624 (validated on #15120f) */
+#lvMain { flex: 1; overflow-y: auto; padding: 8px 14px; }
+#lvSide { width: 420px; overflow-y: auto; border-left: 1px solid #3a2f25; padding: 8px 12px; }
+.lv-tiles { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.lv-tile { background: #1d1812; border: 1px solid #3a2f25; border-radius: 6px; padding: 6px 10px; min-width: 112px; }
+.lv-tile .v { font-size: 20px; color: #f0dcb8; }
+.lv-tile .k { font-size: 11px; color: #9d8a70; }
+.lv-tile .s { font-size: 11px; color: #9d8a70; }
+.lv-tile.warn { border-color: #fbb315; } .lv-tile.bad { border-color: #dc3c3d; }
+.lv-chart { position: relative; background: #1a1611; border: 1px solid #2a231c; border-radius: 6px; padding: 6px 8px; margin-bottom: 10px; }
+.lv-chart h4 { margin: 0 0 2px; font-weight: normal; color: #e8b86a; }
+.lv-chart svg { display: block; width: 100%; }
+.lv-legend { font-size: 11px; color: #ddd2c2; display: flex; gap: 12px; }
+.lv-legend i { display: inline-block; width: 12px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 4px; }
+.lv-tip { position: absolute; pointer-events: none; background: #221c16; border: 1px solid #5b4424; border-radius: 4px; padding: 4px 7px; font-size: 11px; color: #ddd2c2; white-space: nowrap; }
+#lvSide h3 { margin: 6px 0 4px; font-weight: normal; color: #e8b86a; }
+#lvSide table, #lvMain table.grid { width: 100%; border-collapse: collapse; font-size: 12px; }
+#lvSide td, #lvSide th, #lvMain table.grid td, #lvMain table.grid th { padding: 3px 5px; border-bottom: 1px solid #2a231c; text-align: left; font-weight: normal; }
+#lvSide th, #lvMain table.grid th { color: #a8916f; }
+.lv-ERROR { color: #ff8a70; } .lv-WARN { color: #fbb315; }
+#lvSide a, #pView a { color: #8fc0ff; }

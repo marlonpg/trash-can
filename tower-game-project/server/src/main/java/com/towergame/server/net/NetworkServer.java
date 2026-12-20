@@ -43,6 +43,7 @@ public final class NetworkServer {
     private volatile boolean running;
 
     public NetworkServer(ServerConfig cfg, World world, CharacterStore store) {
+        com.towergame.server.util.Metrics.gauge("connections", connections::size);
         this.cfg = cfg;
         this.world = world;
         this.store = store;
@@ -171,9 +172,11 @@ public final class NetworkServer {
                     return;
                 }
                 Log.info("net", "new account " + user);
+                com.towergame.server.util.Metrics.count("account.new");
             } else {
                 account = store.findAccount(user);
                 if (account == null || !PasswordHasher.verify(pass, account.passwordHash())) {
+                    com.towergame.server.util.Metrics.count("login.failed");
                     fail(c, "Wrong name or password.");
                     return;
                 }
