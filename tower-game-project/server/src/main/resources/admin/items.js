@@ -194,7 +194,7 @@ function buildItemForm() {
     st.append(el("div", {class: "desc"}, "Damage = (5 + 1.6 × level + 0..2) × this × rarity. 1 = the machete (facão)."));
     st.append(row("Damage ×", iNum("damage", 0.1, 5, 0.05, "Damage multiplier"), "Damage multiplier"));
   } else if (isArmorSlot(iDef.slot)) {
-    st.append(el("div", {class: "desc"}, `Armor = (this + 1.2 × level + 0..1.5 + rarity bonus) × ${slotOf(iDef.slot).armor} (the ${SLOT_NAMES[iDef.slot].toLowerCase()}'s share).`));
+    st.append(el("div", {class: "desc"}, `Armor = this + the rarity bonus (magic +1, rare +2, unique +3.5); it doesn't grow with the item level. Upgrades add to it.`));
     st.append(row("Base armor", iNum("armor", 0, 500, 0.5, "Base armor"), "Base armor"));
   } else {
     st.append(el("div", {class: "desc"}, "Jewelry has no damage or armor: it is always magic or better, its power is in its affixes. It can't be upgraded."));

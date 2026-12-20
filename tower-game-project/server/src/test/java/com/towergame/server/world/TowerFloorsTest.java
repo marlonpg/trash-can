@@ -68,6 +68,23 @@ class TowerFloorsTest {
     }
 
     @Test
+    void monsterLevelsFollowTheFloorsAndEachMonstersOwnRange() {
+        var f = FloorBook.defaults();
+        assertArrayEquals(new int[]{5, 8}, new int[]{f.get(2).lvlMin, f.get(2).lvlMax});
+        assertEquals(12, f.get(2).bossLevel);
+        assertArrayEquals(new int[]{11, 13}, f.get(3).levelsOf("piranha"));
+        assertArrayEquals(new int[]{12, 14}, f.get(3).levelsOf("poraque"));
+        assertArrayEquals(new int[]{11, 14}, f.get(3).levelsOf("armadeira"), "a monster without its own range: the floor's");
+        assertEquals(16, f.get(3).bossLevel);
+        assertEquals(19, f.get(4).eliteLevel);
+        assertEquals(22, f.get(4).bossLevel);
+        assertEquals(28, f.get(5).bossLevel);
+        JsonObject bad = FloorBook.defaultJson(3).deepCopy();
+        bad.getAsJsonObject("spawns").add("levels", JsonParser.parseString("{\"nobody\": [1, 2]}"));
+        assertThrows(IllegalArgumentException.class, () -> new FloorDef(3, bad), "an unknown monster's range is refused");
+    }
+
+    @Test
     void everyDefaultFloorBuildsAndCanBeWalked() {
         for (int n = 1; n <= FloorBook.FLOORS; n++) {
             FloorDef def = FloorBook.defaults().get(n);

@@ -33,6 +33,8 @@ public final class FloorDef {
     /** Random packs: how many monsters, pack size, weighted pool. */
     public final int spawnCount, groupMin, groupMax;
     public final List<String> pool = new ArrayList<>();
+    /** Optional level range of one pool monster ("spawns.levels": {"piranha": [11, 13]}); others use the floor's. */
+    public final java.util.Map<String, int[]> poolLevels = new java.util.LinkedHashMap<>();
     public final String boss, elite;
     public final int bossLevel, eliteLevel;
     /** Killing the boss ends the tower (no key; the stairs out appear). */
@@ -87,6 +89,14 @@ public final class FloorDef {
             for (int i = 0; i < w; i++) pool.add(e.getKey());
         }
         if (spawnCount > 0 && pool.isEmpty()) throw new IllegalArgumentException("spawns: the pool is empty");
+        JsonObject pl = obj(sp, "levels");
+        for (var e : pl.entrySet()) {
+            monster(e.getKey());
+            JsonArray r = e.getValue().isJsonArray() ? e.getValue().getAsJsonArray() : null;
+            if (r == null || r.isEmpty()) throw new IllegalArgumentException("spawns.levels." + e.getKey() + ": [min, max] is needed");
+            int x = clamp(r.get(0).getAsInt(), 1, 100), y = clamp(r.size() > 1 ? r.get(1).getAsInt() : x, 1, 100);
+            poolLevels.put(e.getKey(), new int[]{Math.min(x, y), Math.max(x, y)});
+        }
         JsonObject bo = obj(json, "boss");
         boss = bo.has("type") ? monster(str(bo, "type", "")) : "";
         bossLevel = clamp((int) num(bo, "level", lvlMax + 2), 1, 100);
@@ -196,6 +206,12 @@ public final class FloorDef {
     }
 
     /** {"armadeira": 2, "coral": 1} as a map (for the editor). */
+    /** The level range of a monster type on this floor: its own (spawns.levels) or the floor's. */
+    public int[] levelsOf(String type) {
+        int[] r = poolLevels.get(type);
+        return r != null ? r : new int[]{lvlMin, lvlMax};
+    }
+
     public Map<String, Integer> poolWeights() {
         Map<String, Integer> m = new LinkedHashMap<>();
         for (String s : pool) m.merge(s, 1, Integer::sum);

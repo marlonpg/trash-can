@@ -619,10 +619,26 @@ function buildSettings() {
   sp.append(row("How many", numInput(() => def.spawns.count, (v) => def.spawns.count = v, 0, 400, 1), "In total, in packs all over the floor"));
   sp.append(row("Pack size", el("span", {}, numInput(() => def.spawns.groups[0], (v) => def.spawns.groups[0] = v, 1, 30, 1), " – ",
       numInput(() => def.spawns.groups[1], (v) => def.spawns.groups[1] = v, 1, 30, 1))));
-  sp.append(el("div", {class: "hint"}, "Which (weight: higher = more often; 0 = never):"));
+  sp.append(el("div", {class: "hint"}, "Which (weight: higher = more often; 0 = never), and optionally its own levels (empty = the floor's):"));
+  const ownLv = (id, i) => {
+    const inp = el("input", {type: "number", min: 1, max: 100, step: 1, style: "width:54px", placeholder: "lv",
+      value: def.spawns.levels && def.spawns.levels[id] ? def.spawns.levels[id][i] : ""});
+    inp.oninput = () => {
+      const lv = def.spawns.levels = def.spawns.levels || {};
+      const v = inp.value === "" ? null : clamp(Math.round(+inp.value), 1, 100);
+      if (v === null) { delete lv[id]; if (!Object.keys(lv).length) delete def.spawns.levels; changed(); return; }
+      const cur = lv[id] || [...def.levels];
+      cur[i] = v;
+      if (i === 0 && cur[1] < v) cur[1] = v;
+      lv[id] = cur;
+      changed();
+    };
+    return inp;
+  };
   for (const m of meta.monsters) {
     if (m.rank === "boss") continue;
-    sp.append(row(m.id, numInput(() => def.spawns.pool[m.id] || 0, (v) => { if (v > 0) def.spawns.pool[m.id] = v; else delete def.spawns.pool[m.id]; }, 0, 20, 1),
+    sp.append(row(m.id, el("span", {}, numInput(() => def.spawns.pool[m.id] || 0, (v) => { if (v > 0) def.spawns.pool[m.id] = v; else delete def.spawns.pool[m.id]; }, 0, 20, 1),
+        " lv ", ownLv(m.id, 0), " – ", ownLv(m.id, 1)),
         m.name + (m.water ? " — lives in water" : "") + (m.flying ? " — flies" : "")));
   }
   box.append(sp);

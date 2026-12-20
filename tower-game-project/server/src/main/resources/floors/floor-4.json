@@ -3,8 +3,8 @@
  "name": "Domínio dos Gigantes",
  "intro": "Wide riverbanks and clearings. A deep buzzing fills the air... and something big is watching from the trees.",
  "levels": [
-  13,
-  15
+  15,
+  17
  ],
  "map": {
   "kind": "wilds",
@@ -36,11 +36,11 @@
  },
  "boss": {
   "type": "onca",
-  "level": 17
+  "level": 22
  },
  "elite": {
   "type": "jacare",
-  "level": 15
+  "level": 19
  },
  "altar": true,
  "theme": {

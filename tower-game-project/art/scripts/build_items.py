@@ -275,3 +275,26 @@ import body_gear  # noqa: E402
 
 for _id, (_builder, _slot) in body_gear.GEAR.items():
     ITEMS[_id] = (body_gear.with_extra(_builder), _slot)
+
+
+def helm_bronze(P):
+    """Elmo de Bronze: the nasal helm cast in bronze, with a bronze mail aventail."""
+    return helm_iron(body_gear.bronze(P))
+
+
+def helm_scale(P):
+    """Elmo de Escamas: a green scaled helm with a ridge of jacaré spikes over the crown."""
+    S = body_gear.scales(P)
+    parts = helm_iron(S)
+    for k in range(5):  # osteoderms from the brow back over the top
+        a = math.radians(-60 + k * 30)
+        base = (0.0, math.sin(a) * 0.118, 0.04 + math.cos(a) * 0.115)
+        tip = (0.0, math.sin(a) * 0.15, 0.04 + math.cos(a) * 0.16)
+        sp = lathe(f"spike{k}", [(0, 0.018, 0.012), (0.05, 0.002, 0.002)], S["SCALE_EDGE"], segs=6)
+        place_along(sp, base, tip)
+        parts.append(sp)
+    return parts
+
+
+ITEMS["helm_bronze"] = (body_gear.with_extra(helm_bronze), "helmet")
+ITEMS["helm_scale"] = (body_gear.with_extra(helm_scale), "helmet")

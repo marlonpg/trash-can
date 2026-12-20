@@ -161,8 +161,8 @@ final class ItemTools {
                 x.addProperty("min", round1(lo));
                 x.addProperty("max", round1(hi));
             } else if (!slot.jewelry()) {
-                double lo = (b.armor() + 1.2 * level + Items.RARITY_ARMOR.get(r)) * slot.armor();
-                double hi = (b.armor() + 1.2 * level + 1.5 + Items.RARITY_ARMOR.get(r)) * slot.armor();
+                double lo = b.armor() + Items.RARITY_ARMOR.get(r);
+                double hi = lo;
                 x.addProperty("min", round1(lo));
                 x.addProperty("max", round1(hi));
             }

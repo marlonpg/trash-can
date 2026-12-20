@@ -36,7 +36,7 @@ const BOSS_FLOOR := 5
 const TEST_SETS_IN_SHOP := true
 ## The tower's first floors follow the Amazon from the forest floor up to the giants
 ## (see BALANCE.md). Each maze floor:
-##   levels: monster levels [near the start, deep inside] · braid: extra walls removed
+##   levels: monster levels [near the start, deep inside] (type_levels: one monster's own range) · braid: extra walls removed
 ##   (low = more dead ends) · enemies / groups: how many and in packs of [min, max]
 ##   boss + boss_level: guards the KEY in the farthest cell and drops it
 ##   elite + elite_level: a strong monster somewhere in the middle of the maze
@@ -51,27 +51,28 @@ const FLOORS := {
 		"intro": "Leaf litter, roots and fallen trunks. The ground hums... the bullet ants have made this floor their nest."},
 	2: {"name": "Floresta Fechada", "cols": 7, "rows": 7, "braid": 0.12,
 		"wilds": {"size": Vector2(64, 64), "glades": 16, "glade_radius": Vector2(3.0, 5.0), "path_width": Vector2(1.5, 1.8), "loops": 0.3}, "enemies": 40,
-		"groups": [2, 3], "levels": [5, 7], "boss": "jararaca", "boss_level": 9,
+		"groups": [2, 3], "levels": [5, 8], "boss": "jararaca", "boss_level": 12,
 		"theme": {"ground": Color(0.1, 0.13, 0.07), "wall": Color(0.12, 0.18, 0.09), "moss": Color(0.08, 0.2, 0.06),
 			"trees": 0.8, "logs": 0.2, "leaves": 0.5, "ferns": 0.7, "dark": true,
 			"fog": Color(0.006, 0.02, 0.01), "mist": Color(0.2, 0.3, 0.2, 0.45), "shafts": 0.07, "motes": "fireflies", "mote_color": Color(0.7, 1.0, 0.35, 0.9), "wet": 0.6, "kapok": 0.55, "roots": 0.4, "rocks": 0.1},
 		"intro": "The canopy closes over you. Something in the leaves is perfectly still... watch where you step."},
 	3: {"name": "Floresta Alagada", "cols": 7, "rows": 7, "braid": 0.2,
 		"wilds": {"size": Vector2(66, 66), "glades": 15, "glade_radius": Vector2(3.6, 6.5), "path_width": Vector2(1.6, 2.1), "loops": 0.4}, "enemies": 42,
-		"groups": [3, 5], "levels": [9, 11], "boss": "sucuri", "boss_level": 13, "water": 0.45,
+		"groups": [3, 5], "levels": [11, 14], "boss": "sucuri", "boss_level": 16, "water": 0.45,
+		"type_levels": {"piranha": [11, 13], "poraque": [12, 14]},
 		"theme": {"ground": Color(0.14, 0.13, 0.09), "wall": Color(0.2, 0.22, 0.18), "moss": Color(0.1, 0.18, 0.1),
 			"trees": 0.4, "logs": 0.2, "leaves": 0.2, "ferns": 0.2, "reeds": 0.8,
 			"fog": Color(0.01, 0.022, 0.026), "mist": Color(0.32, 0.4, 0.42, 0.38), "shafts": 0.1, "motes": "insects", "mote_color": Color(0.7, 0.85, 0.9, 0.35), "wet": 0.9, "kapok": 0.3, "roots": 0.3, "rocks": 0.15},
 		"intro": "Black water between the roots. The water slows you down... and things move under it."},
 	4: {"name": "Domínio dos Gigantes", "cols": 8, "rows": 8, "braid": 0.35,
 		"wilds": {"size": Vector2(76, 76), "glades": 16, "glade_radius": Vector2(4.5, 8.0), "path_width": Vector2(1.9, 2.6), "loops": 0.45}, "enemies": 62,
-		"groups": [5, 8], "levels": [13, 15], "boss": "onca", "boss_level": 17,
-		"elite": "jacare", "elite_level": 15, "water": 0.25,
+		"groups": [5, 8], "levels": [15, 17], "boss": "onca", "boss_level": 22,
+		"elite": "jacare", "elite_level": 19, "water": 0.25,
 		"theme": {"ground": Color(0.26, 0.21, 0.13), "wall": Color(0.28, 0.25, 0.2), "moss": Color(0.15, 0.2, 0.08),
 			"trees": 0.35, "logs": 0.25, "leaves": 0.4, "ferns": 0.3, "reeds": 0.5,
 			"fog": Color(0.03, 0.025, 0.012), "mist": Color(0.4, 0.36, 0.25, 0.25), "shafts": 0.3, "motes": "pollen", "mote_color": Color(1.0, 0.85, 0.4, 0.45), "wet": 0.45, "kapok": 0.35, "roots": 0.2, "rocks": 0.35},
 		"intro": "Wide riverbanks and clearings. A deep buzzing fills the air... and something big is watching from the trees."},
-	5: {"name": "Trono do Curupira", "cols": 5, "rows": 5, "enemies": 0, "levels": [18, 19], "intro": "",
+	5: {"name": "Trono do Curupira", "cols": 5, "rows": 5, "enemies": 0, "levels": [28, 28], "intro": "",
 		"theme": {"ground": Color(0.2, 0.17, 0.12), "wall": Color(0.3, 0.28, 0.25), "moss": Color(0.14, 0.2, 0.1),
 			"trees": 0.45, "logs": 0.1, "leaves": 0.3, "ferns": 0.1,
 			"fog": Color(0.04, 0.012, 0.005), "mist": Color(0.4, 0.2, 0.12, 0.35), "shafts": 0.0, "motes": "embers", "mote_color": Color(1.0, 0.45, 0.1, 0.9), "wet": 0.2, "kapok": 0.3, "roots": 0.3, "rocks": 0.1}},
@@ -831,8 +832,8 @@ func floor_item_level(n: int) -> int:
 
 ## Monster level for a cell: the maze is split in equal bands by depth (monsters spawn from
 ## 2 cells away), weakest near the start, strongest deep inside.
-func _level_at(dist: int, max_dist: int) -> int:
-	var lv: Array = FLOORS[floor_num]["levels"]
+func _level_at(dist: int, max_dist: int, type := "") -> int:
+	var lv: Array = FLOORS[floor_num].get("type_levels", {}).get(type, FLOORS[floor_num]["levels"])
 	var t := clampf(float(dist - 2) / maxf(1.0, float(max_dist - 2)), 0.0, 0.999)
 	return lv[0] + int(t * (lv[1] - lv[0] + 1))
 
@@ -938,7 +939,7 @@ func _build_maze_floor(info: Dictionary, layout: Dictionary = {}) -> void:
 			water_animal = false
 		var from: Array = wet_cells if water_animal else spawn_cells
 		var cell: Vector2i = from[rng.randi() % from.size()]
-		var lvl := _level_at(dist.get(cell, 0), max_dist)
+		var lvl := _level_at(dist.get(cell, 0), max_dist, type)
 		var n := mini(left, rng.randi_range(group[0], group[1])) if type != "poraque" else 1
 		# one champion leads some packs
 		var champ_index := rng.randi() % n if rng.randf() < GameData.CHAMPION_CHANCE * (2.0 if n > 2 else 1.0) else -1

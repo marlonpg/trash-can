@@ -56,16 +56,16 @@ Stats at the levels each monster appears (HP / damage / XP per kill):
 |---|---|---|---|---|---|
 | Formiga-bala (bullet ant) | 1 / 2 / 3 | 13 / 19 / 25 | 3.7 / 5 / 6.4 | 5 / 11 / 17 | swarm of 3–5; painful sting = short poison; alarm (hit one, the nest comes) |
 | **Escorpião-preto (Tityus obscurus)** — boss F1 | 5 | 518 | 19.5 (sting ×1.7) | 600 | pincers + telegraphed sting with strong poison; counter-stings when hit up close |
-| Aranha-armadeira | 5 / 7 | 80 / 117 | 13.5 / 17.5 | 45 / 67 | very fast, leaps at you (marked path), venomous bite |
-| Coral-verdadeira | 5 / 7 | 92 / 134 | 16.5 / 21.3 | 55 / 82 | hidden in the leaves until you step close; neurotoxic bite slows + poisons; bites back when hit |
-| **Jararaca-da-Amazônia** — boss F2 | 9 | 1036 | 30.9 | 1224 | camouflage + ambush: lightning strike along a line (bleeding), then retreats and hides again |
-| Piranha-vermelha | 9 / 11 | 92 / 121 | 11.9 / 14.1 | 61 / 79 | schools of 3–5 that never leave their pool; rapid successive bites |
-| Poraquê | 9 / 11 | 299 / 393 | 26.2 / 31 | 133 / 172 | alone in a pool; electric discharge around it (stun) + two weaker pulses |
-| **Sucuri-verde** — boss F3 | 13 | 1919 | 39.1 | 1976 | lunges along a line and constricts: you can't move and take squeeze damage; deal 6% of her HP to break free |
-| Abelha-africanizada | 13 / 15 | 84 / 104 | 11.4 / 12.9 | 66 / 80 | flying swarms of 5–8 (cross walls); stings stack poison; alarm pheromones |
-| **Jacaré-açu** — elite F4 | 15 | 1662 | 51.8 | 1200 | waits in the water mid-maze; heavy bite in front, tail sweep if you get behind it, short charges |
-| **Onça-pintada** — boss F4 | 17 | 2879 | 58 | 2856 | circles you, leaps, claw swipes + crushing bite; enraged (faster) below 50% |
-| **Curupira** — floor 5 | 19 | 4117 | 36.6 | 3344 | calls armadeiras, corais and bees (level 18) at 70% and 40% |
+| Aranha-armadeira | 5 / 8 | 80 / 138 | 13.5 / 19.4 | 45 / 79 | very fast, leaps at you (marked path), venomous bite |
+| Coral-verdadeira | 5 / 8 | 92 / 158 | 16.5 / 23.8 | 55 / 97 | hidden in the leaves until you step close; neurotoxic bite slows + poisons; bites back when hit |
+| **Jararaca-da-Amazônia** — boss F2 | 12 | 1538 | 39.5 | 1776 | camouflage + ambush: lightning strike along a line (bleeding), then retreats and hides again |
+| Piranha-vermelha | 11 / 13 | 121 / 154 | 14.1 / 16.3 | 79 / 99 | schools of 3–5 that never leave their pool; rapid successive bites |
+| Poraquê | 12 / 14 | 444 / 557 | 33.4 / 38.3 | 192 / 237 | alone in a pool; electric discharge around it (stun) + two weaker pulses |
+| **Sucuri-verde** — boss F3 | 16 | 2621 | 47 | 2624 | lunges along a line and constricts: you can't move and take squeeze damage; deal 6% of her HP to break free |
+| Abelha-africanizada | 15 / 17 | 104 / 127 | 12.9 / 14.5 | 80 / 95 | flying swarms of 5–8 (cross walls); stings stack poison; alarm pheromones |
+| **Jacaré-açu** — elite F4 | 19 | 2402 | 64.1 | 1672 | waits in the water mid-maze; heavy bite in front, tail sweep if you get behind it, short charges |
+| **Onça-pintada** — boss F4 | 22 | 4349 | 73.4 | 4136 | circles you, leaps, claw swipes + crushing bite; enraged (faster) below 50% |
+| **Curupira** — floor 5 | 28 | 7811 | 52.5 | 5936 | calls armadeiras, corais and bees (level 27) at 70% and 40% |
 
 Biology rule (from the fauna design doc): venom only where the real animal has it. The sucuri,
 piranha, jacaré and onça never poison; the poraquê stuns with electricity, not a bite.
@@ -95,10 +95,13 @@ those farthest from the key. The hero arrives in front of the stairs down, in th
 | Floor | Monster levels | Layout |
 |---|---|---|
 | 1 — Chão da Floresta | 1–3 | 7×7 maze with few loops, ~54 bullet ants (packs of 3–5), Tityus (level 5); leaf litter, roots, logs |
-| 2 — Floresta Fechada | 5–7 | 64 m open jungle, 16 small clearings + tight trails; ~40 armadeiras and corais (2:1, packs of 2–3), Jararaca (level 9) |
-| 3 — Floresta Alagada | 9–11 | 66 m open jungle, 15 clearings, ~45% flooded (slow); ~42 piranhas and poraquês in the water; Sucuri (level 13) |
-| 4 — Domínio dos Gigantes | 13–15 | 76 m open jungle, 16 big glades, ~25% water; ~62 (bee swarms of 5–8); Jacaré-açu elite (15) mid-way; Onça (level 17) |
-| 5 — Trono do Curupira | 19 (summons 18) | boss arena (to be redesigned) |
+| 2 — Floresta Fechada | 5–8 | 64 m open jungle, 16 small clearings + tight trails; ~40 armadeiras and corais (2:1, packs of 2–3), Jararaca (level 12) |
+| 3 — Floresta Alagada | 11–14 (piranhas 11–13, poraquês 12–14) | 66 m open jungle, 15 clearings, ~45% flooded (slow); ~42 piranhas and poraquês in the water; Sucuri (level 16) |
+| 4 — Domínio dos Gigantes | 15–17 | 76 m open jungle, 16 big glades, ~25% water; ~62 (bee swarms of 5–8); Jacaré-açu elite (19) mid-way; Onça (level 22) |
+| 5 — Trono do Curupira | 28 (summons 27) | boss arena (to be redesigned) |
+
+A floor's levels go from the start to the far end (by depth). A monster of the pool can have its own range
+(`spawns.levels`, e.g. `{"piranha": [11, 13]}`; the map editor's "Random monsters" box); bosses and elites have one level.
 
 The Tower Gate lets you start on any floor you have reached.
 
@@ -171,15 +174,25 @@ Items remember their item level (`ilvl`), which sets the affix ranges of craftin
   light beam on the ground and the rare chime. Crafting can't make a unique (Emerald: magic → rare).
 
 - **Weapon damage** = (5 + 1.6 × item level + 0–2) × the base's multiplier (Adaga 0.85 … Machado 1.25). Magic weapons get +10%, rare +20%, unique +35%.
-- **Armor pieces** = (base armor + 1.2 × item level + 0–1.5, magic +1, rare +2, unique +3.5) × the slot's multiplier:
-  helmet 1.0, body armor 1.2, pants 0.6, boots 0.45, gloves 0.4.
-  Bases: Gibão 4 / Couraça 8 / Peitoral da Onça 12; gloves 2 / 5; pants 3 / 7; boots 2 / 5; helmets 3 / 6 / 9.
-  A full common set at item level 10 is about 63 armor (~51% of a level-10 monster's hit blocked).
+- **Armor pieces** (Mu Online style) = the piece's own defense (`armor` in `items.json`) + magic +1, rare +2,
+  unique +3.5. It doesn't grow with the item level: better sets and upgrades do that. Each piece drops
+  only from monsters of its drop level (`min_level`) up; below every piece of a slot, a weapon drops instead.
+
+  | Set (aura colour) | Helm | Armor | Pants | Gloves | Boots | Total | Drop levels |
+  |---|---|---|---|---|---|---|---|
+  | Couro (orange) | 5 | 10 | 7 | 2 | 2 | 26 | 4–10 |
+  | Bronze (bronze) | 12 | 19 | 15 | 9 | 9 | 64 | 12–18 |
+  | Escamas (green) | 24 | 34 | 28 | 20 | 21 | 127 | 22–28 |
+  | Ferro = the Metal set (gray) | 50 | 60 | 52 | 42 | 42 | 246 | 42–48 |
+
+  Drop level per piece: Couro helm 6, armor 10, pants 8, gloves 4, boots 5; Bronze 16 / 18 / 15 / 13 / 12;
+  Escamas 26 / 28 / 25 / 22 / 22; Ferro 46 / 48 / 45 / 42 / 42. Planned: Latão (white, 35 / 42 / 38 / 29 / 30,
+  drop 32–38). Elmo Cornudo and Peitoral da Onça are retired (no longer drop; the ones players hold stay).
 - **Jewelry** (amulet, ring): no armor, always magic or better (only affixes).
 - **Which slot drops:** weapon 34%, helmet 12%, armor 12%, gloves / pants / boots 10% each, amulet / ring 6% each.
 - **Affix values** grow by their `per_floor` amount for every 2 item levels.
-- **Bases with `min_level`** only drop from monsters of that level up: Couraça 2; Manoplas, Perneiras,
-  Grevas, Muiraquitã, Anel de Ouro 3; Machado, Elmo Cornudo, Peitoral da Onça 4.
+- **Bases with `min_level`** only drop from monsters of that level up: the armor sets above; Muiraquitã,
+  Anel de Ouro 3; Machado 4.
 - **Starting weapon:** a plain Facão (6 damage), marked `starter` (it stays out of corpses and the vault).
 - **River trader:** sells items at the highest monster level of your best floor.
 
@@ -197,7 +210,8 @@ Lapis to +6 (safe), Carnelian +6 → +9 (50%, failure drops one level), Obsidian
 with a soft rim of light; +15 blazing, with a strong rim and glints.
 
 **Sets and auras (`GameData.SETS`, `set_aura`):** Couro (Capuz, Gibão, Luvas, Calça, Botas de
-Couro) and Ferro (Elmo, Couraça, Manoplas, Perneiras, Grevas). Wearing all five pieces of one
+Couro), Bronze (Elmo, Couraça, Perneiras, Manoplas, Grevas de Bronze), Escamas (Elmo, Armadura,
+Perneiras, Luvas, Botas de Escamas) and Ferro, the Metal set (Elmo, Couraça, Manoplas, Perneiras, Grevas). Wearing all five pieces of one
 set with every piece at +11 or more gives a faint, see-through aura (a soft glow behind the body
 and a few motes in the set's color); every piece at +15 gives the strong aura, a bright glow with
 licks of light and drifting motes around the body. Nothing is drawn on the ground.

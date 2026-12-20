@@ -55,8 +55,9 @@
    "slot": "helmet",
    "name": "Capuz de Couro",
    "model": "helm_leather",
-   "armor": 3,
+   "armor": 5,
    "set": "couro",
+   "min_level": 6,
    "desc": "A leather hood, stained by rain and smoke."
   },
   {
@@ -64,8 +65,9 @@
    "slot": "helmet",
    "name": "Elmo de Ferro",
    "model": "helm_iron",
-   "armor": 6,
+   "armor": 50,
    "set": "ferro",
+   "min_level": 46,
    "desc": "A dented iron helm from a forgotten expedition."
   },
   {
@@ -75,15 +77,17 @@
    "model": "helm_horned",
    "armor": 9,
    "min_level": 4,
-   "desc": "An iron helm crowned with the horns of a forest beast."
+   "desc": "An iron helm crowned with the horns of a forest beast.",
+   "retired": true
   },
   {
    "id": "gibao",
    "slot": "armor",
    "name": "Gibão de Couro",
    "model": "gibao",
-   "armor": 4,
+   "armor": 10,
    "set": "couro",
+   "min_level": 10,
    "hides": [],
    "desc": "A padded leather jerkin, stitched by the survivors in the cave."
   },
@@ -92,9 +96,9 @@
    "slot": "armor",
    "name": "Couraça de Ferro",
    "model": "couraca",
-   "armor": 8,
+   "armor": 60,
    "set": "ferro",
-   "min_level": 2,
+   "min_level": 48,
    "desc": "An iron breastplate, heavy and rust-streaked."
   },
   {
@@ -104,7 +108,8 @@
    "model": "peitoral_onca",
    "armor": 12,
    "min_level": 4,
-   "desc": "Plates sewn onto jaguar hide. Its old owner still seems to watch."
+   "desc": "Plates sewn onto jaguar hide. Its old owner still seems to watch.",
+   "retired": true
   },
   {
    "id": "luvas_couro",
@@ -113,6 +118,7 @@
    "model": "luvas_couro",
    "armor": 2,
    "set": "couro",
+   "min_level": 4,
    "desc": "Worn leather gloves for gripping wet wood and hilts."
   },
   {
@@ -120,9 +126,9 @@
    "slot": "gloves",
    "name": "Manoplas de Ferro",
    "model": "manoplas",
-   "armor": 5,
+   "armor": 42,
    "set": "ferro",
-   "min_level": 3,
+   "min_level": 42,
    "desc": "Iron gauntlets with riveted fingers."
   },
   {
@@ -130,8 +136,9 @@
    "slot": "pants",
    "name": "Calça de Couro",
    "model": "calca_couro",
-   "armor": 3,
+   "armor": 7,
    "set": "couro",
+   "min_level": 8,
    "desc": "Thick leather leggings against thorns and ant bites."
   },
   {
@@ -139,9 +146,9 @@
    "slot": "pants",
    "name": "Perneiras de Malha",
    "model": "perneiras",
-   "armor": 7,
+   "armor": 52,
    "set": "ferro",
-   "min_level": 3,
+   "min_level": 45,
    "desc": "Chainmail leggings, they clink in the dark."
   },
   {
@@ -151,6 +158,7 @@
    "model": "botas_couro",
    "armor": 2,
    "set": "couro",
+   "min_level": 5,
    "desc": "Leather boots made for mud and roots."
   },
   {
@@ -158,10 +166,110 @@
    "slot": "boots",
    "name": "Grevas de Ferro",
    "model": "grevas",
-   "armor": 5,
+   "armor": 42,
    "set": "ferro",
-   "min_level": 3,
+   "min_level": 42,
    "desc": "Iron greaves that guard the shins from snakes."
+  },
+  {
+   "id": "elmo_bronze",
+   "slot": "helmet",
+   "name": "Elmo de Bronze",
+   "model": "helm_bronze",
+   "armor": 12,
+   "set": "bronze",
+   "min_level": 16,
+   "desc": "A nasal helm of river-cast bronze, green at the seams."
+  },
+  {
+   "id": "couraca_bronze",
+   "slot": "armor",
+   "name": "Couraça de Bronze",
+   "model": "couraca_bronze",
+   "armor": 19,
+   "set": "bronze",
+   "min_level": 18,
+   "desc": "A bronze cuirass, warm to the touch even in the dark."
+  },
+  {
+   "id": "perneiras_bronze",
+   "slot": "pants",
+   "name": "Perneiras de Bronze",
+   "model": "perneiras_bronze",
+   "armor": 15,
+   "set": "bronze",
+   "min_level": 15,
+   "desc": "Bronze mail and tassets that ring like small bells."
+  },
+  {
+   "id": "manoplas_bronze",
+   "slot": "gloves",
+   "name": "Manoplas de Bronze",
+   "model": "manoplas_bronze",
+   "armor": 9,
+   "set": "bronze",
+   "min_level": 13,
+   "desc": "Bronze gauntlets, the knuckles worn smooth."
+  },
+  {
+   "id": "grevas_bronze",
+   "slot": "boots",
+   "name": "Grevas de Bronze",
+   "model": "grevas_bronze",
+   "armor": 9,
+   "set": "bronze",
+   "min_level": 12,
+   "desc": "Bronze greaves over boots that have crossed rivers."
+  },
+  {
+   "id": "elmo_escamas",
+   "slot": "helmet",
+   "name": "Elmo de Escamas",
+   "model": "helm_scale",
+   "armor": 24,
+   "set": "escamas",
+   "min_level": 26,
+   "desc": "A helm of jacaré scutes, spikes still on the crown."
+  },
+  {
+   "id": "armadura_escamas",
+   "slot": "armor",
+   "name": "Armadura de Escamas",
+   "model": "armadura_escamas",
+   "armor": 34,
+   "set": "escamas",
+   "min_level": 28,
+   "desc": "Rows of green scales stitched over hide. Teeth slide off it."
+  },
+  {
+   "id": "perneiras_escamas",
+   "slot": "pants",
+   "name": "Perneiras de Escamas",
+   "model": "perneiras_escamas",
+   "armor": 28,
+   "set": "escamas",
+   "min_level": 25,
+   "desc": "Scaled leggings, cold and damp like the riverbank."
+  },
+  {
+   "id": "luvas_escamas",
+   "slot": "gloves",
+   "name": "Luvas de Escamas",
+   "model": "luvas_escamas",
+   "armor": 20,
+   "set": "escamas",
+   "min_level": 22,
+   "desc": "Scaled gloves that grip wet wood and wet steel alike."
+  },
+  {
+   "id": "botas_escamas",
+   "slot": "boots",
+   "name": "Botas de Escamas",
+   "model": "botas_escamas",
+   "armor": 21,
+   "set": "escamas",
+   "min_level": 22,
+   "desc": "Boots plated in green scales, silent in the mud."
   },
   {
    "id": "dente_onca",

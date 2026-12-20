@@ -78,7 +78,7 @@ public final class Items {
     // ------------------------------------------------------------------ item bases: data + the studio's edits
 
     /** The armor sets of game_data.gd SETS (a new set needs a build: its aura color lives there). */
-    public static final List<String> SETS = List.of("couro", "ferro");
+    public static final List<String> SETS = List.of("couro", "bronze", "escamas", "ferro");
     /** Body parts of the hero an item may hide (character_rig.gd): the slot's "hides" unless the item says. */
     public static final List<String> HIDES = List.of("Hood", "Sleeves", "Hands", "Feet");
     /** What data/items.json stores of an item, in this key order (backoffice store.GAME_FIELDS + retired). */
@@ -462,6 +462,7 @@ public final class Items {
     static JsonObject randomArmor(String slot, int ilvl, Random rng, double magicFind, String base, String rarity) {
         if (base == null) {
             List<String> bases = basesFor(slot, ilvl);
+            if (bases.isEmpty()) return randomWeapon(ilvl, rng, magicFind);  // nothing of this slot drops this low
             base = bases.get(rng.nextInt(bases.size()));
         }
         return armorOf(BASES.get(base), ilvl, rng, magicFind, rarity);
@@ -472,9 +473,7 @@ public final class Items {
         double armor = 0;
         Slot s = SLOTS.get(b.slot());
         if (!s.jewelry()) {
-            armor = b.armor() + 1.2 * ilvl + rng.nextDouble() * 1.5;
-            armor += RARITY_ARMOR.get(q.rarity());
-            armor *= s.armor();
+            armor = b.armor() + RARITY_ARMOR.get(q.rarity());  // game_data.gd: the piece's own defense + rarity
         }
         JsonObject item = makeArmor(b.id(), b.name(), armor, q.rarity(), q.affixes());
         item.addProperty("slot", b.slot());

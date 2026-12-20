@@ -3,8 +3,8 @@
  "name": "Floresta Alagada",
  "intro": "Black water between the roots. The water slows you down... and things move under it.",
  "levels": [
-  9,
-  11
+  11,
+  14
  ],
  "map": {
   "kind": "wilds",
@@ -33,11 +33,21 @@
   "pool": {
    "piranha": 3,
    "poraque": 1
+  },
+  "levels": {
+   "piranha": [
+    11,
+    13
+   ],
+   "poraque": [
+    12,
+    14
+   ]
   }
  },
  "boss": {
   "type": "sucuri",
-  "level": 13
+  "level": 16
  },
  "altar": true,
  "theme": {

@@ -21,6 +21,21 @@ class LootTest {
     }
 
     @Test
+    void armorPiecesHaveTheirOwnDefenseAndDropLevel() {
+        assertEquals(5.0, Items.itemOfBase("capuz", 6, new Random(1), 0, "common").get("armor").getAsDouble(), 1e-9);
+        assertEquals(7.0, Items.itemOfBase("capuz", 40, new Random(1), 0, "rare").get("armor").getAsDouble(), 1e-9,
+                "the item level doesn't change it; rare +2");
+        assertEquals(List.of("capuz"), Items.basesFor("helmet", 6));
+        assertTrue(Items.basesFor("helmet", 5).isEmpty());
+        assertTrue(Items.basesFor("helmet", 16).contains("elmo_bronze") && Items.basesFor("helmet", 26).contains("elmo_escamas"));
+        assertFalse(Items.basesFor("helmet", 45).contains("elmo"));
+        assertFalse(Items.basesFor("helmet", 99).contains("elmo_cornudo"), "retired");
+        assertEquals("weapon", Items.randomArmor("helmet", 2, new Random(1), 0).get("slot").getAsString(),
+                "below every helmet's drop level a weapon drops instead");
+        assertTrue(Items.SETS.containsAll(List.of("bronze", "escamas")));
+    }
+
+    @Test
     void upgradesGrowArmorByShareAndFlat() {
         JsonObject boots = new JsonObject();
         boots.addProperty("armor", 6.64);

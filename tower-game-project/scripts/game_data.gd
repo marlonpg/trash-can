@@ -413,7 +413,9 @@ static func glow_tier(plus: int) -> int:
 ## small aura, at +15 a huge one (the weapon doesn't count). Mu Online's set glow.
 const SETS := {
 	"couro": {"name": "Couro", "color": Color(1.0, 0.62, 0.25)},
-	"ferro": {"name": "Ferro", "color": Color(0.5, 0.75, 1.0)},
+	"bronze": {"name": "Bronze", "color": Color(0.85, 0.5, 0.2)},
+	"escamas": {"name": "Escamas", "color": Color(0.35, 0.9, 0.4)},
+	"ferro": {"name": "Ferro", "color": Color(0.78, 0.8, 0.84)},  # the Metal set: gray
 }
 const SET_SLOTS := ["helmet", "armor", "gloves", "pants", "boots"]
 const AURA_SMALL_PLUS := 11
@@ -610,13 +612,15 @@ static func random_weapon(ilvl: int, rng: RandomNumberGenerator, magic_find := 0
 static func random_armor(slot: String, ilvl: int, rng: RandomNumberGenerator, magic_find := 0.0, base := "", rarity := "") -> Dictionary:
 	if base == "":
 		var bases := bases_for(slot, ilvl)
+		if bases.is_empty():  # nothing of this slot drops this low (the sets' drop levels): a weapon
+			return random_weapon(ilvl, rng, magic_find)
 		base = bases[rng.randi() % bases.size()]
 	var q := _roll_quality(slot, ITEM_BASES[base]["name"], ilvl, rng, magic_find, rarity)
 	var armor := 0.0
 	if not SLOTS[slot].get("jewelry", false):
-		armor = ITEM_BASES[base]["armor"] + 1.2 * ilvl + rng.randf_range(0.0, 1.5)
-		armor += RARITY_ARMOR[q["rarity"]]
-		armor *= SLOTS[slot].get("armor", 1.0)
+		# MU style: each piece has its own defense (the sets' tables in BALANCE.md), + the rarity bonus;
+		# it doesn't grow with the item level (upgrades and better sets do that)
+		armor = float(ITEM_BASES[base]["armor"]) + RARITY_ARMOR[q["rarity"]]
 	var item := make_armor(base, q["name"], armor, q["rarity"], q["affixes"])
 	item["ilvl"] = ilvl
 	return item

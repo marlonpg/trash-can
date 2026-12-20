@@ -3,8 +3,8 @@
  "name": "Trono do Curupira",
  "intro": "A voice in the dark: \"Turn back, climber... my tracks will only lead you astray.\"",
  "levels": [
-  18,
-  19
+  28,
+  28
  ],
  "map": {
   "kind": "painted",
@@ -23,7 +23,7 @@
  },
  "boss": {
   "type": "curupira",
-  "level": 19
+  "level": 28
  },
  "last": true,
  "summons": [

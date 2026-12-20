@@ -298,8 +298,8 @@ func _process(_delta: float) -> bool:
 			var types := {}
 			for x in enemies():
 				types[x.def["type"]] = true
-			check(types.has("armadeira") and types.has("coral") and main._guardian.def["type"] == "jararaca" and main._guardian.level == 9,
-				"floor 2: armadeiras, corais and the jararaca (level 9)")
+			check(types.has("armadeira") and types.has("coral") and main._guardian.def["type"] == "jararaca" and main._guardian.level == 12,
+				"floor 2: armadeiras, corais and the jararaca (level 12)")
 			var e = enemies()[0]
 			tp(e.global_position + Vector3(3, 0, 0))
 			main.player.hp = 99999.0
@@ -381,7 +381,7 @@ func _process(_delta: float) -> bool:
 							dry_fish += 1
 				check(enemies()[0].home.distance_to(enemies()[0].global_position) < 4.0, "monsters remember where they spawned (home)")
 				check(main._water.size() >= 5 and wet > 5 and dry_fish == 0, "floor 3 is flooded and the fish live in the water (%d cells)" % main._water.size())
-				check(main._guardian.def["type"] == "sucuri" and main._guardian.level == 13, "the sucuri guards floor 3 (level 13)")
+				check(main._guardian.def["type"] == "sucuri" and main._guardian.level == 16, "the sucuri guards floor 3 (level 16)")
 				tp(main._center(main._water.keys()[0]))
 				main._process(0.016)
 				check(main.player.terrain_mult < 1.0 and main.player.move_mult() < 1.0, "water slows the hero")
@@ -396,7 +396,7 @@ func _process(_delta: float) -> bool:
 						no_model.append(t)
 				check(no_model.is_empty() and main._guardian._anim != null and main._elite._anim.has_animation("Tail"),
 					"every Amazon animal has its rigged Blender model (missing: %s)" % [no_model])
-				check(bees >= 30 and main._guardian.def["type"] == "onca" and main._guardian.level == 17, "floor 4: bee swarms and the onça (level 17)")
+				check(bees >= 30 and main._guardian.def["type"] == "onca" and main._guardian.level == 22, "floor 4: bee swarms and the onça (level 22)")
 				check(main._elite != null and main._elite.def["type"] == "jacare" and main._elite.rank == "elite", "the jacaré-açu lurks in the middle of floor 4")
 			if main.floor_num < 5:
 				var e = enemies()[0]
@@ -814,8 +814,17 @@ func test_state_rules() -> void:
 	var e := GameState.new()
 	e.save_path = "user://test_equip.json"
 	check(e.equipment.keys() == ["weapon"], "a new game starts with only a weapon equipped")
-	var helm := GameData.random_armor("helmet", 2, e.rng)
+	var helm := GameData.random_armor("helmet", 6, e.rng)
 	check(GameData.item_slot(helm) == "helmet" and helm["armor"] > 0 and GameData.item_model(helm) != "", "helmets drop with armor and a model")
+	check(GameData.item_slot(GameData.random_armor("helmet", 2, e.rng)) == "weapon", "below every helmet's drop level a weapon drops instead")
+	var cap := GameData.item_of_base("capuz", 6, e.rng, 0.0, "common")
+	var cap_rare := GameData.item_of_base("capuz", 30, e.rng, 0.0, "rare")
+	check(cap["armor"] == 5.0 and cap_rare["armor"] == 7.0, "a piece's defense is its own (Capuz 5; rare +2), not its item level")
+	check(GameData.bases_for("helmet", 6) == ["capuz"] and GameData.bases_for("helmet", 16).has("elmo_bronze")
+		and GameData.bases_for("helmet", 26).has("elmo_escamas") and not GameData.bases_for("helmet", 45).has("elmo")
+		and GameData.bases_for("helmet", 46).has("elmo") and not GameData.bases_for("helmet", 99).has("elmo_cornudo"),
+		"each set drops from its drop level (Couro 6, Bronze 16, Escamas 26, Ferro 46; Elmo Cornudo retired)")
+	check(GameData.SETS.has("bronze") and GameData.SETS.has("escamas"), "the Bronze and Escamas sets exist")
 	e.add_to_bag(helm)
 	e.equip(0)
 	check(e.equipment["helmet"] == helm and e.bag.is_empty(), "equipping a helmet fills the empty slot")
@@ -841,7 +850,7 @@ func test_state_rules() -> void:
 	check(GameData.item_model(legacy.bag[0]) != "", "v1 rare weapons get a model")
 	var slots_seen := {}
 	for i in 200:
-		slots_seen[GameData.item_slot(GameData.random_item(3, e.rng))] = true
+		slots_seen[GameData.item_slot(GameData.random_item(6, e.rng))] = true
 	check(slots_seen.has("weapon") and slots_seen.has("helmet"), "drops include weapons and helmets")
 	var missing: Array = []
 	for id in GameData.ITEM_BASES:
@@ -1808,7 +1817,7 @@ func test_equipment_visuals() -> void:
 	check(rig.part_visible("Hands") and rig.part_visible("Feet"), "and the rags show again")
 	var slots_seen := {}
 	for i in 400:
-		slots_seen[GameData.item_slot(GameData.random_item(5, rng))] = true
+		slots_seen[GameData.item_slot(GameData.random_item(10, rng))] = true
 	check(slots_seen.size() == GameData.SLOTS.size(), "every slot can drop (%s)" % str(slots_seen.keys()))
 	var plain := 0
 	for i in 200:

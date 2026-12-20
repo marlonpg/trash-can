@@ -4,7 +4,7 @@
  "intro": "The canopy closes over you. Something in the leaves is perfectly still... watch where you step.",
  "levels": [
   5,
-  7
+  8
  ],
  "map": {
   "kind": "wilds",
@@ -37,7 +37,7 @@
  },
  "boss": {
   "type": "jararaca",
-  "level": 9
+  "level": 12
  },
  "altar": true,
  "theme": {

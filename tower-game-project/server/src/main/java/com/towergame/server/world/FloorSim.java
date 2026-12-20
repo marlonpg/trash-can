@@ -149,14 +149,15 @@ public final class FloorSim {
 
     // ------------------------------------------------------------------ building the floor
 
-    /** main.gd _level_at: equal bands by depth, weakest near the start. */
-    int levelAt(int dist) {
+    /** main.gd _level_at: equal bands by depth, weakest near the start, within the type's range (spawns.levels). */
+    int levelAt(int dist, String type) {
+        int[] r = def.levelsOf(type);
         double t = Math.max(0, Math.min(0.999, (dist - 2) / Math.max(1.0, maxDist - 2)));
-        return def.lvlMin + (int) (t * (def.lvlMax - def.lvlMin + 1));
+        return r[0] + (int) (t * (r[1] - r[0] + 1));
     }
 
-    int levelNear(double x, double z) {
-        return levelAt(plan.areas.get(plan.nearestArea(x, z)).dist());
+    int levelNear(double x, double z, String type) {
+        return levelAt(plan.areas.get(plan.nearestArea(x, z)).dist(), type);
     }
 
     private void populate() {
@@ -200,7 +201,7 @@ public final class FloorSim {
             List<FloorPlan.Area> from = t.water() ? wetAreas : spawnAreas;
             FloorPlan.Area a = from.get(rng.nextInt(from.size()));
             int n = type.equals("poraque") ? 1 : Math.min(left, def.groupMin + rng.nextInt(def.groupMax - def.groupMin + 1));
-            spawnPack(type, n, a.x(), a.z(), Math.min(2.0, a.r() * 0.55), levelAt(a.dist()), packChampion(n, Rules.CHAMPION_CHANCE), false);
+            spawnPack(type, n, a.x(), a.z(), Math.min(2.0, a.r() * 0.55), levelAt(a.dist(), type), packChampion(n, Rules.CHAMPION_CHANCE), false);
             left -= n;
         }
         // placed objects: packs (and landmark guards), chests, the altar
@@ -211,7 +212,7 @@ public final class FloorSim {
                     String type = FloorDef.str(o, "mob", "ant");
                     if (!MonsterType.ALL.containsKey(type)) continue;
                     int n = FloorDef.clamp((int) FloorDef.num(o, "n", 1), 1, 30);
-                    int lvl = o.has("lvl") ? FloorDef.clamp((int) FloorDef.num(o, "lvl", 1), 1, 100) : levelNear(x, z);
+                    int lvl = o.has("lvl") ? FloorDef.clamp((int) FloorDef.num(o, "lvl", 1), 1, 100) : levelNear(x, z, type);
                     int champ = FloorDef.bool(o, "lead") ? 0 : packChampion(n, FloorDef.num(o, "champ", Rules.CHAMPION_CHANCE));
                     spawnPack(type, n, x, z, FloorDef.num(o, "r", 2.0), lvl, champ, FloorDef.bool(o, "ring"));
                 }

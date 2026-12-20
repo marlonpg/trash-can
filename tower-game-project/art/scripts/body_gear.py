@@ -335,6 +335,89 @@ def anel_ouro(P):
     return _ring(P, P["GOLD"], P["RUBY"])
 
 
+# ----------------------------------------------------------------------------- Bronze and Escamas sets
+# Bronze: the iron shapes cast in bronze, dark iron trim. Escamas: green scales (a jacaré's hide).
+
+def bronze(P):
+    """The palette with bronze in place of iron (the iron pieces' builders then make bronze ones)."""
+    return {**P, "IRON": mat("BronzePlate", (0.34, 0.19, 0.065), 1.0, 0.38),
+            "IRON_EDGE": mat("BronzeEdge", (0.52, 0.32, 0.12), 1.0, 0.28),
+            "MAIL": mat("BronzeMail", (0.17, 0.095, 0.035), 0.9, 0.55),
+            "BRONZE": P["IRON"]}
+
+
+def scales(P):
+    """The palette with green scale for metal and leather."""
+    sc = mat("Scale", (0.045, 0.12, 0.05), 0.35, 0.5)
+    edge = mat("ScaleEdge", (0.11, 0.24, 0.09), 0.4, 0.4)
+    dark = mat("ScaleDark", (0.022, 0.055, 0.026), 0.2, 0.65)
+    return {**P, "IRON": sc, "IRON_EDGE": edge, "MAIL": dark, "BRONZE": edge,
+            "LEATHER": sc, "LEATHER_DARK": dark, "SCALE": sc, "SCALE_EDGE": edge, "SCALE_DARK": dark}
+
+
+def _torso_at(z):
+    """The torso ring (rx, ry, y offset) at height z, between TORSO's rings."""
+    for a, b in zip(TORSO, TORSO[1:]):
+        if a[0] <= z <= b[0]:
+            t = (z - a[0]) / (b[0] - a[0])
+            ya, yb = (a[3] if len(a) > 3 else 0.0), (b[3] if len(b) > 3 else 0.0)
+            return a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, ya + (yb - ya) * t
+    r = TORSO[-1]
+    return r[1], r[2], 0.0
+
+
+def couraca_bronze(P):
+    """Couraça de Bronze: the cuirass cast in bronze, spiked pauldrons and bronze mail sleeves."""
+    return couraca(bronze(P))
+
+
+def manoplas_bronze(P):
+    """Manoplas de Bronze: bronze gauntlets with riveted knuckles."""
+    return manoplas(bronze(P))
+
+
+def perneiras_bronze(P):
+    """Perneiras de Bronze: bronze mail leggings, tassets and knee cops."""
+    return perneiras(bronze(P))
+
+
+def grevas_bronze(P):
+    """Grevas de Bronze: bronze shin plates and toe caps over dark boots."""
+    return grevas(bronze(P))
+
+
+def armadura_escamas(P):
+    """Armadura de Escamas: rows of green scales overlapping down the chest, scaled pauldrons."""
+    S = scales(P)
+    out = _torso_shell("ScaleShell", S["SCALE_DARK"], grow=0.002)
+    z, k = 1.42, 0
+    while z > 1.0:  # each row flares out over the one below, like a hide's scutes
+        rx, ry, yo = _torso_at(z)
+        rx2, ry2, yo2 = _torso_at(z - 0.06)
+        band = lathe(f"Scales{k}", [(z, rx + 0.012, ry + 0.01, yo), (z - 0.06, rx2 + 0.026, ry2 + 0.024, yo2)],
+                     S["SCALE"] if k % 2 == 0 else S["SCALE_EDGE"], segs=16, cap_top=False, cap_bottom=False)
+        solidify(band, 0.006)
+        out.append(tag(band, "spine" if z - 0.03 < 1.22 else "chest"))
+        z -= 0.055
+        k += 1
+    return out + _pauldrons(S["SCALE"], S["SCALE_EDGE"], spikes=False) + _sleeves(S["SCALE_DARK"])
+
+
+def luvas_escamas(P):
+    """Luvas de Escamas: scaled bracers and gloves."""
+    return luvas_couro(scales(P))
+
+
+def perneiras_escamas(P):
+    """Perneiras de Escamas: dark scaled leggings with scale tassets and knee cops."""
+    return perneiras(scales(P))
+
+
+def botas_escamas(P):
+    """Botas de Escamas: dark scaled boots with green shin plates."""
+    return grevas(scales(P))
+
+
 # id -> (builder, slot)
 GEAR = {
     "gibao": (gibao, "armor"),
@@ -348,6 +431,14 @@ GEAR = {
     "grevas": (grevas, "boots"),
     "dente_onca": (dente_onca, "amulet"),
     "muiraquita": (muiraquita, "amulet"),
+    "couraca_bronze": (couraca_bronze, "armor"),
+    "manoplas_bronze": (manoplas_bronze, "gloves"),
+    "perneiras_bronze": (perneiras_bronze, "pants"),
+    "grevas_bronze": (grevas_bronze, "boots"),
+    "armadura_escamas": (armadura_escamas, "armor"),
+    "luvas_escamas": (luvas_escamas, "gloves"),
+    "perneiras_escamas": (perneiras_escamas, "pants"),
+    "botas_escamas": (botas_escamas, "boots"),
     "anel_osso": (anel_osso, "ring"),
     "anel_ouro": (anel_ouro, "ring"),
 }
