@@ -7,6 +7,29 @@
         "C:/Users/gamba/Documents/github/trash-can/tower-game-project/tools/blender_mcp/server.py"
       ],
       "env": {}
+    },
+    "libresprite": {
+      "type": "stdio",
+      "command": "C:/Users/gamba/Documents/github/trash-can/tower-game-project/tools/blender_mcp/.venv/Scripts/python.exe",
+      "args": [
+        "C:/Users/gamba/Documents/github/trash-can/tools/libresprite_mcp/server.py"
+      ],
+      "env": {}
+    },
+    "aseprite": {
+      "type": "stdio",
+      "command": "C:/dev/tools/uv.exe",
+      "args": [
+        "--directory",
+        "C:/dev/aseprite-mcp",
+        "run",
+        "-m",
+        "aseprite_mcp"
+      ],
+      "env": {
+        "ASEPRITE_PATH": "C:/dev/aseprite/build/bin/aseprite.exe",
+        "ASEPRITE_TIMEOUT_SECONDS": "180"
+      }
     }
   }
 }

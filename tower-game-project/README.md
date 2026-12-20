@@ -1,3 +1,5 @@
+claude --dangerously-skip-permissions --resume 2de60530-58e1-4dd9-ac54-753c095103b5
+
 # Tower Game Project
 
 A mobile action RPG prototype: **Diablo-style combat**, a **tower you climb floor by floor**
