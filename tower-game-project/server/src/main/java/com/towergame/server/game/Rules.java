@@ -8,7 +8,7 @@ public final class Rules {
 
     public static final int MAX_LEVEL = 100;
     public static final double BASE_CRIT = 0.05;
-    public static final double MAX_REDUCTION = 0.75;
+    public static final double MAX_REDUCTION = 0.85;
     public static final double CHAMPION_CHANCE = 0.15;
     public static final String[] CHAMPIONS = {"veloz", "forte", "pedra", "vampirico", "ardente"};
 

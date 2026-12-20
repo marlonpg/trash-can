@@ -505,8 +505,9 @@ public final class Items {
 
     // ------------------------------------------------------------------ what items are worth
 
+    /** game_data.gd armor_value: each upgrade level adds its step's armor_pct of the armor so far plus armor_flat. */
     public static double armorValue(JsonObject item) {
-        double a = num(item, "armor", 0) * (1.0 + 0.1 * num(item, "plus", 0));
+        double a = Loot.book().upgradedArmor(num(item, "armor", 0), (int) num(item, "plus", 0));
         if (num(item, "durability", 1.0) <= 0) a *= 0.5;
         return a;
     }

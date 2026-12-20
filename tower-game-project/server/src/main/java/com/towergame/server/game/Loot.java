@@ -32,7 +32,7 @@ public final class Loot {
 
     public record Champion(String table, int times, int levelBonus, double mf, double jewel) {}
 
-    public record Upgrade(int from, String jewel, double chance, double step, String fail) {}
+    public record Upgrade(int from, String jewel, double chance, double step, String fail, double armorPct, double armorFlat) {}
 
     /** One version of the rules. */
     public record Book(JsonObject json, double unique, double rare, double magic, double goldBase, double goldPerLevel,
@@ -69,6 +69,18 @@ public final class Loot {
                 }
             }
             return "lapis";
+        }
+
+        /** game_data.gd upgraded_armor. */
+        public double upgradedArmor(double base, int plus) {
+            if (base <= 0) return 0;
+            double a = base;
+            for (int level = 0; level < plus; level++) {
+                Upgrade rule = null;
+                for (Upgrade u : upgrades) if (level >= u.from()) rule = u;
+                if (rule != null) a = a * (1 + rule.armorPct()) + rule.armorFlat();
+            }
+            return a;
         }
 
         public Items.UpgradeRule upgradeRule(int plus) {
@@ -158,7 +170,7 @@ public final class Loot {
         for (JsonElement e : d.getAsJsonArray("upgrades")) {
             JsonObject u = e.getAsJsonObject();
             ups.add(new Upgrade((int) num(u, "from", 0), u.get("jewel").getAsString(), num(u, "chance", 1), num(u, "step", 0),
-                    u.has("fail") ? u.get("fail").getAsString() : "none"));
+                    u.has("fail") ? u.get("fail").getAsString() : "none", num(u, "armor_pct", 0), num(u, "armor_flat", 0)));
         }
         return new Book(d, num(rar, "unique", 0), num(rar, "rare", 0), num(rar, "magic", 0), num(g, "base", 3),
                 num(g, "per_level", 2), num(g, "min", 0.6), num(g, "max", 1.4), Collections.unmodifiableMap(tables), champ,
@@ -233,6 +245,8 @@ public final class Loot {
             if (j == null || !j.upgrade()) throw new IllegalArgumentException("upgrades +" + from + ": \"" + jewel + "\" is not an upgrade jewel");
             String fail = u.has("fail") ? u.get("fail").getAsString() : "none";
             if (!FAILS.contains(fail)) throw new IllegalArgumentException("upgrades +" + from + ": a failure must be one of " + FAILS);
+            if (u.has("armor_pct")) range(u, "armor_pct", 0, 1, "upgrades +" + from + " armor %");
+            if (u.has("armor_flat")) range(u, "armor_flat", 0, 1000, "upgrades +" + from + " flat armor");
             double ch = num(u, "chance", -1), step = num(u, "step", 0);
             for (int p = from; p < to; p++) {
                 double v = ch + step * (p - from);

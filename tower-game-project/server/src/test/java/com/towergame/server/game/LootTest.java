@@ -21,6 +21,24 @@ class LootTest {
     }
 
     @Test
+    void upgradesGrowArmorByShareAndFlat() {
+        JsonObject boots = new JsonObject();
+        boots.addProperty("armor", 6.64);
+        double[] want = {6.64, 24.64, 37.98, 105.86};
+        int[] plus = {0, 6, 9, 15};
+        for (int i = 0; i < plus.length; i++) {
+            boots.addProperty("plus", plus[i]);
+            assertEquals(want[i], Items.armorValue(boots), 0.05, "boots at +" + plus[i]);
+        }
+        boots.addProperty("durability", 0);
+        assertEquals(105.86 / 2, Items.armorValue(boots), 0.05, "broken: half");
+        JsonObject sword = new JsonObject();
+        sword.addProperty("plus", 15);
+        assertEquals(0, Items.armorValue(sword), "a weapon gets no armor from upgrades");
+        assertEquals(0.85, Rules.defenseReduction(1e9, 1), 1e-9, "the block cap is 85%");
+    }
+
+    @Test
     void theServerShipsTheGamesRules() throws Exception {
         String game = Files.readString(Path.of("..", "data", "loot.json"));
         String server = Files.readString(Path.of("src", "main", "resources", "loot.json"));

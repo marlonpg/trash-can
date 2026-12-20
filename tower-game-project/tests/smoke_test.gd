@@ -1066,6 +1066,9 @@ func test_gear_upgrades_and_sets() -> void:
 	s.equip_item(helm)
 	var armor0: float = GameData.armor_value(helm)
 	check(s.upgrade("worn", "helmet")["result"] == "success" and helm["plus"] == 1 and GameData.armor_value(helm) > armor0, "a helmet can be upgraded with jewels (+1, more armor)")
+	check(absf(GameData.upgraded_armor(6.64, 6) - 24.64) < 0.05 and absf(GameData.upgraded_armor(6.64, 9) - 37.98) < 0.05
+		and absf(GameData.upgraded_armor(6.64, 15) - 105.86) < 0.05 and GameData.upgraded_armor(0.0, 15) == 0.0,
+		"armor upgrades: Lapis +3, Carnelian +5% +3, Obsidian +10% +5 (boots 6.6: +6 24.6, +9 38.0, +15 105.9; weapons none)")
 	var ring := GameData.random_armor("ring", 3, s.rng)
 	s.bag.append(ring)
 	check(s.upgrade("bag", 0)["result"] == "error" and ring["plus"] == 0, "rings and amulets can't be upgraded")
@@ -1166,7 +1169,7 @@ func test_balance() -> void:
 	check(s.add_stat("str", 99) == "" and s.points == 0 and s.stats["str"] == 23, "can't spend more points than you have")
 	check(s.add_stat("agi") != "", "no points left -> refused")
 	check(GameData.strength_mult(25) > GameData.strength_mult(20), "Força raises damage")
-	check(GameData.defense_reduction(0.0, 1) == 0.0 and GameData.defense_reduction(9999.0, 1) == GameData.MAX_REDUCTION, "defense: none blocks nothing, capped at 75%")
+	check(GameData.defense_reduction(0.0, 1) == 0.0 and GameData.defense_reduction(9999.0, 1) == GameData.MAX_REDUCTION, "defense: none blocks nothing, capped at 85%")
 	check(GameData.defense_reduction(10.0, 1) > GameData.defense_reduction(10.0, 9), "stronger monsters pierce more defense")
 	var ant := GameData.monster("ant", 1)
 	var ant3 := GameData.monster("ant", 3)

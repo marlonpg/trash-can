@@ -69,7 +69,7 @@ const STATS := {
 const BASE_STATS := {"str": 20, "agi": 20, "vit": 20}
 const POINTS_PER_LEVEL := 5
 const BASE_CRIT := 0.05
-const MAX_REDUCTION := 0.75
+const MAX_REDUCTION := 0.85
 
 
 ## Total XP needed to reach `level` (Mu-like cubic curve: early levels fast, then slower).
@@ -622,9 +622,11 @@ static func random_armor(slot: String, ilvl: int, rng: RandomNumberGenerator, ma
 	return item
 
 
-## Armor of one item: +10% per upgrade level, halved when broken.
+## Armor of one item, halved when broken. Each upgrade level adds its step's share of the armor it has
+## so far plus a flat amount (LOOT["upgrades"] "armor_pct" / "armor_flat": Lapis +3, Carnelian +5% +3,
+## Obsidian +10% +5), so the % grows on what earlier levels gave. Pieces without armor get nothing.
 static func armor_value(item: Dictionary) -> float:
-	var a: float = item.get("armor", 0.0) * (1.0 + 0.1 * item.get("plus", 0))
+	var a: float = upgraded_armor(float(item.get("armor", 0.0)), int(item.get("plus", 0)))
 	if item.get("durability", 1.0) <= 0.0:
 		a *= 0.5
 	return a
@@ -667,6 +669,19 @@ static func item_value(w: Dictionary) -> int:
 ##   +6..+8  -> +1 with Carnelian of Fate     50%, failure drops one level
 ##   +9..+14 -> +1 with Obsidian of the Abyss 40%..15%, failure DESTROYS the weapon
 ## Each rule covers its "from" up to the next one; chance + step x (plus - from).
+static func upgraded_armor(base: float, plus: int) -> float:
+	if base <= 0.0:
+		return 0.0
+	var a := base
+	for level in range(plus):
+		var rule: Dictionary = {}
+		for u in LOOT["upgrades"]:
+			if level >= int(u["from"]):
+				rule = u
+		a = a * (1.0 + float(rule.get("armor_pct", 0.0))) + float(rule.get("armor_flat", 0.0))
+	return a
+
+
 static func upgrade_rule(plus: int) -> Dictionary:
 	if plus >= MAX_PLUS:
 		return {}

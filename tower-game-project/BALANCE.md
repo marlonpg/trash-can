@@ -36,7 +36,7 @@ Maximum level: 100.
 - **Attack time** = 0.5 s ÷ (1 + Agilidade bonus + attack-speed affixes), never below 0.2 s.
 - **Critical hit:** 5% base plus crit affixes. A crit does double damage.
 - **Defense** = Agilidade ÷ 5 + armor of everything worn.
-- **Damage blocked** = defense ÷ (defense + 20 + 4 × attacker level), capped at 75%.
+- **Damage blocked** = defense ÷ (defense + 20 + 4 × attacker level), capped at 85% (`MAX_REDUCTION`): you always take at least 15% of a hit.
   - Stronger monsters pierce more of your defense, so armor never makes you immune.
   - Example: 10 defense blocks 29% of a level 1 ant's bite, but only 15% of a level 9 hit.
 
@@ -184,8 +184,12 @@ Items remember their item level (`ilvl`), which sets the affix ranges of craftin
 - **River trader:** sells items at the highest monster level of your best floor.
 
 **Upgrades (+1 … +15, `GameState.upgrade`, `GameData.upgrade_rule`):** drop the jewel on any weapon
-or armor piece, worn or in the bag (not amulets or rings), one jewel per drop. Each + gives +10% damage (weapons) or
-+10% armor (armor pieces). The jewel and the chance depend only on the current +; the jewel is the whole price (no gold):
+or armor piece, worn or in the bag (not amulets or rings), one jewel per drop. Each + gives +10% damage (weapons).
+On armor pieces each + adds a share of the armor the piece has so far, then a flat amount (`upgrades` `armor_pct`,
+`armor_flat` in `loot.json`, `GameData.upgraded_armor`): Lapis levels +3; Carnelian levels +5% then +3; Obsidian levels
++10% then +5. The % counts what earlier levels gave, so later levels give more. Example, leather boots with 6.6 armor:
++6 = 24.6, +9 = 38.0, +15 = 105.9 (today's +10% per level would give 10.6 / 12.6 / 16.6).
+The jewel and the chance depend only on the current +; the jewel is the whole price (no gold):
 Lapis to +6 (safe), Carnelian +6 → +9 (50%, failure drops one level), Obsidian +9 → +15
 (40% down to 15%, failure destroys the item; a destroyed weapon leaves the rusty facão).
 

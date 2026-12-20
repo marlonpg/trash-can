@@ -107,20 +107,26 @@
 			"from": 0,
 			"jewel": "lapis",
 			"chance": 1.0,
-			"fail": "none"
+			"fail": "none",
+			"armor_pct": 0.0,
+			"armor_flat": 3.0
 		},
 		{
 			"from": 6,
 			"jewel": "carnelian",
 			"chance": 0.5,
-			"fail": "drop"
+			"fail": "drop",
+			"armor_pct": 0.05,
+			"armor_flat": 3.0
 		},
 		{
 			"from": 9,
 			"jewel": "obsidian",
 			"chance": 0.4,
 			"step": -0.05,
-			"fail": "destroy"
+			"fail": "destroy",
+			"armor_pct": 0.1,
+			"armor_flat": 5.0
 		}
 	]
 }

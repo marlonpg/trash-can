@@ -59,9 +59,7 @@ public record HeroStats(int level, double damage, double attackCooldown, double 
 
     /** game_data.gd armor_value. */
     static double armorValue(JsonObject item) {
-        double a = num(item, "armor", 0) * (1.0 + 0.1 * num(item, "plus", 0));
-        if (num(item, "durability", 1.0) <= 0) a *= 0.5;
-        return a;
+        return Items.armorValue(item);
     }
 
     static int affix(JsonObject item, String id) {
