@@ -32,7 +32,8 @@ public final class World {
     static final long INV_EVERY_MS = 250;
     /** The river trader: how many goods, at the item level of the best floor reached (main.gd). */
     static final int STOCK_SIZE = 4;
-    static final int[] FLOOR_ITEM_LEVEL = {3, 3, 7, 11, 15, 19};
+    /** Item level of the trader's goods before any floor is reached (main.gd floor_item_level(1)). */
+    static final int FIRST_ITEM_LEVEL = 3;
     /** Extra speed allowed over Hero.SPEED (frame timing, network bunching). */
     private static final double SPEED_SLACK = 1.35;
     private static final double MAX_BUDGET = 3.0;
@@ -48,6 +49,8 @@ public final class World {
     private int nextHeroId = 1;
     private long tick;
     private final Random rng = new Random();
+    /** The tower's floors as data (the map editor replaces it; new climbs use the new one). */
+    private volatile FloorBook floors = FloorBook.defaults();
 
     public World(CharacterStore store, WalkMap campMap) {
         this.store = store;
@@ -57,6 +60,15 @@ public final class World {
     /** Thread-safe: run this on the game loop thread at the next tick. */
     public void post(Runnable work) {
         inbox.add(work);
+    }
+
+    public FloorBook floors() {
+        return floors;
+    }
+
+    /** New floor data (start, or the map editor saved): climbs from now on use it. */
+    public void setFloors(FloorBook book) {
+        floors = book;
     }
 
     public Zone camp() {
@@ -156,7 +168,8 @@ public final class World {
 
     private void restock(Hero h) {
         h.stock.clear();
-        int ilvl = FLOOR_ITEM_LEVEL[Math.max(1, Math.min(5, h.ch.bestFloor))];
+        FloorDef best = floors.get(Math.max(1, Math.min(FloorBook.FLOORS, h.ch.bestFloor)));
+        int ilvl = best != null ? Math.max(FIRST_ITEM_LEVEL, best.itemLevel()) : FIRST_ITEM_LEVEL;
         for (int i = 0; i < STOCK_SIZE; i++) h.stock.add(Items.randomItem(ilvl, rng, 0));
     }
 
@@ -196,6 +209,9 @@ public final class World {
         welcome.addProperty("id", h.id);
         welcome.addProperty("name", h.name);
         welcome.add("save", h.ch.toJson());
+        com.google.gson.JsonArray names = new com.google.gson.JsonArray();
+        for (var e : floors.all().entrySet()) names.add(e.getValue().name);
+        welcome.add("floors", names);  // the gate's floor names, as the editor left them
         welcome.addProperty("x", h.x);
         welcome.addProperty("z", h.z);
         welcome.addProperty("online", byAccount.size());
@@ -264,7 +280,8 @@ public final class World {
         long now = System.currentTimeMillis();
         double dt = Math.min(2.0, (now - h.lastMoveMs) / 1000.0);
         h.lastMoveMs = now;
-        h.moveBudget = Math.min(MAX_BUDGET, h.moveBudget + Hero.SPEED * SPEED_SLACK * dt);
+        double mult = h.zone.sim != null ? Math.max(0.2, h.zone.sim.moveMult(h)) : 1.0;  // (some slack: the client learns late)
+        h.moveBudget = Math.min(MAX_BUDGET, h.moveBudget + Hero.SPEED * SPEED_SLACK * mult * dt);
         double dist = Math.hypot(x - h.x, z - h.z);
         boolean ok = dist <= h.moveBudget && !blocked(h.zone, x, z);
         if (!ok) {
@@ -322,11 +339,14 @@ public final class World {
                 h.hp = h.stats.maxHp();
             }
             h.hasKey = false;
+            h.dmgBuff = 1.0;
+            h.goldBonus = 0.0;
             String id = "climb-" + h.accountId + "-" + floor;
             exitZone(h);
             Zone z = new Zone(id, null, false);
             z.floor = floor;
-            if (FloorSim.runs(floor)) z.sim = new FloorSim(floor, z, System.nanoTime() ^ (h.accountId * 31L + floor));
+            FloorDef def = floors.get(floor);
+            if (def != null) z.sim = new FloorSim(def, z, System.nanoTime() ^ (h.accountId * 31L + floor));
             zones.put(id, z);
             enter(h, z);
             h.ch.bestFloor = Math.max(h.ch.bestFloor, floor);
@@ -352,8 +372,8 @@ public final class World {
 
     /** Why he can't go to that floor now (null = he can). */
     private String climbProblem(Hero h, int floor) {
-        if (floor < 1 || floor > 5) return "There is no such floor.";
-        String closed = FloorSim.runs(floor) ? null : "Floor " + floor + " is not open online yet. Only floor 1 so far.";
+        if (floor < 1 || floor > FloorBook.FLOORS) return "There is no such floor.";
+        String closed = floors.has(floor) ? null : "Floor " + floor + " is closed.";
         if (h.zone == camp()) return closed != null ? closed : floor <= h.ch.bestFloor ? null : "You haven't reached that floor yet.";
         if (floor != h.zone.floor + 1) return "The stairs only go up one floor.";
         if (h.zone.sim != null && !h.zone.sim.atDoor(h)) {

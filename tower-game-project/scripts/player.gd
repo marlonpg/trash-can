@@ -248,7 +248,7 @@ func _tick_effects(delta: float) -> void:
 	for id in _effects.keys():
 		var e: Dictionary = _effects[id]
 		e["time"] -= delta
-		if id == "grab" and (e["source"] == null or not is_instance_valid(e["source"]) or e["source"].dead):
+		if id == "grab" and not remote_hp and (e["source"] == null or not is_instance_valid(e["source"]) or e["source"].dead):
 			e["time"] = 0.0
 		if e["time"] <= 0.0:
 			_effects.erase(id)

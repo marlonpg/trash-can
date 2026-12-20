@@ -20,6 +20,16 @@ public interface CharacterStore {
 
     void saveCharacter(long accountId, String name, int level, long gold, String saveJson) throws StoreException;
 
+    /**
+     * Game data documents (the "game_data" table): the floors ("floor/N") the map editor edits.
+     * Name -> JSON text.
+     */
+    java.util.Map<String, String> loadDocs() throws StoreException;
+
+    void saveDoc(String name, String body) throws StoreException;
+
+    void deleteDoc(String name) throws StoreException;
+
     default void close() {}
 
     class StoreException extends Exception {

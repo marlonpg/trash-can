@@ -1,10 +1,12 @@
 package com.towergame.server;
 
+import com.towergame.server.admin.AdminServer;
 import com.towergame.server.net.NetworkServer;
 import com.towergame.server.store.CharacterStore;
 import com.towergame.server.store.MemoryStore;
 import com.towergame.server.store.MySqlStore;
 import com.towergame.server.util.Log;
+import com.towergame.server.world.FloorBook;
 import com.towergame.server.world.WalkMap;
 import com.towergame.server.world.World;
 
@@ -18,6 +20,7 @@ public final class TowerServer {
     private World world;
     private NetworkServer net;
     private GameLoop loop;
+    private AdminServer admin;
     private int port;
 
     public TowerServer(ServerConfig cfg) {
@@ -38,16 +41,29 @@ public final class TowerServer {
         WalkMap camp = WalkMap.load("/maps/camp.json");
         Log.info("world", "camp walk map: " + camp.shapeCount() + " colliders");
         world = new World(store, camp);
+        world.setFloors(FloorBook.from(store.loadDocs()));
+        Log.info("world", "floors: " + world.floors().summary());
         net = new NetworkServer(cfg, world, store);
         port = net.start();
         loop = new GameLoop(world, cfg.tickRate());
         Thread.ofPlatform().name("game-loop").start(loop);
         Log.info("server", "Tower server ready on port " + port + " (protocol " + ServerConfig.PROTOCOL + ")");
+        if (!ServerConfig.adminPassword().isEmpty() && cfg.port() != 0) startAdmin(ServerConfig.adminPort(), ServerConfig.adminPassword());
+        else if (cfg.port() != 0) Log.info("admin", "map editor off (set ADMIN_PASSWORD to turn it on)");
         return port;
+    }
+
+    /** The map editor (a web page) on its own port; returns the port. */
+    public int startAdmin(int adminPort, String password) throws java.io.IOException {
+        admin = new AdminServer(world, store, password);
+        int p = admin.start(adminPort);
+        Log.info("admin", "map editor on http://localhost:" + p + "/admin/ (user admin)");
+        return p;
     }
 
     public void stop() {
         Log.info("server", "stopping");
+        if (admin != null) admin.stop();
         if (net != null) net.stop();
         if (loop != null) loop.stop();
         if (world != null) world.shutdown();

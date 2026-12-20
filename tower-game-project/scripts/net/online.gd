@@ -98,6 +98,10 @@ func report(pos: Vector3, facing: Vector3, moving: bool) -> void:
 		"fx": snappedf(facing.x, 0.01), "fz": snappedf(facing.z, 0.01), "m": moving})
 
 
+## The tower's floor names as the server has them (edited in the map editor), floor 1 first.
+var floor_names: Array = []
+
+
 func enter_camp() -> void:
 	if logged:
 		net.send({"type": "zone", "zone": "camp"})
@@ -176,6 +180,7 @@ func _on_message(m: Dictionary) -> void:
 		"welcome":
 			hero_id = int(m["id"])
 			hero_name = str(m["name"])
+			floor_names = m.get("floors", [])
 			logged = true
 			_last_sent = {}
 			logged_in.emit(m.get("save"), Vector3(float(m["x"]), 0, float(m["z"])))

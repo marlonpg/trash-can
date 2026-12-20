@@ -7,7 +7,7 @@ signal disconnected
 signal message(msg: Dictionary)
 
 ## Bumped together with ServerConfig.PROTOCOL on the server.
-const PROTOCOL := 2
+const PROTOCOL := 3
 const DEFAULT_PORT := 7777
 const PING_EVERY := 2.0
 const HEARTBEAT_EVERY := 5.0

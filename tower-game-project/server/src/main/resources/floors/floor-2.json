@@ -1,0 +1,154 @@
+{
+ "n": 2,
+ "name": "Floresta Fechada",
+ "intro": "The canopy closes over you. Something in the leaves is perfectly still... watch where you step.",
+ "levels": [
+  5,
+  7
+ ],
+ "map": {
+  "kind": "wilds",
+  "size": [
+   64,
+   64
+  ],
+  "glades": 16,
+  "glade_radius": [
+   3.0,
+   5.0
+  ],
+  "path_width": [
+   1.5,
+   1.8
+  ],
+  "loops": 0.3,
+  "water": 0.0
+ },
+ "spawns": {
+  "count": 40,
+  "groups": [
+   2,
+   3
+  ],
+  "pool": {
+   "armadeira": 2,
+   "coral": 1
+  }
+ },
+ "boss": {
+  "type": "jararaca",
+  "level": 9
+ },
+ "altar": true,
+ "theme": {
+  "ground": [
+   0.1,
+   0.13,
+   0.07
+  ],
+  "wall": [
+   0.12,
+   0.18,
+   0.09
+  ],
+  "moss": [
+   0.08,
+   0.2,
+   0.06
+  ],
+  "trees": 0.8,
+  "logs": 0.2,
+  "leaves": 0.5,
+  "ferns": 0.7,
+  "dark": true,
+  "fog": [
+   0.006,
+   0.02,
+   0.01
+  ],
+  "mist": [
+   0.2,
+   0.3,
+   0.2,
+   0.45
+  ],
+  "shafts": 0.07,
+  "motes": "fireflies",
+  "mote_color": [
+   0.7,
+   1.0,
+   0.35,
+   0.9
+  ],
+  "wet": 0.6,
+  "kapok": 0.55,
+  "roots": 0.4,
+  "rocks": 0.1
+ },
+ "landmarks": [
+  {
+   "id": "tapper_camp",
+   "name": "Rubber tappers' camp",
+   "wet": false,
+   "light": [
+    1.0,
+    0.6,
+    0.25
+   ],
+   "guards": [
+    "coral",
+    2
+   ],
+   "props": [
+    [
+     "tapper_hut",
+     0.0,
+     -1.2,
+     1.0
+    ]
+   ],
+   "text": "An abandoned rubber tappers' camp. Whoever lived here left in a hurry..."
+  },
+  {
+   "id": "spider_nest",
+   "name": "Armadeira nest",
+   "wet": false,
+   "light": [
+    0.7,
+    0.8,
+    0.9
+   ],
+   "guards": [
+    "armadeira",
+    4
+   ],
+   "props": [
+    [
+     "spider_web",
+     -2.0,
+     -1.6,
+     1.1
+    ],
+    [
+     "spider_web",
+     2.1,
+     -0.8,
+     0.9
+    ],
+    [
+     "spider_web",
+     0.2,
+     -2.6,
+     1.2
+    ],
+    [
+     "skeleton",
+     0.9,
+     0.9,
+     1.0
+    ]
+   ],
+   "text": "Webs everywhere, and egg sacs... you walked into the armadeiras' nest."
+  }
+ ]
+}

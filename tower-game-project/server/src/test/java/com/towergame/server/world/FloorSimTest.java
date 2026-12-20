@@ -96,9 +96,9 @@ class FloorSimTest {
     @Test
     void floorOneHasItsAntsAndTityusGuardsTheKey() {
         Rig r = new Rig(7, save(6));
-        long ants = r.sim.mobs.values().stream().filter(m -> m.type.id().equals("ant")).count();
+        long ants = r.sim.mobs.values().stream().filter(m -> m.type.id.equals("ant")).count();
         assertEquals(54, ants);
-        assertEquals("tityus", r.sim.guardian.type.id());
+        assertEquals("tityus", r.sim.guardian.type.id);
         assertEquals(5, r.sim.guardian.level);
         for (Monster m : r.sim.mobs.values()) {
             assertTrue(m.level >= 1 && (m.level <= 3 || m == r.sim.guardian));
@@ -270,7 +270,7 @@ class FloorSimTest {
         Character c = r.hero.ch;
         c.gold = 300;
         c.bag.add(com.towergame.server.game.Items.randomItem(3, new Random(1), 0));
-        r.sim.hurtHero(r.hero, 99999, null, java.util.Map.of());
+        r.sim.hurtHero(r.hero, 99999, null, List.of());
         assertTrue(r.hero.dead);
         assertEquals(0, c.gold);
         assertTrue(c.bag.isEmpty());

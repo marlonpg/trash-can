@@ -17,6 +17,8 @@ public final class FloorMap {
 
     final double width, height;
     private final List<Maze.Blob> blobs;
+    /** Open floors: the ground (water, and where the forest is); null on maze floors. */
+    final Terrain terrain;
     private final List<List<Maze.Blob>> buckets = new ArrayList<>();
     private final int bw, bh;
     private final int navW, navH;
@@ -26,9 +28,14 @@ public final class FloorMap {
     private double maxBlobR;
 
     public FloorMap(Maze maze) {
-        this.width = maze.width();
-        this.height = maze.height();
-        this.blobs = maze.blobs;
+        this(maze.width(), maze.height(), maze.blobs, null);
+    }
+
+    public FloorMap(double width, double height, List<Maze.Blob> blobs, Terrain terrain) {
+        this.width = width;
+        this.height = height;
+        this.blobs = blobs;
+        this.terrain = terrain;
         bw = (int) Math.ceil(width / BUCKET) + 2;
         bh = (int) Math.ceil(height / BUCKET) + 2;
         for (int i = 0; i < bw * bh; i++) buckets.add(new ArrayList<>());
@@ -45,6 +52,10 @@ public final class FloorMap {
                 for (int x = Math.max(0, (int) ((b.x() - r) * NAV_PPM)); x < Math.min(navW, (int) ((b.x() + r) * NAV_PPM) + 1); x++)
                     if (Math.hypot((x + 0.5) / NAV_PPM - b.x(), (y + 0.5) / NAV_PPM - b.z()) < r) navBlocked[y * navW + x] = true;
         }
+        if (terrain != null)  // deep in the forest of an open floor (forest.gd _build_nav)
+            for (int y = 0; y < navH; y++)
+                for (int x = 0; x < navW; x++)
+                    if (!Terrain.walkable(terrain.atWorld((x + 0.5) / NAV_PPM, (y + 0.5) / NAV_PPM))) navBlocked[y * navW + x] = true;
         flow = new int[navW * navH];
         java.util.Arrays.fill(flow, -1);
     }
@@ -99,6 +110,64 @@ public final class FloorMap {
         if (Math.abs(dz) > 1e-4 && !blocked(x, z + dz, radius, 0)) return new double[] {x, z + dz};
         if (blocked(x, z, radius, 0)) return new double[] {x + dx, z + dz};  // stuck inside: let it walk out
         return new double[] {x, z};
+    }
+
+    /** Moves a flying body (bees): over the forest, only the floor's edge stops it. */
+    public double[] fly(double x, double z, double dx, double dz) {
+        return new double[] {Math.max(0.5, Math.min(width - 0.5, x + dx)), Math.max(0.5, Math.min(height - 0.5, z + dz))};
+    }
+
+    /** Is (x, z) in the water (open floors with ponds)? */
+    public boolean inWater(double x, double z) {
+        return terrain != null && terrain.atWorld(x, z) == Terrain.WATER;
+    }
+
+    /** No collider within `need` metres of their edge (forest.gd is_clear). */
+    public boolean clearOfBlobs(double x, double z, double need) {
+        near(x, z, need, scratch);
+        for (Maze.Blob b : scratch) if (Math.hypot(x - b.x(), z - b.z()) < b.r() + need) return false;
+        return true;
+    }
+
+    boolean navBlockedAt(double x, double z) {
+        int cx = (int) Math.floor(x * NAV_PPM), cz = (int) Math.floor(z * NAV_PPM);
+        if (cx < 0 || cz < 0 || cx >= navW || cz >= navH) return true;
+        return navBlocked[cz * navW + cx];
+    }
+
+    /**
+     * forest.gd edge_spot: where the forest is closest to (x, z), a doorway spot right against it
+     * and the way it looks (back toward the centre). The stairs are set into the forest there,
+     * preferably on the far side from the camera so the rock never hides the hero.
+     */
+    public FloorPlan.Spot edgeSpot(double cx, double cz) {
+        double preferX = -Math.sin(Math.toRadians(45)), preferZ = -Math.cos(Math.toRadians(45));
+        double bestScore = Double.MAX_VALUE, bestD = 0, bdx = 0, bdz = 1;
+        int dirs = 32;
+        for (int k = 0; k < dirs; k++) {
+            double a = Math.PI * 2 * k / dirs, dx = Math.cos(a), dz = Math.sin(a);
+            double d = 0.5;
+            while (d < 16.0 && !navBlockedAt(cx + dx * d, cz + dz * d)) d += 0.25;
+            if (d >= 16.0) continue;
+            double score = d;
+            double sx = -dz, sz = dx;  // the doorway needs ~3 m of wall on both sides
+            if (!(navBlockedAt(cx + dx * (d + 1) + sx * 1.4, cz + dz * (d + 1) + sz * 1.4)
+                    && navBlockedAt(cx + dx * (d + 1) - sx * 1.4, cz + dz * (d + 1) - sz * 1.4))) score += 3.0;
+            score += Math.max(0, 0.5 - (dx * preferX + dz * preferZ)) * 10.0;
+            if (score < bestScore) {
+                bestScore = score;
+                bestD = d;
+                bdx = dx;
+                bdz = dz;
+            }
+        }
+        if (bestScore == Double.MAX_VALUE) return new FloorPlan.Spot(cx, cz, 0, 1);
+        double px = cx + bdx * Math.max(bestD - 0.45, 0), pz = cz + bdz * Math.max(bestD - 0.45, 0);
+        for (int guard = 0; guard < 12 && navBlockedAt(px, pz); guard++) {
+            px -= bdx * 0.25;
+            pz -= bdz * 0.25;
+        }
+        return new FloorPlan.Spot(px, pz, -bdx, -bdz);
     }
 
     /** A free spot for a body near (x, z), searching rings around it. */

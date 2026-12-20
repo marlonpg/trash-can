@@ -45,6 +45,8 @@ public final class Hero {
     public double hp = HeroStats.NEW_HERO.maxHp();
     public boolean dead;
     public boolean hasKey;
+    /** This floor only: the altars' gifts (Altar Sussurrante: x1.5 damage; Altar de Sangue: +100% gold). */
+    public double dmgBuff = 1.0, goldBonus;
     /** Venom and the like: id -> {seconds left, power}. poison/bleed power = damage per second. */
     final Map<String, double[]> effects = new HashMap<>();
     double nextAttack, nextSkill, nextPotion, regenAcc, hpSentAt = -1, hpSent = -1;

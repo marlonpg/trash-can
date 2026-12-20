@@ -7,6 +7,10 @@
 ## there (XP from the server), the ants bite back, a potion heals, the stairs stay locked.
 ## Server authority: loot is rolled by the server and taken through it, the trader's goods are
 ## the server's, and a character changed on the phone (gold) is NOT what the server keeps.
+## Floors are data: through the map editor's API (port 7780, password ADMIN_PASSWORD, default
+## "towermaps") floor 1 is swapped for a small hand-made map; the hero kills its guardian, takes
+## the key up the stairs to floor 2 (the open forest, built from the server's terrain), and
+## floor 1 is put back to its default at the end.
 extends SceneTree
 
 const Online := preload("res://scripts/net/online.gd")
@@ -165,6 +169,116 @@ func _floor_one() -> void:
 	check(picked[0] > 0, "the server handed us the loot we took (%d)" % picked[0])
 
 
+# ------------------------------------------------------------------ floors as data (map editor)
+
+func _admin(method: int, path: String, body := "") -> Dictionary:
+	var req := HTTPRequest.new()
+	get_root().add_child(req)
+	var admin_host := host.get_slice(":", 0) + ":7780"
+	var pw := OS.get_environment("ADMIN_PASSWORD")
+	var auth := "Authorization: Basic " + Marshalls.utf8_to_base64("admin:" + (pw if pw != "" else "towermaps"))
+	req.request("http://%s/admin/api/%s" % [admin_host, path], [auth, "Content-Type: application/json"], method, body)
+	var r: Array = await req.request_completed
+	req.queue_free()
+	var parsed = JSON.parse_string((r[3] as PackedByteArray).get_string_from_utf8())
+	return {"code": r[1], "body": parsed if parsed is Dictionary else {}}
+
+
+## A 40 x 30 m clearing painted by hand (2 pixels a metre): forest around, a trail, a pond.
+func _small_map() -> Dictionary:
+	var w := 80
+	var h := 60
+	var codes := PackedStringArray()
+	for y in h:
+		for x in w:
+			var c := "F"
+			if x >= 8 and x < 72 and y >= 8 and y < 52:
+				c = "G"
+				if absi(x - 40) <= 2:
+					c = "T"
+				if Vector2(x, y).distance_to(Vector2(60, 40)) < 6:
+					c = "W"
+			codes.append(c)
+	var rle := ""
+	var run := 0
+	for i in codes.size():
+		run += 1
+		if i == codes.size() - 1 or codes[i + 1] != codes[i]:
+			rle += codes[i] + str(run)
+			run = 0
+	return {"n": 1, "name": "Clareira de Teste", "intro": "A test clearing.", "levels": [1, 1],
+		"map": {"kind": "painted", "w": 40, "h": 30, "ppm": 2, "grid": rle},
+		"spawns": {"count": 0, "groups": [1, 1], "pool": {}}, "boss": {"type": "ant", "level": 1}, "altar": false,
+		"theme": {}, "objects": [{"t": "start", "x": 20, "z": 25}, {"t": "stairs", "x": 20, "z": 5},
+			{"t": "boss", "x": 14, "z": 15}, {"t": "prop", "x": 30, "z": 12, "id": "kapok", "s": 1.0},
+			{"t": "text", "x": 20, "z": 20, "r": 3, "text": "Someone painted this place."}]}
+
+
+func _walk_to(target: Callable, until: Callable, secs := 30.0) -> bool:
+	var end := Time.get_ticks_msec() + int(secs * 1000)
+	while Time.get_ticks_msec() < end and not until.call() and not main.player.dead:
+		var to: Vector3 = target.call() - main.player.global_position
+		to.y = 0
+		if to.length() > 1.0:
+			main._forest.update_flow(target.call())
+			var d: Vector3 = main._forest.flow_dir(main.player.global_position)
+			if d == Vector3.ZERO or main.FX.los(main.player, main.player.global_position, target.call()):
+				d = to.normalized()
+			var mv := d.rotated(Vector3.UP, -main.FX.CAM_YAW)
+			main.hud.touch.move_vector = Vector2(mv.x, mv.z)
+			main.hud.touch.attack_held = false
+		else:
+			main.hud.touch.move_vector = Vector2.ZERO
+			main.hud.touch.attack_held = true
+		await physics_frame
+	main.hud.touch.move_vector = Vector2.ZERO
+	main.hud.touch.attack_held = false
+	return until.call()
+
+
+func _hand_made_floor() -> void:
+	var put := await _admin(HTTPClient.METHOD_PUT, "floors/1", JSON.stringify(_small_map()))
+	check(put["code"] == 200, "the map editor's API saves a hand-made floor 1 (%s)" % str(put["body"]))
+	if put["code"] != 200:
+		return
+	var broken := _small_map()
+	broken["objects"] = [{"t": "start", "x": 20, "z": 25}]
+	var bad := await _admin(HTTPClient.METHOD_PUT, "floors/1", JSON.stringify(broken))
+	check(bad["code"] == 400, "a floor without stairs is refused (%s)" % str(bad["body"].get("error", "")))
+	main.enter_camp()
+	await _frames(10)
+	main._on_gate_chosen(1)
+	check(await _until(func(): return main.net_floor and main.floor_num == 1 and main._guardian != null and is_instance_valid(main._guardian)),
+		"the next climb is the new floor")
+	check(main.hud._floor_label.text.contains("Clareira de Teste"), "with its name (%s)" % main.hud._floor_label.text)
+	check(main._forest.in_water(Vector3(60.0 / 2.0, 0, 40.0 / 2.0)), "the painted pond is water")
+	check(not main._forest.walk_img.is_empty() and main._forest.blobs.size() > 40, "the forest edge comes from the server (%d colliders)" % main._forest.blobs.size())
+	var corrections := [0]
+	main.online.corrected.connect(func(_p): corrections[0] += 1)
+	main.player.hp = main.player.max_hp
+	var boss = main._guardian
+	check(await _walk_to(func(): return boss.global_position if is_instance_valid(boss) else main.player.global_position,
+		func(): return not is_instance_valid(boss) or boss.dead, 40.0), "the guardian of the painted floor falls")
+	check(await _until(func(): return main.has_key or main._net_drops.values().any(func(d): return is_instance_valid(d) and d.kind == "key"), 3.0),
+		"it drops the key")
+	var key = null
+	for d in main._net_drops.values():
+		if is_instance_valid(d) and d.kind == "key":
+			key = d
+	if key:
+		check(await _walk_to(func(): return key.global_position if is_instance_valid(key) else main.player.global_position,
+			func(): return main.has_key, 20.0), "the hero takes the key")
+	check(await _walk_to(func(): return main._door.global_position if main._door else main.player.global_position,
+		func(): return main.floor_num == 2 and main.net_floor, 30.0), "up the painted stairs to floor 2")
+	check(corrections[0] == 0, "the server agrees with every step on the painted floor (%d corrected)" % corrections[0])
+	check(await _until(func(): return main._net_mobs.size() > 30, 5.0), "floor 2 is the open forest with its spiders and corals (%d)" % main._net_mobs.size())
+	check(main._net_mobs.values().any(func(e): return e.hidden), "the corals lie hidden")
+	check(main._guardian != null and main._guardian.display_name.to_lower().contains("jararaca"), "the jararaca guards its key")
+	main.enter_camp()
+	var reset := await _admin(HTTPClient.METHOD_DELETE, "floors/1")
+	check(reset["code"] == 200 and not reset["body"].get("custom", true), "floor 1 goes back to its default")
+
+
 func _run() -> void:
 	await _frames(5)
 	var tag := str(randi() % 1000000)
@@ -233,6 +347,8 @@ func _run() -> void:
 	check(main.state.level < 99 and main.state.gold < 999999 and main.state.gold <= real_gold,
 		"the character comes back from the server, not from the phone (gold %d, level %d)" % [main.state.gold, main.state.level])
 	check(main.state.xp == real_xp or main.state.level > 1, "the XP the server gave is kept (%d)" % main.state.xp)
+
+	await _hand_made_floor()
 
 	main.go_online(host, me, "wrong-password", false)  # ignored: already logged in
 	var bad := Online.new()

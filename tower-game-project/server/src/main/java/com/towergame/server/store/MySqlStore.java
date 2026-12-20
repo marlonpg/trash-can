@@ -57,6 +57,12 @@ public class MySqlStore implements CharacterStore {
                       updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
                       FOREIGN KEY (account_id) REFERENCES accounts(id) ON DELETE CASCADE
                     ) CHARACTER SET utf8mb4""");
+            s.execute("""
+                    CREATE TABLE IF NOT EXISTS game_data (
+                      name VARCHAR(64) PRIMARY KEY,
+                      body MEDIUMTEXT NOT NULL,
+                      updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+                    ) CHARACTER SET utf8mb4""");
         } catch (SQLException e) {
             throw new StoreException("cannot create tables", e);
         }
@@ -128,6 +134,40 @@ public class MySqlStore implements CharacterStore {
             ps.executeUpdate();
         } catch (SQLException e) {
             throw new StoreException("saveCharacter failed", e);
+        }
+    }
+
+    @Override
+    public java.util.Map<String, String> loadDocs() throws StoreException {
+        java.util.Map<String, String> out = new java.util.TreeMap<>();
+        try (Connection c = pool.getConnection(); Statement s = c.createStatement();
+             ResultSet rs = s.executeQuery("SELECT name, body FROM game_data")) {
+            while (rs.next()) out.put(rs.getString(1), rs.getString(2));
+            return out;
+        } catch (SQLException e) {
+            throw new StoreException("loadDocs failed", e);
+        }
+    }
+
+    @Override
+    public void saveDoc(String name, String body) throws StoreException {
+        String sql = "INSERT INTO game_data (name, body) VALUES (?, ?) ON DUPLICATE KEY UPDATE body = VALUES(body)";
+        try (Connection c = pool.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.setString(1, name);
+            ps.setString(2, body);
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            throw new StoreException("saveDoc failed", e);
+        }
+    }
+
+    @Override
+    public void deleteDoc(String name) throws StoreException {
+        try (Connection c = pool.getConnection(); PreparedStatement ps = c.prepareStatement("DELETE FROM game_data WHERE name = ?")) {
+            ps.setString(1, name);
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            throw new StoreException("deleteDoc failed", e);
         }
     }
 

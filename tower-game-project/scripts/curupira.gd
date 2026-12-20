@@ -232,13 +232,65 @@ func _whistle(p) -> void:
 		_spawn_vine_trap(t, p)
 
 
-func _spawn_vine_trap(pos: Vector3, p) -> void:
+# ------------------------------------------------------------------ online (the server runs him)
+
+var _net_dash_t := 0.0
+
+
+## The server's show: calling the animals, the rage (the summons themselves come as monsters).
+func net_fx(what: String) -> void:
+	match what:
+		"summon":
+			_play_action("Summon", 1.4)
+			Juice.sfx("roar", global_position, 4.0, 0.0)
+			Juice.shake(0.45)
+			Juice.ring(get_parent(), global_position, Color(1, 0.45, 0.1), 7.0, 0.6)
+			FX.floating_text(get_parent(), global_position + Vector3(0, 3.6, 0), "Animals, to me!", Color(1, 0.5, 0.1), 64, true)
+		"enrage":
+			_enraged = true
+			_base_color = Color(0.5, 0.15, 0.1)
+			_body_mat.albedo_color = _base_color
+			set_fire(1.8)
+			Juice.ring(get_parent(), global_position, Color(1, 0.35, 0.05), 8.0, 0.5)
+			Juice.burst(get_parent(), global_position + Vector3(0, 2.6, 0), Color(1, 0.5, 0.1), 40, 6.0, 1.0, true)
+		_:
+			super.net_fx(what)
+
+
+## His whistle: circles on the ground where the server put them, then the vines (the server hurts).
+func net_vines(spots: Array, _radius: float, delay: float) -> void:
+	_play_action("Whistle", 1.1)
+	Juice.sfx("whistle", global_position, 4.0, 0.05)
+	FX.floating_text(get_parent(), global_position + Vector3(0, 3.6, 0), "*FIIIIU*", Color(1, 0.6, 0.2), 56, true)
+	for t in spots:
+		_spawn_vine_trap(t, null, delay)
+
+
+## The backwards footprints of his charge.
+func net_telegraph(shape: String, reach: float, width: float, dir: Vector3, t: float, anim: String) -> void:
+	super.net_telegraph(shape, reach, width, dir, t, anim)
+	if anim == "dash":
+		_dash_dir = dir
+		get_tree().create_timer(t, false).timeout.connect(func(): _net_dash_t = 0.5)
+
+
+func _physics_process(delta: float) -> void:
+	super._physics_process(delta)
+	if net_id >= 0 and _net_dash_t > 0.0 and not dead:
+		_net_dash_t -= delta
+		_footprint_timer -= delta
+		if _footprint_timer <= 0.0:
+			_footprint_timer = 0.07
+			_leave_footprint()
+
+
+func _spawn_vine_trap(pos: Vector3, p, delay := VINE_DELAY) -> void:
 	var circle := FX.ground_circle(VINE_RADIUS, Color(0.9, 0.15, 0.1, 0.35))
 	get_parent().add_child(circle)
 	circle.global_position = Vector3(pos.x, 0.04, pos.z)
 	circle.scale = Vector3(0.2, 1, 0.2)
 	var tw := circle.create_tween()
-	tw.tween_property(circle, "scale", Vector3.ONE, VINE_DELAY)
+	tw.tween_property(circle, "scale", Vector3.ONE, delay)
 	tw.tween_callback(_erupt_vines.bind(circle, p))
 
 
@@ -259,7 +311,7 @@ func _erupt_vines(circle: Node3D, p) -> void:
 		tw.tween_interval(0.6)
 		tw.tween_property(v, "scale", Vector3(1, 0.05, 1), 0.25)
 		tw.tween_callback(v.queue_free)
-	if is_instance_valid(p) and not p.dead:
+	if p != null and is_instance_valid(p) and not p.dead:
 		var flat: Vector3 = p.global_position - pos
 		flat.y = 0
 		if flat.length() <= VINE_RADIUS:

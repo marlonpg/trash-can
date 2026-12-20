@@ -17,12 +17,15 @@
 - Before committing, run the headless smoke test (must be all green):
   `godot --headless --path tower-game-project -s res://tests/smoke_test.gd`
 - Online (MMO): Java server in `tower-game-project/server/` (see its README; the user chose all-Java,
-  Vampire Raiders style, MySQL in Docker). Phase 1 = accounts, characters, shared camp. Phase 2 = floors
-  run by the server (floor 1 done: `FloorSim`, `Maze`, `Monster`; the game shows them via `net_*`).
+  Vampire Raiders style, MySQL in Docker). Phase 1 = accounts, characters, shared camp. Phase 2 = all 5 floors
+  run by the server (`FloorSim`, `FloorPlan`, `Maze`/`WildsGen`/`Terrain`, `Monster`; the game shows them via `net_*`).
+  **Floors are data**: `FloorDef` JSON in MySQL `game_data` (defaults `server/src/main/resources/floors/`), edited in the
+  map editor (`admin/AdminServer.java` + `resources/admin/`, http://localhost:7780/admin/). Keep new floor features
+  data-driven (fields in `FloorDef`, editor support) rather than hard-coded per floor.
   **Server authority is the priority (anti-cheat)**: the server owns the character (`game/Character.java` =
   `game_state.gd`, `game/Items.java` = the item parts of `game_data.gd`), rolls the loot and checks pickups;
   the client only sends actions (`act`, `pick`) and never its save. Any new feature that changes the character
-  online must be a server action. Floors the server doesn't run are closed online. Formulas in
+  online must be a server action. Formulas in
   `server/.../game/Rules.java`, `HeroStats.java`, `Items.java`, `Character.java` mirror the GDScript: keep in sync. When touching it: `cd server && ./mvnw test`, and
   with `docker compose up -d` running, `tests/online_test.gd` (must be all green). Re-run
   `tools/export_walk_map.gd` after changing `camp.gd`.

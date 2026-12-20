@@ -1,0 +1,74 @@
+{
+ "n": 1,
+ "name": "Chão da Floresta",
+ "intro": "Leaf litter, roots and fallen trunks. The ground hums... the bullet ants have made this floor their nest.",
+ "levels": [
+  1,
+  3
+ ],
+ "map": {
+  "kind": "maze",
+  "cols": 7,
+  "rows": 7,
+  "braid": 0.06
+ },
+ "spawns": {
+  "count": 54,
+  "groups": [
+   3,
+   5
+  ],
+  "pool": {
+   "ant": 1
+  }
+ },
+ "boss": {
+  "type": "tityus",
+  "level": 5
+ },
+ "altar": true,
+ "theme": {
+  "ground": [
+   0.2,
+   0.14,
+   0.08
+  ],
+  "wall": [
+   0.26,
+   0.2,
+   0.14
+  ],
+  "moss": [
+   0.18,
+   0.2,
+   0.08
+  ],
+  "trees": 0.3,
+  "logs": 0.35,
+  "leaves": 0.9,
+  "ferns": 0.2,
+  "fog": [
+   0.03,
+   0.022,
+   0.012
+  ],
+  "mist": [
+   0.35,
+   0.3,
+   0.22,
+   0.35
+  ],
+  "shafts": 0.14,
+  "motes": "spores",
+  "mote_color": [
+   0.9,
+   0.75,
+   0.4,
+   0.5
+  ],
+  "wet": 0.35,
+  "kapok": 0.2,
+  "roots": 0.6,
+  "rocks": 0.1
+ }
+}

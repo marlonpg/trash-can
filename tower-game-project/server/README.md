@@ -20,6 +20,35 @@ In the game, the title screen asks for **Server**, **Name** and **Password**:
 - The Android export needs **Internet** permission. `export_presets.cfg` is local and gitignored, so check
   Project → Export → Android → Permissions.
 
+## The map editor (floors are data)
+
+The tower's floors are **data**, not code: each one is a JSON document (`FloorDef`) in the MySQL table
+`game_data` (`floor/1` ... `floor/5`). The defaults that ship with the game are
+`src/main/resources/floors/floor-N.json`; a floor that isn't in the database (or is broken) uses its default.
+
+Open **http://localhost:7780/admin/** (user `admin`, password `ADMIN_PASSWORD`, default `towermaps`;
+set your own in a `.env` next to `docker-compose.yml`). The port is published on 127.0.0.1 only.
+
+- **See the floor** exactly as the server builds it: the ground (forest, ground, trail, water), the monsters
+  of a seed (boss, elite, champions), chests, the altar, the landmarks, start and stairs. **New seed** shows
+  another roll of a generated floor.
+- **Settings** (left): name, intro text, monster levels, the map generator's numbers (maze: cols / rows /
+  braid; wilds: size, glades, glade radius, path width, loops, water), the guardian and its level, an elite,
+  "last floor" (its boss wins the tower) and the animals it calls, the altar, the random monsters (how
+  many, pack size, which ones and how often), and the look (colours, fog, particles, plants...).
+- **Hand-made maps**: **Make hand-made** freezes the current seed into a painted map; **New blank map**
+  starts one of any size (16-200 m). Paint the ground with the brushes (2 pixels a metre). Place and drag
+  things: start (stairs down), stairs up, boss spot, monster packs (which animal, how many, level, spread,
+  champion chance, a champion leader, a ring of guards), chests, the altar, props (any model of
+  `assets/models/props`), lights, story spots (a message the first time you walk in), totems.
+- **Save to game** checks the floor (it must build; the boss and the stairs must be walkable from the
+  start) and writes it to the database. **New climbs use it at once**: no build, no restart. **Reset to
+  default** deletes the edit. **Export / Import** move a floor as a JSON file; the raw JSON is editable too.
+- New monster types, behaviours, props or object types still need a new build of the game and the server.
+
+API (JSON, the same password): `GET meta`, `GET floors`, `GET|PUT|DELETE floors/{n}`, `POST preview {n, def, seed}`,
+`POST bake {n, def, seed}` under `/admin/api/`. Writes from another site are refused (Origin check).
+
 Without Docker (Java 25 only, accounts kept in memory):
 
 ```bash
@@ -31,8 +60,8 @@ STORAGE=memory java -jar target/tower-server.jar
 
 | Test | Command | What it covers |
 |---|---|---|
-| Java | `./mvnw test` | `ServerTest` starts a real server with in-memory storage and connects raw clients: register and login, hashed passwords, two players seeing each other, a teleport corrected, the gate, duplicate logins, old clients, and the cheats: a client `save` with level 99 and a fortune is ignored, actions are checked and kept, impossible stored characters are cleaned. `FloorSimTest` runs floor 1 without a network: the maze is connected and its stairs far away, 54 ants and Tityus, telegraphed bites and venom, kills and XP, attack range and cooldown, the key and the stairs, death and the corpse, loot rolled by the server and picked up only next to it, the secret chest, potions from the belt, weapon wear, and the cost of a tick with the whole floor hunting. `CharacterTest`: the item and character rules (random items, shop, bag, upgrades, crafting, XP, vault) and that `items.json` matches the game's |
-| End to end | `godot --headless --path .. -s res://tests/online_test.gd -- 127.0.0.1:7777` | The real game against the running server. Needs `docker compose up`. Includes floor 1: the server's layout and monsters, walking through its forest with no corrections, killing ants, being bitten, a potion taken from the belt by the server, loot rolled by the server and picked up through it, the locked stairs, the trader's goods from the server, and gold edited on the phone (plus a forged `save`) not surviving |
+| Java | `./mvnw test` | `ServerTest` starts a real server with in-memory storage and connects raw clients: register and login, hashed passwords, two players seeing each other, a teleport corrected, the gate, duplicate logins, old clients, and the cheats: a client `save` with level 99 and a fortune is ignored, actions are checked and kept, impossible stored characters are cleaned. `FloorSimTest` runs floor 1 without a network: the maze is connected and its stairs far away, 54 ants and Tityus, telegraphed bites and venom, kills and XP, attack range and cooldown, the key and the stairs, death and the corpse, loot rolled by the server and picked up only next to it, the secret chest, potions from the belt, weapon wear, and the cost of a tick with the whole floor hunting. `CharacterTest`: the item and character rules (random items, shop, bag, upgrades, crafting, XP, vault) and that `items.json` matches the game's. `TowerFloorsTest`: every default floor builds and is walkable on many seeds; the open forest floors have their animals, water and landmarks; the coral hides and numbs, the poraquê stuns, the sucuri grabs and lets go, bees stack venom, the onça roars, the Curupira whistles vines, calls animals and falls (the tower is won); altars, Ardente fire, water slows; a hand-made map is built as drawn and a broken one is refused; database floors replace the defaults. `AdminServerTest`: the map editor's API (password, other sites refused, preview, bake, save, live reload, reset) |
+| End to end | `godot --headless --path .. -s res://tests/online_test.gd -- 127.0.0.1:7777` | The real game against the running server. Needs `docker compose up`. Includes floor 1: the server's layout and monsters, walking through its forest with no corrections, killing ants, being bitten, a potion taken from the belt by the server, loot rolled by the server and picked up through it, the locked stairs, the trader's goods from the server, and gold edited on the phone (plus a forged `save`) not surviving. Then, through the map editor's API, floor 1 becomes a hand-made clearing: the hero climbs it, kills its guardian, takes the key up the painted stairs to floor 2 (the open forest, its hidden corals), and floor 1 is reset |
 
 `tests/online_shot.gd` saves screenshots of the title screen, two players in the camp, and floor 1 online.
 
@@ -73,10 +102,10 @@ STORAGE=memory java -jar target/tower-server.jar
   - **Item rules** (`game/Items.java`, a port of `game_data.gd`): random items, rarities and affixes, crafting jewels, upgrades with their chances, prices, loot tables. The item bases are the game's own `data/items.json` (a copy in `src/main/resources`; the backoffice writes both and `CharacterTest` fails if they differ).
   - **Loot** is rolled by the server when a monster dies and lies on the server's floor; the phone asks to `pick` it and the server checks the hero stands next to it. The secret chest and the hero's remains after a death are the server's too.
   - Characters loaded from the database are cleaned (`Character.fromJson`): numbers clamped, unknown affixes dropped, more attribute points than the levels give reset. So saves written when the phone still sent them can't keep impossible values.
-  - **Floors the server doesn't run yet (2-5) are closed online**: the server couldn't vouch for what happens there. They open as they are ported.
-- **Floors the server runs** (phase 2; floor 1 so far, `FloorSim.SPECS`):
-  - `Maze` ports `floor_generator.gd` and the collision part of `forest.gd`: the walls, the bulges in the corridors, the islands. The game gets the layout and the list of trees and bushes (`forest.gd build_plan`) and only dresses them, so the phone and the server block exactly the same spots.
-  - `Monster` ports `enemy.gd` (chase around the forest by a flow field, telegraphed bites, the scorpion's sting and counter, alarm pheromones, champions). The phone shows them as puppets (`enemy.gd net_*`).
+- **All five floors run on the server** (`FloorSim`), built from their `FloorDef` (`FloorBook`: the database, else the defaults):
+  - `FloorPlan` builds the map: `maze` (floor 1, `Maze` ports `floor_generator.gd` and the collision part of `forest.gd`), `wilds` (floors 2-4, `WildsGen` ports `wilds_generator.gd`: glades, meandering paths, flooded glades, ponds, islands, landmarks, the altar) or `painted` (hand-made in the map editor; floor 5 ships as one). Open maps travel as a `Terrain` grid (run-length encoded) plus the colliders of the forest edge; the phone dresses them with plants (`forest.gd build_mask`), so the phone and the server block exactly the same spots.
+  - `Monster` ports `enemy.gd` and `curupira.gd`: chase by a flow field, telegraphed bites, the scorpion's sting and counter, the hidden coral, the poraquê's discharge, the sucuri's grab, the jacaré's tail and pounce, the onça's stalk and roar, flying bees, the Curupira's vines, dash and summons, champions (Ardente leaves fire). The phone shows them as puppets (`enemy.gd net_*`).
+  - Monster types and their numbers: `game/MonsterType.java` (mirror of `game_data.gd MONSTERS`).
   - The phone sends `attack` with its aim, `skill`, `potion` and `key`. The server checks cooldowns and reach, rolls crits, and owns the hero's life on the floor: monster hits with defense, venom, leech, thorns, regen, death.
   - The numbers come from the server's character (`HeroStats`, `Rules`: the formulas of `game_data.gd`, keep them in sync). XP, gold, potions and the weapon's wear change only on the server; in a fight it sends them as small `inv` updates.
 - **Interest management**:
@@ -101,7 +130,7 @@ STORAGE=memory java -jar target/tower-server.jar
 - `heartbeat`
 
 **Server → client:**
-- `welcome {id, name, save, x, z, online}`
+- `welcome {id, name, save, x, z, online, floors: [names]}`
 - `char {save, stock: [item + price], res?: {op, ok, msg, result?}}`: the character (GameState.to_dict), the trader's goods, and the answer to an `act` / `pick`
 - `inv {gold, potions, xp, level, points, dur}`: what changes in a fight
 - `error {message}`
@@ -109,9 +138,9 @@ STORAGE=memory java -jar target/tower-server.jar
 - `state {t, h: [[id, x, z, fx, fz, moving]], new: [{id, name, level, worn}], gone: [id]}`
 - `correct {x, z}`
 - `zone {zone, x, z, floor?}`, or `zone {zone, refused}` (no key, not at the stairs, floor not reached)
-  - `floor {n, seed, cols, rows, v, h, start, key, door, blobs: [[x, z, r, kind]], mobs: [[id, type, level, champion, x, z, hp, max]], drops, guardian, hp, max}`
+  - `floor {n, name, intro, theme, levels, last, kind, ...map, areas, objects, mobs: [[id, type, level, champion, x, z, hp, max, hidden]], drops, guardian, elite, altar, hp, max}`; the map is `kind: "maze"` (`cols, rows, v, h, start, key, door, blobs`) or `kind: "mask"` (`w, h, ppm, grid` RLE of F/G/W/T, `col` [x, z, r, kind] in cm, `arrival` and `stairs` [x, z, fx, fz])
 - `mobs {t, m: [[id, x, z, fx, fz, moving]]}`
-- `ev {e: [...]}` with `tele {id, s, r, w, dx, dz, t, anim}`, `hit {id, a, c?, hp}`, `die {id, xp}`, `hurt {a, hp, src}`, `heal {a, hp}`, `you {hp, max, fx}`, `dead {items, gold, lost_old, corpse}`, `keydrop {x, z}`, `key`, `drop {d: [id, type, x, z, data]}`, `gone {id}`
+- `ev {e: [...]}` with `tele {id, s, r, w, dx, dz, t, anim}`, `hit {id, a, c?, hp}`, `die {id, xp}`, `hurt {a, hp, src}`, `heal {a, hp}`, `you {hp, max, fx}`, `dead {items, gold, lost_old, corpse}`, `keydrop {x, z}`, `key`, `drop {d: [id, type, x, z, data]}`, `gone {id}`, `fx {id, f}` (reveal, hide, roar, zap, pulse, summon, enrage, free), `spawn {m}`, `vines {id, r, t, p}`, `fire {x, z, t}`, `altar {id, msg?}`, `won`
 - `pong {t}`
 
 ## Roadmap to a full MMO
@@ -122,7 +151,8 @@ STORAGE=memory java -jar target/tower-server.jar
    - The title screen.
 2. **Phase 2: the tower runs on the server.**
    - ✅ Floor 1: the maze and its forest, bullet ants and Tityus, combat, venom, XP, the key and the stairs.
-   - Next: floors 2-4 (the wilds generator; armadeira, coral, jararaca, piranha, poraquê, sucuri, bees, jacaré, onça; water, landmarks, the altar), then the Curupira on floor 5.
+   - ✅ Floors 2-4 (the wilds; armadeira, coral, jararaca, piranha, poraquê, sucuri, bees, jacaré, onça; water, landmarks, the altar) and the Curupira on floor 5.
+   - ✅ Floors are data, edited in the map editor (`/admin/`).
    - ✅ Loot rolled by the server.
    - Parties can share a climb.
 3. **Phase 3: items run on the server.**

@@ -144,12 +144,18 @@ and runs the shared camp, where every player sees the others. Each climb of the 
 - Start it with `cd server && docker compose up --build -d`.
 - In the game, the title screen asks for the server, a name and a password, or **PLAY OFFLINE**.
 - Phase 1: accounts, characters stored in MySQL, the shared camp, and movement checked by the server.
-- Phase 2 (now): floor 1 runs on the server: its maze and forest, the bullet ants and Tityus, every
-  hit (yours too), venom, XP, the key and the stairs. The game only draws it.
+- Phase 2: the whole tower runs on the server: the maze of floor 1, the open forests of floors 2-4
+  (water, landmarks, altars, every animal and its mechanic) and the Curupira on floor 5; every hit
+  (yours too), venom, XP, the keys and the stairs. The game only draws it.
+- **Floors are data**: a **map editor** (http://localhost:7780/admin/, user `admin`, password
+  `towermaps` unless `ADMIN_PASSWORD` is set) shows each floor as the server builds it and edits it:
+  size, generator settings, monsters and where they live, the boss, chests, props, lights, story
+  spots, colours; or paint a hand-made map. **Save** writes it to the database and new climbs use it
+  at once (no build, no restart). New monster kinds or models still need a build.
 - **The server has the authority** (against hacks and cheats): it owns the character, so the phone
   can't edit gold, levels or items. The phone asks for actions (equip, buy, sell, upgrade, use a
   jewel, the vault) and the server checks them with the game's own rules. It rolls the loot and
-  checks every pickup. Floors 2-5 stay closed online until they run on the server too.
+  checks every pickup.
 
 Details, protocol and roadmap: [server/README.md](server/README.md).
 

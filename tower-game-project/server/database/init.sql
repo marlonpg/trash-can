@@ -20,3 +20,11 @@ CREATE TABLE IF NOT EXISTS characters (
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   FOREIGN KEY (account_id) REFERENCES accounts(id) ON DELETE CASCADE
 ) CHARACTER SET utf8mb4;
+
+-- Game data the backoffice edits without a new build: the tower's floors ("floor/1".."floor/5",
+-- JSON, see world/FloorDef.java). Missing rows = the defaults in resources/floors.
+CREATE TABLE IF NOT EXISTS game_data (
+  name VARCHAR(64) PRIMARY KEY,
+  body MEDIUMTEXT NOT NULL,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) CHARACTER SET utf8mb4;

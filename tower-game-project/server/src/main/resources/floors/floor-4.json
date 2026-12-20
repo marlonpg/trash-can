@@ -1,0 +1,145 @@
+{
+ "n": 4,
+ "name": "Domínio dos Gigantes",
+ "intro": "Wide riverbanks and clearings. A deep buzzing fills the air... and something big is watching from the trees.",
+ "levels": [
+  13,
+  15
+ ],
+ "map": {
+  "kind": "wilds",
+  "size": [
+   76,
+   76
+  ],
+  "glades": 16,
+  "glade_radius": [
+   4.5,
+   8.0
+  ],
+  "path_width": [
+   1.9,
+   2.6
+  ],
+  "loops": 0.45,
+  "water": 0.25
+ },
+ "spawns": {
+  "count": 62,
+  "groups": [
+   5,
+   8
+  ],
+  "pool": {
+   "abelha": 1
+  }
+ },
+ "boss": {
+  "type": "onca",
+  "level": 17
+ },
+ "elite": {
+  "type": "jacare",
+  "level": 15
+ },
+ "altar": true,
+ "theme": {
+  "ground": [
+   0.26,
+   0.21,
+   0.13
+  ],
+  "wall": [
+   0.28,
+   0.25,
+   0.2
+  ],
+  "moss": [
+   0.15,
+   0.2,
+   0.08
+  ],
+  "trees": 0.35,
+  "logs": 0.25,
+  "leaves": 0.4,
+  "ferns": 0.3,
+  "reeds": 0.5,
+  "fog": [
+   0.03,
+   0.025,
+   0.012
+  ],
+  "mist": [
+   0.4,
+   0.36,
+   0.25,
+   0.25
+  ],
+  "shafts": 0.3,
+  "motes": "pollen",
+  "mote_color": [
+   1.0,
+   0.85,
+   0.4,
+   0.45
+  ],
+  "wet": 0.45,
+  "kapok": 0.35,
+  "roots": 0.2,
+  "rocks": 0.35
+ },
+ "landmarks": [
+  {
+   "id": "hive",
+   "name": "Hive tree",
+   "wet": false,
+   "light": [
+    1.0,
+    0.65,
+    0.15
+   ],
+   "guards": [
+    "abelha",
+    6
+   ],
+   "props": [
+    [
+     "hive_tree",
+     0.0,
+     -1.6,
+     1.1
+    ]
+   ],
+   "text": "A dead giant full of honeycomb. The buzzing gets louder..."
+  },
+  {
+   "id": "urns",
+   "name": "Marajoara urns",
+   "wet": false,
+   "light": [
+    0.9,
+    0.45,
+    0.3
+   ],
+   "guards": [
+    "abelha",
+    4
+   ],
+   "props": [
+    [
+     "urns",
+     0.0,
+     -1.2,
+     1.1
+    ],
+    [
+     "skeleton",
+     1.5,
+     0.2,
+     1.0
+    ]
+   ],
+   "text": "Painted funeral urns of an ancient people. Some have been broken open..."
+  }
+ ]
+}

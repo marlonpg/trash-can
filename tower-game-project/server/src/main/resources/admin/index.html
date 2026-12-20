@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tower — map editor</title>
+<link rel="stylesheet" href="editor.css">
+</head>
+<body>
+<header>
+  <b>Tower map editor</b>
+  <select id="floor" title="Which floor of the tower"></select>
+  <span id="badge" class="badge"></span>
+  <span class="sep"></span>
+  <button id="btnPreview" title="Build the floor again with a new random seed (what a player could get)">New seed</button>
+  <button id="btnBake" title="Turn this generated floor into a hand-made map you can paint">Make hand-made</button>
+  <button id="btnNew" title="Start an empty hand-made map">New blank map</button>
+  <span class="sep"></span>
+  <button id="btnSave" class="primary" title="Check the floor, write it to the database, use it for every new climb">Save to game</button>
+  <button id="btnReset" title="Forget the edits: back to the floor that ships with the game">Reset to default</button>
+  <button id="btnExport" title="Download this floor as a JSON file">Export</button>
+  <label class="button" title="Load a floor from a JSON file (then Save to game)">Import<input id="fileImport" type="file" accept=".json" hidden></label>
+  <span id="status"></span>
+</header>
+<main>
+  <aside id="left">
+    <h3>Floor</h3>
+    <div id="settings"></div>
+    <details>
+      <summary>Raw JSON (everything, for advanced edits)</summary>
+      <textarea id="raw" spellcheck="false"></textarea>
+      <button id="btnRaw">Apply JSON</button>
+    </details>
+  </aside>
+  <section id="center">
+    <div id="tools">
+      <span id="paintTools">
+        <button data-tool="select" class="tool on" title="Select and drag things (Del removes)">Select</button>
+        <button data-tool="F" class="tool" title="Paint forest (walls)"><i class="sw F"></i>Forest</button>
+        <button data-tool="G" class="tool" title="Paint open ground"><i class="sw G"></i>Ground</button>
+        <button data-tool="T" class="tool" title="Paint a trail (walkable, beaten earth)"><i class="sw T"></i>Trail</button>
+        <button data-tool="W" class="tool" title="Paint water (walkable, slow; piranhas and eels live here)"><i class="sw W"></i>Water</button>
+        <label>Brush <input id="brush" type="range" min="0.5" max="8" step="0.5" value="2"> <span id="brushV">2 m</span></label>
+        <span class="sep"></span>
+        <label>Place <select id="placeType"></select></label>
+        <button data-tool="place" class="tool" title="Click on the map to place it">Place</button>
+      </span>
+      <span id="procNote">Generated floor: every climb is different. Change its settings on the left, or <b>Make hand-made</b> to paint it.</span>
+      <span class="sep"></span>
+      <label><input id="showMobs" type="checkbox" checked> monsters</label>
+      <label><input id="showAreas" type="checkbox"> areas</label>
+      <span class="hint">wheel: zoom · right-drag: pan</span>
+    </div>
+    <canvas id="map"></canvas>
+    <div id="problem"></div>
+  </section>
+  <aside id="right">
+    <h3>Selected</h3>
+    <div id="props"><p class="hint">Click something on the map.</p></div>
+    <h3>Legend</h3>
+    <div id="legend"></div>
+  </aside>
+</main>
+<script src="editor.js"></script>
+</body>
+</html>

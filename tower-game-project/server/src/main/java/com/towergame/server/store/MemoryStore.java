@@ -9,6 +9,7 @@ public class MemoryStore implements CharacterStore {
     private final Map<String, Account> accounts = new ConcurrentHashMap<>();
     private final Map<Long, String> characters = new ConcurrentHashMap<>();
     private final AtomicLong nextId = new AtomicLong(1);
+    private final Map<String, String> docs = new ConcurrentHashMap<>();
 
     @Override
     public Account createAccount(String username, String passwordHash) {
@@ -30,5 +31,20 @@ public class MemoryStore implements CharacterStore {
     @Override
     public void saveCharacter(long accountId, String name, int level, long gold, String saveJson) {
         characters.put(accountId, saveJson);
+    }
+
+    @Override
+    public Map<String, String> loadDocs() {
+        return new java.util.TreeMap<>(docs);
+    }
+
+    @Override
+    public void saveDoc(String name, String body) {
+        docs.put(name, body);
+    }
+
+    @Override
+    public void deleteDoc(String name) {
+        docs.remove(name);
     }
 }

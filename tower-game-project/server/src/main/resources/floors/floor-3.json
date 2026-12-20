@@ -1,0 +1,148 @@
+{
+ "n": 3,
+ "name": "Floresta Alagada",
+ "intro": "Black water between the roots. The water slows you down... and things move under it.",
+ "levels": [
+  9,
+  11
+ ],
+ "map": {
+  "kind": "wilds",
+  "size": [
+   66,
+   66
+  ],
+  "glades": 15,
+  "glade_radius": [
+   3.6,
+   6.5
+  ],
+  "path_width": [
+   1.6,
+   2.1
+  ],
+  "loops": 0.4,
+  "water": 0.45
+ },
+ "spawns": {
+  "count": 42,
+  "groups": [
+   3,
+   5
+  ],
+  "pool": {
+   "piranha": 3,
+   "poraque": 1
+  }
+ },
+ "boss": {
+  "type": "sucuri",
+  "level": 13
+ },
+ "altar": true,
+ "theme": {
+  "ground": [
+   0.14,
+   0.13,
+   0.09
+  ],
+  "wall": [
+   0.2,
+   0.22,
+   0.18
+  ],
+  "moss": [
+   0.1,
+   0.18,
+   0.1
+  ],
+  "trees": 0.4,
+  "logs": 0.2,
+  "leaves": 0.2,
+  "ferns": 0.2,
+  "reeds": 0.8,
+  "fog": [
+   0.01,
+   0.022,
+   0.026
+  ],
+  "mist": [
+   0.32,
+   0.4,
+   0.42,
+   0.38
+  ],
+  "shafts": 0.1,
+  "motes": "insects",
+  "mote_color": [
+   0.7,
+   0.85,
+   0.9,
+   0.35
+  ],
+  "wet": 0.9,
+  "kapok": 0.3,
+  "roots": 0.3,
+  "rocks": 0.15
+ },
+ "landmarks": [
+  {
+   "id": "stilt_house",
+   "name": "Sunken stilt house",
+   "wet": true,
+   "light": [
+    0.5,
+    0.8,
+    0.85
+   ],
+   "guards": [
+    "piranha",
+    4
+   ],
+   "props": [
+    [
+     "stilt_ruin",
+     0.0,
+     -1.0,
+     1.0
+    ]
+   ],
+   "text": "A stilt house, half swallowed by the flood. Something glints under the planks."
+  },
+  {
+   "id": "canoe",
+   "name": "Wrecked canoe",
+   "wet": true,
+   "light": [
+    0.45,
+    0.75,
+    0.9
+   ],
+   "guards": [
+    "poraque",
+    1
+   ],
+   "props": [
+    [
+     "canoe_wreck",
+     -0.6,
+     -0.6,
+     1.0
+    ],
+    [
+     "reeds",
+     1.4,
+     -1.2,
+     1.2
+    ],
+    [
+     "reeds",
+     -1.8,
+     0.6,
+     1.0
+    ]
+   ],
+   "text": "A dugout canoe, holed and half sunk. Its owner never made it out of the water."
+  }
+ ]
+}

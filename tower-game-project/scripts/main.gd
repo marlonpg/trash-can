@@ -520,6 +520,8 @@ func _on_logged_in(save: Variant, pos: Vector3) -> void:
 		state.new_game()
 	state.online = true
 	camp_ui.online_act = online.act
+	for i in online.floor_names.size():
+		camp_ui.floor_names[i + 1] = online.floor_names[i]
 	state.notify()
 	player.hp = player.max_hp
 	player.health_changed.emit(player.hp, player.max_hp)
@@ -576,14 +578,25 @@ func _set_net_floor(on: bool) -> void:
 ## [id, type, level, champion, x, z, hp, max hp] for every monster of the server's floor.
 func _spawn_net_mobs(layout: Dictionary) -> void:
 	var guardian_id := int(layout.get("guardian", -1))
+	var elite_id := int(layout.get("elite", -1))
 	for m in layout.get("mobs", []):
-		var e = _spawn_enemy(str(m[1]), Vector3(float(m[4]), 0, float(m[5])), str(m[3]), int(m[2]))
-		e.net_id = int(m[0])
-		e.max_hp = float(m[7])
-		e.hp = float(m[6])
-		_net_mobs[e.net_id] = e
+		var e = _spawn_net_mob(m)
 		if e.net_id == guardian_id:
 			_guardian = e
+		elif e.net_id == elite_id:
+			_elite = e
+
+
+## [id, type, level, champion, x, z, hp, max hp, hidden]
+func _spawn_net_mob(m: Array) -> Node:
+	var e = _spawn_enemy(str(m[1]), Vector3(float(m[4]), 0, float(m[5])), str(m[3]), int(m[2]))
+	e.net_id = int(m[0])
+	e.max_hp = float(m[7])
+	e.hp = float(m[6])
+	if m.size() > 8 and int(m[8]) == 0 and e.hidden:
+		e.set_hidden(false)
+	_net_mobs[e.net_id] = e
+	return e
 
 
 ## Loot the server rolled: [id, type, x, z, data]. Taking it asks the server (online.pick).
@@ -693,6 +706,54 @@ func _on_floor_events(list: Array) -> void:
 				has_key = true
 				_set_door_unlocked()
 				hud.set_key_text(_key_hint())
+			"fx":
+				if e:
+					e.net_fx(str(ev["f"]))
+					if ev["f"] == "summon":
+						hud.toast("%s calls the animals of the forest!" % e.display_name.get_slice(",", 0), Color(1, 0.55, 0.2))
+			"spawn":
+				_spawn_net_mob(ev["m"])
+			"vines":
+				if e and e.has_method("net_vines"):
+					var pts: Array = []
+					for q in ev["p"]:
+						pts.append(Vector3(float(q[0]), 0, float(q[1])))
+					e.net_vines(pts, float(ev["r"]), float(ev["t"]))
+			"fire":
+				_spawn_fire(Vector3(float(ev["x"]), 0, float(ev["z"])), float(ev.get("t", 4.0)))
+			"altar":
+				_net_altar(ev)
+			"won":
+				_net_won()
+
+
+## The altar woke (the server applied what it does): its message and look; the moon's light is ours.
+func _net_altar(ev: Dictionary) -> void:
+	if _altar == null or not GameData.ALTARS.has(_altar_id):
+		return
+	_altar_used = true
+	var def: Dictionary = GameData.ALTARS[_altar_id].duplicate()
+	if ev.has("msg"):
+		def["msg"] = str(ev["msg"])
+	match _altar_id:
+		"sussurrante":
+			player.buff_damage = 1.5
+		"lua":
+			player.buff_light = 6.0
+	hud.toast("%s: %s" % [def["name"], def["msg"]], def["color"].lightened(0.3), 4.0)
+	_altar_silent(def)
+
+
+## The last guardian fell (the server's word): the stairs out appear, open.
+func _net_won() -> void:
+	hud.hide_boss()
+	hud.set_key_text("The way up is open!")
+	hud.toast("CURUPIRA DEFEATED!", Color(1, 0.8, 0.2), 4.0)
+	_door_open = true
+	if _door == null and not _final_stairs.is_empty():
+		_build_door(_final_stairs[0], _final_stairs[1])
+	_set_door_unlocked()
+	state.curupira_defeated = true
 
 
 func _retreat_to_camp() -> void:
@@ -743,10 +804,14 @@ func start_floor(n: int, layout: Dictionary = {}) -> void:
 	add_child(_level)
 	hud.hide_boss()
 
-	var info: Dictionary = FLOORS[n]
+	var info: Dictionary = FLOORS.get(n, FLOORS[1])
+	if net_floor:
+		info = _net_info(n, layout)
 	hud.set_floor("Floor %d — %s" % [n, info["name"]])
 
-	if n == BOSS_FLOOR:
+	if net_floor and layout.get("kind", "maze") == "mask":
+		_build_mask_floor(info, layout)
+	elif n == BOSS_FLOOR and not net_floor:
 		_build_boss_floor(info)
 	else:
 		_build_maze_floor(info, layout)
@@ -899,6 +964,98 @@ func _build_maze_floor(info: Dictionary, layout: Dictionary = {}) -> void:
 	hud.toast(info["intro"], Color(0.75, 0.68, 0.6), 4.0)
 
 
+## The server's floor data (edited in the map editor): name, story and look, over the built-in ones.
+func _net_info(n: int, layout: Dictionary) -> Dictionary:
+	var info: Dictionary = FLOORS.get(n, FLOORS[1]).duplicate(true)
+	info["name"] = str(layout.get("name", info["name"]))
+	info["intro"] = str(layout.get("intro", info.get("intro", "")))
+	var theme: Dictionary = info["theme"]
+	var t = layout.get("theme", {})
+	if t is Dictionary:
+		for k in t:
+			var v = t[k]
+			theme[k] = Color(float(v[0]), float(v[1]), float(v[2]), float(v[3]) if v.size() > 3 else 1.0) if v is Array and v.size() >= 3 else v
+	return info
+
+
+## Open floors from the server (the forest floors and hand-made maps): its ground, colliders,
+## areas, stairs and objects; it rolls the monsters, the altar and the loot.
+func _build_mask_floor(info: Dictionary, layout: Dictionary) -> void:
+	var theme: Dictionary = info["theme"]
+	_cells = []
+	var areas: Array = layout.get("areas", [])
+	for i in areas.size():
+		var a: Array = areas[i]
+		var c := Vector2i(i, 0)
+		_cells.append(c)
+		_centers[c] = Vector3(float(a[0]), 0, float(a[1]))
+		_radii[c] = float(a[2])
+		_dist_from_start[c] = int(a[3])
+		if int(a[4]) == 1:
+			_water[c] = true
+	_build_ground(Vector2(float(layout["w"]), float(layout["h"])), theme)
+	_forest = Forest.new(_level, rng, _prop)
+	Forest.current = _forest
+	_forest.build_mask(layout, theme)
+	LevelArt.set_ground_masks(_ground_mat, _forest.trail_tex, _forest.water_tex, _forest.area, theme, _forest.walk_tex)
+	_build_water()
+	_build_objects(layout.get("objects", []))
+	var plain: Array = _cells.filter(func(c): return not landmarks.any(func(l): return _flat_dist(l["pos"], _center(c)) < 3.0))
+	_decorate(plain, theme)
+	var ar: Array = layout["arrival"]
+	_build_arrival(Vector3(float(ar[0]), 0, float(ar[1])), Vector3(float(ar[2]), 0, float(ar[3])))
+	var st: Array = layout["stairs"]
+	_final_stairs = [Vector3(float(st[0]), 0, float(st[1])), Vector3(float(st[2]), 0, float(st[3]))]
+	if not bool(layout.get("last", false)):
+		_build_door(_final_stairs[0], _final_stairs[1])
+	var al = layout.get("altar")
+	if al is Dictionary and GameData.ALTARS.has(str(al.get("id", ""))):
+		_build_altar(Vector3(float(al["x"]), 0, float(al["z"])), str(al["id"]))
+		if bool(al.get("used", false)):
+			_altar_used = true
+			_altar_silent(GameData.ALTARS[_altar_id])
+	_spawn_net_mobs(layout)
+	for d in layout.get("drops", []):
+		_spawn_net_drop(d)
+	if bool(layout.get("last", false)):
+		hud.set_key_text("Defeat the guardian of the jungle!")
+	else:
+		hud.set_key_text(_key_hint())
+	if info.get("intro", "") != "":
+		hud.toast(info["intro"], Color(0.75, 0.68, 0.6), 4.5)
+
+
+## The stairs of the last floor appear when its guardian falls.
+var _final_stairs: Array = []
+
+
+## Things placed on the map (by the map editor, or the server's landmarks): props, lights, story
+## spots (a message the first time you step in), totems.
+func _build_objects(list: Array) -> void:
+	for o in list:
+		if not o is Dictionary:
+			continue
+		var pos := Vector3(float(o.get("x", 0)), 0, float(o.get("z", 0)))
+		match str(o.get("t", "")):
+			"prop":
+				var sc := float(o.get("s", 1.0))
+				var n := _prop(str(o.get("id", "")), pos, Vector2(sc, sc))
+				if n and o.has("rot"):
+					n.rotation.y = deg_to_rad(float(o["rot"])) + rng.randf_range(-0.25, 0.25)
+			"light":
+				var glow := OmniLight3D.new()
+				var c: Array = o.get("color", [1.0, 0.7, 0.4])
+				glow.light_color = Color(float(c[0]), float(c[1]), float(c[2]))
+				glow.light_energy = float(o.get("energy", 1.3))
+				glow.omni_range = float(o.get("range", 7.0))
+				glow.position = pos + Vector3(0, float(o.get("y", 2.6)), 0)
+				_level.add_child(glow)
+			"text":
+				landmarks.append({"def": {"text": str(o.get("text", ""))}, "cell": Vector2i(-1, -1), "pos": pos, "found": false, "r": float(o.get("r", 4.0))})
+			"totem":
+				_build_totem(pos, false)
+
+
 func _build_boss_floor(info: Dictionary) -> void:
 	var gen := FloorGenerator.new()
 	var arena: Dictionary = gen.generate(info["cols"], info["rows"], rng, 1.0)  # no inner walls
@@ -965,16 +1122,18 @@ func _build_forest(boxes: Array, cols: int, rows: int, theme: Dictionary, island
 
 
 ## Short carved stone totem (kept low so it never hides the hero from the camera).
-func _build_totem(pos: Vector3) -> void:
+## collide = false: the server's floors send the totem's collider with the forest's.
+func _build_totem(pos: Vector3, collide := true) -> void:
 	var body := StaticBody3D.new()
-	body.collision_layer = FX.LAYER_WORLD
+	body.collision_layer = FX.LAYER_WORLD if collide else 0
 	body.position = pos
-	var shape := CollisionShape3D.new()
-	var bs := BoxShape3D.new()
-	bs.size = Vector3(1.2, 1.8, 1.2)
-	shape.shape = bs
-	shape.position.y = 0.9
-	body.add_child(shape)
+	if collide:
+		var shape := CollisionShape3D.new()
+		var bs := BoxShape3D.new()
+		bs.size = Vector3(1.2, 1.8, 1.2)
+		shape.shape = bs
+		shape.position.y = 0.9
+		body.add_child(shape)
 	var carved := _prop("totem", Vector3.ZERO, Vector2.ONE)  # carved jaguar / owl / sun totem
 	if carved:
 		carved.get_parent().remove_child(carved)
@@ -1111,7 +1270,7 @@ func _build_landmarks() -> void:
 ## First time you step into a landmark clearing: its story.
 func _check_landmarks() -> void:
 	for l in landmarks:
-		if not l["found"] and _flat_dist(player.global_position, l["pos"]) < _radius(l["cell"]) + 0.5:
+		if not l["found"] and _flat_dist(player.global_position, l["pos"]) < l.get("r", _radius(l["cell"])) + 0.5:
 			l["found"] = true
 			hud.toast(l["def"]["text"], Color(0.95, 0.82, 0.55), 3.5)
 
@@ -1191,8 +1350,13 @@ func _level_up_fx() -> void:
 
 
 ## The stairs up: a black passage in a rock outcrop, set into the forest wall nearest `pos`.
-func _build_door(pos: Vector3) -> void:
-	var facing := Vector3.BACK
+## facing given: the server already set the stairs into the forest edge (online open floors).
+func _build_door(pos: Vector3, facing := Vector3.ZERO) -> void:
+	if facing != Vector3.ZERO:
+		_forest.clear_props(pos, facing, 3.2)
+		_door = StairsGate.build(_level, pos, facing, DOOR_LOCKED, "STAIRS UP")
+		return
+	facing = Vector3.BACK
 	if _forest:
 		# prefer a wall on the far side of the clearing: the outcrop must never hide the hero
 		var cam_fwd := Vector3(-sin(FX.CAM_YAW), 0, -cos(FX.CAM_YAW))
@@ -1206,9 +1370,11 @@ func _build_door(pos: Vector3) -> void:
 ## The stairs down, where the hero arrives: the same outcrop as the way up, set into the forest
 ## wall of the starting clearing, with the hero standing on its steps, facing into the floor.
 ## Its runes are cold and unlit (it is only a landmark: RETURN TO CAMP is the way back).
-func _build_arrival(pos: Vector3) -> void:
-	var facing := Vector3.BACK
-	if _forest:
+func _build_arrival(pos: Vector3, given := Vector3.ZERO) -> void:
+	var facing := given if given != Vector3.ZERO else Vector3.BACK
+	if _forest and given != Vector3.ZERO:
+		_forest.clear_props(pos, facing, 3.2)
+	elif _forest:
 		var cam_fwd := Vector3(-sin(FX.CAM_YAW), 0, -cos(FX.CAM_YAW))
 		var spot: Dictionary = _forest.edge_spot(pos, cam_fwd)
 		pos = spot["pos"]
@@ -1237,12 +1403,17 @@ func _set_door_unlocked() -> void:
 func _spawn_enemy(type: String, pos: Vector3, champion := "", lvl := -1) -> Node:
 	if lvl < 0:
 		lvl = FLOORS[maxi(floor_num, 1)]["levels"][0]
-	var e := Enemy.new()
+	var e: Enemy = Curupira.new() if type == "curupira" else Enemy.new()
 	e.setup(GameData.monster(type, lvl), champion)
 	e.position = Vector3(pos.x, 0, pos.z)  # before _ready: it becomes the monster's home
 	_level.add_child(e)
 	e.global_position = Vector3(pos.x, 0, pos.z)
 	e.died.connect(_on_enemy_died)
+	if type == "curupira":  # (online: the server runs him; the big bar shows his life)
+		_boss = e
+		e.health_changed.connect(hud.set_boss_hp)
+		hud.show_boss(e.display_name)
+		hud.set_boss_hp(e.max_hp, e.max_hp)
 	return e
 
 
@@ -1799,6 +1970,8 @@ func _on_enemy_died(e) -> void:
 		if e.champion == "ardente" and not net_floor:  # (online: not run by the server yet)
 			_spawn_fire(e.global_position)
 	_refresh_inventory()  # durability changes with every hit
+	if is_boss and net_floor:
+		return  # (the server's "won" event opens the way)
 	if is_boss:
 		hud.hide_boss()
 		hud.set_key_text("The way up is open!")
@@ -2014,7 +2187,7 @@ func _build_altar(pos: Vector3, id: String) -> void:
 
 ## Walking onto the altar activates it (once).
 func _check_altar() -> void:
-	if _altar == null or not is_instance_valid(_altar) or _altar_used or player.dead:
+	if net_floor or _altar == null or not is_instance_valid(_altar) or _altar_used or player.dead:
 		return
 	if _flat_dist(player.global_position, _altar.global_position) > 1.6:
 		return
@@ -2051,17 +2224,22 @@ func activate_altar() -> void:
 				def = def.duplicate()
 				def["msg"] = "Something was sleeping under the altar... AMBUSH!"
 	hud.toast("%s: %s" % [def["name"], def["msg"]], def["color"].lightened(0.3), 4.0)
+	_altar_silent(def)
+	state.notify()
+
+
+## A used altar: its runes go dark.
+func _altar_silent(def: Dictionary) -> void:
 	_altar_rune_mat.emission_energy_multiplier = 0.0
 	_altar_rune_mat.albedo_color = Color(0.1, 0.1, 0.1)
 	var lbl: Label3D = _altar.get_node("Label")
 	lbl.text = def["name"] + " (silent)"
 	lbl.modulate = Color(0.5, 0.5, 0.5)
-	state.notify()
 
 
 # ---------------------------------------------------------------- burning ground
 
-func _spawn_fire(pos: Vector3) -> void:
+func _spawn_fire(pos: Vector3, time := 4.0) -> void:
 	var node := Node3D.new()
 	_level.add_child(node)
 	node.global_position = Vector3(pos.x, 0.04, pos.z)
@@ -2073,7 +2251,7 @@ func _spawn_fire(pos: Vector3) -> void:
 	light.omni_range = 4.0
 	light.position.y = 0.8
 	node.add_child(light)
-	_fires.append({"node": node, "pos": node.global_position, "time": 4.0})
+	_fires.append({"node": node, "pos": node.global_position, "time": time})
 
 
 func _update_fires(delta: float) -> void:
@@ -2089,5 +2267,5 @@ func _update_fires(delta: float) -> void:
 			if is_instance_valid(f["node"]):
 				f["node"].queue_free()
 			_fires.erase(f)
-		elif tick and not player.dead and _flat_dist(player.global_position, f["pos"]) < 2.0:
+		elif tick and not net_floor and not player.dead and _flat_dist(player.global_position, f["pos"]) < 2.0:
 			player.take_damage(5.0 + 2.0 * floor_num)

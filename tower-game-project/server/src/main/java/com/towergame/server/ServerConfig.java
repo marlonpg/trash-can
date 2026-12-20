@@ -13,7 +13,7 @@ public record ServerConfig(
         int maxPlayers) {
 
     /** Bumped when the client/server messages change; older clients are told to update. */
-    public static final int PROTOCOL = 2;  // 2: the server owns the character (no more "save")
+    public static final int PROTOCOL = 3;  // 2: the server owns the character; 3: floors 2-5 and floors as data
 
     public static ServerConfig fromEnv() {
         return new ServerConfig(
@@ -26,6 +26,15 @@ public record ServerConfig(
                 env("DATABASE_USER", "tower"),
                 env("DATABASE_PASSWORD", "towerpass"),
                 intEnv("MAX_PLAYERS", 200));
+    }
+
+    /** The map editor (AdminServer): its port, and its password (no password = no editor). */
+    public static int adminPort() {
+        return intEnv("ADMIN_PORT", 7780);
+    }
+
+    public static String adminPassword() {
+        return env("ADMIN_PASSWORD", "");
     }
 
     private static String env(String key, String def) {

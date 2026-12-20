@@ -5,6 +5,7 @@ import com.google.gson.JsonObject;
 import com.towergame.server.game.Character;
 import com.towergame.server.game.Items;
 import com.towergame.server.game.MonsterType;
+import com.towergame.server.game.MonsterType.Effect;
 import com.towergame.server.game.Rules;
 
 import java.util.ArrayList;
@@ -15,8 +16,9 @@ import java.util.Map;
 import java.util.Random;
 
 /**
- * A tower floor the server runs (phase 2): the maze, its monsters and the fight. Port of the
- * floor part of scripts/main.gd (_build_maze_floor, _on_enemy_died, the key and the stairs),
+ * A tower floor the server runs: its map (FloorPlan, built from the floor's data, FloorDef), its
+ * monsters and the fight. Port of the floor part of scripts/main.gd (_build_maze_floor,
+ * _on_enemy_died, the key, the stairs, the altar, burning ground, the Curupira's floor),
  * scripts/player.gd (attack, skill, taking damage, venom) and scripts/enemy.gd (Monster).
  *
  * The client gets the layout once ("floor" inside the "zone" reply), then:
@@ -24,190 +26,292 @@ import java.util.Random;
  *   "ev"   (ordered): what happened this tick, a list of {k: ...}:
  *          tele (a monster winds up an attack), hit (a monster is hurt), die (+ the XP it gave),
  *          hurt / heal / you (the hero's life and venom), dead (the hero), keydrop, key (taken),
- *          drop (loot on the ground, rolled here), gone (loot taken)
+ *          drop (loot on the ground, rolled here), gone (loot taken), fx (a monster's show:
+ *          reveal, hide, roar, zap, pulse, summon, enrage, free), spawn (new monsters), vines
+ *          (the Curupira's circles), fire (burning ground), altar (it woke), won (last boss down)
  * Loot is rolled and kept here; the client asks to pick it up ("pick", see World) and the server
  * checks he stands next to it. His character (Character) only changes on the server.
  */
 public final class FloorSim {
-    /** One floor of main.gd FLOORS (only the ones the server runs). */
-    record Spec(String name, int cols, int rows, double braid, int enemies, int groupMin, int groupMax,
-                int lvlMin, int lvlMax, String[] pool, String boss, int bossLevel) {}
-
-    static final Map<Integer, Spec> SPECS = Map.of(
-            1, new Spec("Chão da Floresta", 7, 7, 0.06, 54, 3, 5, 1, 3, new String[] {"ant"}, "tityus", 5));
-
     /** player.gd numbers. */
     static final double ATTACK_RANGE = 2.6, SKILL_RADIUS = 3.8, SKILL_COOLDOWN = 5.0, SKILL_MULT = 1.8;
     /** Network slack: positions on the two sides are ~0.1 s apart. */
     static final double REACH_SLACK = 0.5, COOLDOWN_SLACK = 0.8;
     static final double POTION_HEAL = 0.45;
-    /** How close the hero must be to pick up the key / to use the stairs (m). */
-    static final double KEY_DIST = 3.0, DOOR_DIST = 6.0;
+    /** How close the hero must be to pick up the key / to use the stairs (m): maze cell centre, doorway. */
+    static final double KEY_DIST = 3.0, DOOR_DIST = 6.0, STAIRS_DIST = 4.0;
     /** A monster that moved within this many seconds is in the "mobs" state. */
     static final double SEND_AFTER_CHANGE = 0.5;
     /** How close he must be to loot to take it (pickup.gd magnet 3 m, main.gd PICK_DIST 1.8 m, + lag). */
     static final double PICK_DIST = 3.6;
     /** player.gd WEAR_PER_HIT: durability lost by a swing that hits. */
     static final double WEAR_PER_HIT = 0.35;
+    /** main.gd: walking onto the altar wakes it; burning ground of an Ardente champion. */
+    static final double ALTAR_DIST = 1.6, FIRE_RADIUS = 2.0, FIRE_TIME = 4.0;
+    /** player.gd MAX_POISON_STACK: a swarm's venom adds up to this many stings. */
+    static final double MAX_POISON_STACK = 5.0;
+    /** main.gd: water slows the hero. */
+    public static final double WATER_SLOW = 0.65;
+    static final String[] ALTARS = {"sussurrante", "lua", "ossos", "encharcado", "sangue", "esquecido"};
 
+    /** Default floors (tests): resources/floors. */
     public static boolean runs(int floor) {
-        return SPECS.containsKey(floor);
+        return FloorBook.defaults().has(floor);
     }
 
     final int floor;
-    final Spec spec;
+    final FloorDef def;
     final Zone zone;
     final long seed;
     final Random rng;
+    final FloorPlan plan;
     final Maze maze;
     final FloorMap map;
     final Map<Integer, Monster> mobs = new LinkedHashMap<>();
-    Monster guardian;
-    boolean keyOnGround, keyTaken;
+    Monster guardian, elite;
+    boolean keyOnGround, keyTaken, won;
     double keyX, keyZ;
     double time;
     private int nextMobId = 1;
-    /** Loot on the ground: gold, potions, jewels, items, the secret chest, his remains. */
+    /** Loot on the ground: gold, potions, jewels, items, chests, his remains. */
     final Map<Integer, Drop> drops = new LinkedHashMap<>();
     private int nextDropId = 1;
     boolean secretFound;
+    /** The floor's altar (null = none) and burning ground / vines waiting to erupt. */
+    Altar altar;
+    final List<double[]> fires = new ArrayList<>();      // {x, z, time left, damage tick}
+    final List<Vine> vines = new ArrayList<>();
+    private int maxDist = 1;
 
     /** data: the client's pickup data ({type, amount | jewel | item}). */
     record Drop(int id, String type, JsonObject data, double x, double z) {}
+
+    static final class Altar {
+        final String id;
+        final double x, z;
+        boolean used;
+
+        Altar(String id, double x, double z) {
+            this.id = id;
+            this.x = x;
+            this.z = z;
+        }
+    }
+
+    record Vine(Monster src, double x, double z, double r, double damage, double[] left) {}
+
     private final Map<Hero, JsonArray> events = new HashMap<>();
     /** Tests (and later bots) see what each hero is sent here; heroes without a connection are fine. */
     java.util.function.BiConsumer<Hero, String> tap;
 
+    /** A default floor (tests). */
     FloorSim(int floor, Zone zone, long seed) {
-        this.floor = floor;
-        this.spec = SPECS.get(floor);
+        this(FloorBook.defaults().get(floor), zone, seed);
+    }
+
+    FloorSim(FloorDef def, Zone zone, long seed) {
+        this.floor = def.n;
+        this.def = def;
         this.zone = zone;
         this.seed = seed;
         this.rng = new Random(seed);
-        this.maze = Maze.generate(spec.cols, spec.rows, spec.braid, rng);
-        this.map = new FloorMap(maze);
+        this.plan = FloorPlan.build(def, rng);
+        this.maze = plan.maze;
+        this.map = plan.map;
+        for (FloorPlan.Area a : plan.areas) maxDist = Math.max(maxDist, a.dist());
         populate();
+    }
+
+    Iterable<Hero> heroes() {
+        return zone.heroes.values();
     }
 
     // ------------------------------------------------------------------ building the floor
 
     /** main.gd _level_at: equal bands by depth, weakest near the start. */
-    int levelAt(int dist, int maxDist) {
+    int levelAt(int dist) {
         double t = Math.max(0, Math.min(0.999, (dist - 2) / Math.max(1.0, maxDist - 2)));
-        return spec.lvlMin + (int) (t * (spec.lvlMax - spec.lvlMin + 1));
+        return def.lvlMin + (int) (t * (def.lvlMax - def.lvlMin + 1));
+    }
+
+    int levelNear(double x, double z) {
+        return levelAt(plan.areas.get(plan.nearestArea(x, z)).dist());
     }
 
     private void populate() {
-        int maxDist = maze.maxDist();
-        guardian = spawn(spec.boss, maze.key.x(), maze.key.z(), "", spec.bossLevel);
-        List<Maze.Cell> spawnCells = new ArrayList<>();
-        for (Maze.Cell c : maze.cells())
-            if (maze.distFromStart.getOrDefault(c, 0) >= 2 && !c.equals(maze.key)) spawnCells.add(c);
-        int left = spec.enemies;
-        while (left > 0) {
-            String type = spec.pool[rng.nextInt(spec.pool.length)];
-            Maze.Cell cell = spawnCells.get(rng.nextInt(spawnCells.size()));
-            int lvl = levelAt(maze.distFromStart.getOrDefault(cell, 0), maxDist);
-            int n = Math.min(left, spec.groupMin + rng.nextInt(spec.groupMax - spec.groupMin + 1));
-            int champIndex = rng.nextDouble() < Rules.CHAMPION_CHANCE * (n > 2 ? 2.0 : 1.0) ? rng.nextInt(n) : -1;
-            double spread = Math.min(2.0, Maze.CELL * 0.5 * 0.55);
-            for (int k = 0; k < n; k++) {
-                String champ = k == champIndex ? Rules.CHAMPIONS[rng.nextInt(Rules.CHAMPIONS.length)] : "";
-                double jx = (rng.nextDouble() * 2 - 1) * spread, jz = (rng.nextDouble() * 2 - 1) * spread;
-                spawn(type, cell.x() + jx, cell.z() + jz, champ, lvl);
+        FloorPlan.Area keyArea = plan.areas.get(plan.key);
+        JsonObject bossAt = def.find("boss");
+        if (!def.boss.isEmpty()) {
+            double bx = bossAt != null ? FloorDef.num(bossAt, "x", keyArea.x()) : keyArea.x();
+            double bz = bossAt != null ? FloorDef.num(bossAt, "z", keyArea.z()) : keyArea.z();
+            guardian = spawn(def.boss, bx, bz, "", def.bossLevel);
+        }
+        List<FloorPlan.Area> spawnAreas = new ArrayList<>(), wetAreas = new ArrayList<>();
+        for (int i = 0; i < plan.areas.size(); i++) {
+            FloorPlan.Area a = plan.areas.get(i);
+            if (a.dist() >= 2 && i != plan.key && i != plan.start) {
+                spawnAreas.add(a);
+                if (a.wet()) wetAreas.add(a);
             }
+        }
+        if (spawnAreas.isEmpty()) spawnAreas.addAll(plan.areas);
+        // an elite halfway in (the jacaré waits in the water when there is some)
+        if (!def.elite.isEmpty()) {
+            List<FloorPlan.Area> mid = new ArrayList<>();
+            for (FloorPlan.Area a : wetAreas.isEmpty() ? spawnAreas : wetAreas)
+                if (Math.abs(a.dist() - maxDist / 2) <= 1) mid.add(a);
+            if (mid.isEmpty()) mid = spawnAreas;
+            FloorPlan.Area a = mid.get(rng.nextInt(mid.size()));
+            elite = spawn(def.elite, a.x(), a.z(), "", def.eliteLevel);
+            elite.homeX = a.x();
+            elite.homeZ = a.z();
+        }
+        // packs at random places (main.gd), water animals only in flooded areas
+        int left = def.spawnCount;
+        while (left > 0 && !def.pool.isEmpty()) {
+            String type = def.pool.get(rng.nextInt(def.pool.size()));
+            MonsterType t = MonsterType.ALL.get(type);
+            if (t.water() && wetAreas.isEmpty()) {
+                String dry = def.pool.stream().filter(s -> !MonsterType.ALL.get(s).water()).findFirst().orElse("armadeira");
+                type = dry;
+                t = MonsterType.ALL.get(type);
+            }
+            List<FloorPlan.Area> from = t.water() ? wetAreas : spawnAreas;
+            FloorPlan.Area a = from.get(rng.nextInt(from.size()));
+            int n = type.equals("poraque") ? 1 : Math.min(left, def.groupMin + rng.nextInt(def.groupMax - def.groupMin + 1));
+            spawnPack(type, n, a.x(), a.z(), Math.min(2.0, a.r() * 0.55), levelAt(a.dist()), packChampion(n, Rules.CHAMPION_CHANCE), false);
             left -= n;
+        }
+        // placed objects: packs (and landmark guards), chests, the altar
+        for (JsonObject o : plan.objects) {
+            double x = FloorDef.num(o, "x", 0), z = FloorDef.num(o, "z", 0);
+            switch (FloorDef.str(o, "t", "")) {
+                case "pack" -> {
+                    String type = FloorDef.str(o, "mob", "ant");
+                    if (!MonsterType.ALL.containsKey(type)) continue;
+                    int n = FloorDef.clamp((int) FloorDef.num(o, "n", 1), 1, 30);
+                    int lvl = o.has("lvl") ? FloorDef.clamp((int) FloorDef.num(o, "lvl", 1), 1, 100) : levelNear(x, z);
+                    int champ = FloorDef.bool(o, "lead") ? 0 : packChampion(n, FloorDef.num(o, "champ", Rules.CHAMPION_CHANCE));
+                    spawnPack(type, n, x, z, FloorDef.num(o, "r", 2.0), lvl, champ, FloorDef.bool(o, "ring"));
+                }
+                case "chest" -> addDrop("chest", new JsonObject(), x, z, false);
+                case "altar" -> {
+                    String id = FloorDef.str(o, "id", "");
+                    if (!List.of(ALTARS).contains(id)) id = ALTARS[rng.nextInt(ALTARS.length)];
+                    o.addProperty("id", id);
+                    altar = new Altar(id, x, z);
+                }
+                default -> { }
+            }
+        }
+    }
+
+    /** Which one of a pack of n leads it as a champion (-1 = none). */
+    private int packChampion(int n, double chance) {
+        return rng.nextDouble() < chance * (n > 2 ? 2.0 : 1.0) ? rng.nextInt(n) : -1;
+    }
+
+    /** n monsters around (x, z): scattered in a square of `spread`, or in a ring (landmark guards). */
+    private void spawnPack(String type, int n, double x, double z, double spread, int lvl, int champIndex, boolean ring) {
+        MonsterType t = MonsterType.ALL.get(type);
+        for (int k = 0; k < n; k++) {
+            String champ = k == champIndex ? Rules.CHAMPIONS[rng.nextInt(Rules.CHAMPIONS.length)] : "";
+            double px, pz;
+            if (ring) {
+                double a = Math.PI * 2 * k / n + rng.nextDouble();
+                px = x + Math.cos(a) * spread;
+                pz = z + Math.sin(a) * spread;
+            } else {
+                px = x + (rng.nextDouble() * 2 - 1) * spread;
+                pz = z + (rng.nextDouble() * 2 - 1) * spread;
+            }
+            Monster m = spawn(type, px, pz, champ, lvl);
+            if (t.water()) {  // its pool is home
+                m.homeX = x;
+                m.homeZ = z;
+            }
         }
     }
 
     private Monster spawn(String type, double x, double z, String champion, int level) {
         MonsterType t = MonsterType.ALL.get(type);
-        double[] p = map.freeSpot(x, z, t.radius() * (champion.isEmpty() ? 1.0 : 1.15));
+        double[] p = t.flying() ? new double[] {x, z} : map.freeSpot(x, z, t.radius() * (champion.isEmpty() ? 1.0 : 1.15));
         Monster m = new Monster(nextMobId++, t, level, champion, p[0], p[1]);
         mobs.put(m.id, m);
         return m;
     }
 
-    /** His remains, if he died on this floor before: about as deep in the maze as he fell. */
+    /** His remains, if he died on this floor before: about as deep in it as he fell. */
     void placeRemains(Hero h) {
         Character c = h.ch;
         if (!c.hasCorpse() || (int) Items.num(c.corpse, "floor", 0) != floor) return;
         int target = (int) Items.num(c.corpse, "dist", 0);
         int best = Integer.MAX_VALUE;
-        List<Maze.Cell> options = new ArrayList<>();
-        for (Maze.Cell cell : maze.cells()) {
-            int d = Math.abs(maze.distFromStart.getOrDefault(cell, 0) - target);
+        List<FloorPlan.Area> options = new ArrayList<>();
+        for (FloorPlan.Area a : plan.areas) {
+            int d = Math.abs(a.dist() - target);
             if (d < best) {
                 best = d;
                 options.clear();
             }
-            if (d == best) options.add(cell);
+            if (d == best) options.add(a);
         }
-        Maze.Cell cell = options.get(rng.nextInt(options.size()));
-        addDrop("corpse", new JsonObject(), cell.x() + 1.2, cell.z() - 1.2, false);
+        FloorPlan.Area a = options.get(rng.nextInt(options.size()));
+        double[] p = map.freeSpot(a.x() + 1.2, a.z() - 1.2, 0.3);
+        addDrop("corpse", new JsonObject(), p[0], p[1], false);
     }
 
-    /** Where a hero arriving on this floor stands: the start cell (the client puts him on the steps). */
+    /** Where a hero arriving on this floor stands (on the steps of the stairs he came up by). */
     double[] arrival() {
-        return new double[] {maze.start.x(), maze.start.z()};
+        return plan.arrivalPoint();
     }
 
     /** Everything the client needs to build the floor and its monsters. */
     JsonObject layout(Hero h) {
-        JsonObject o = new JsonObject();
+        JsonObject o = plan.toJson();
         o.addProperty("n", floor);
-        o.addProperty("name", spec.name);
+        o.addProperty("name", def.name);
+        o.addProperty("intro", def.intro);
+        o.add("theme", def.theme);
+        JsonArray lv = new JsonArray();
+        lv.add(def.lvlMin);
+        lv.add(def.lvlMax);
+        o.add("levels", lv);
+        o.addProperty("last", def.last);
         o.addProperty("seed", seed);
-        o.addProperty("cols", maze.cols);
-        o.addProperty("rows", maze.rows);
-        JsonArray v = new JsonArray(), hz = new JsonArray();
-        maze.wallRows(true).forEach(v::add);
-        maze.wallRows(false).forEach(hz::add);
-        o.add("v", v);
-        o.add("h", hz);
-        o.add("start", cell(maze.start));
-        o.add("key", cell(maze.key));
-        o.add("door", cell(maze.door));
-        JsonArray blobs = new JsonArray();
-        for (Maze.Blob b : maze.blobs) {
-            JsonArray a = new JsonArray();
-            a.add(r2(b.x()));
-            a.add(r2(b.z()));
-            a.add(r2(b.r()));
-            a.add(b.kind());
-            blobs.add(a);
-        }
-        o.add("blobs", blobs);
         JsonArray list = new JsonArray();
         for (Monster m : mobs.values()) if (!m.dead) list.add(mobInfo(m));
         o.add("mobs", list);
         JsonArray loot = new JsonArray();
         for (Drop d : drops.values()) loot.add(dropInfo(d));
         o.add("drops", loot);
-        o.addProperty("guardian", guardian.id);
+        o.addProperty("guardian", guardian != null ? guardian.id : -1);
+        o.addProperty("elite", elite != null ? elite.id : -1);
+        if (altar != null) {
+            JsonObject a = new JsonObject();
+            a.addProperty("id", altar.id);
+            a.addProperty("x", r2(altar.x));
+            a.addProperty("z", r2(altar.z));
+            a.addProperty("used", altar.used);
+            o.add("altar", a);
+        }
         o.addProperty("hp", r2(h.hp));
         o.addProperty("max", r2(h.stats.maxHp()));
         return o;
     }
 
-    private static JsonArray cell(Maze.Cell c) {
-        JsonArray a = new JsonArray();
-        a.add(c.c());
-        a.add(c.r());
-        return a;
-    }
-
-    /** [id, type, level, champion, x, z, hp, max hp] */
+    /** [id, type, level, champion, x, z, hp, max hp, hidden] */
     private static JsonArray mobInfo(Monster m) {
         JsonArray a = new JsonArray();
         a.add(m.id);
-        a.add(m.type.id());
+        a.add(m.type.id);
         a.add(m.level);
         a.add(m.champion);
         a.add(r2(m.x));
         a.add(r2(m.z));
         a.add(r2(m.hp));
         a.add(r2(m.maxHp));
+        a.add(m.hidden ? 1 : 0);
         return a;
     }
 
@@ -221,11 +325,13 @@ public final class FloorSim {
             if (first == null && !h.dead) first = h;
         }
         if (first != null) map.updateFlow(first.x, first.z);
-        for (Monster m : mobs.values()) {
+        for (Monster m : new ArrayList<>(mobs.values())) {
             if (m.dead) continue;
             m.tick(this, dt, nearestHero(m));
         }
         separate();
+        tickVines(dt);
+        tickFires(dt);
         mobs.values().removeIf(m -> m.dead);
         flush(tick);
     }
@@ -244,14 +350,13 @@ public final class FloorSim {
         return best;
     }
 
-    /** Monsters don't stack on each other (the client's capsules push apart the same way). */
+    /** Monsters don't stack on each other (the client's capsules push apart the same way). Bees fly through. */
     private void separate() {
         List<Monster> list = new ArrayList<>();
-        for (Monster m : mobs.values()) if (!m.dead && (m.aggro || m.stun > 0)) list.add(m);
-        for (int i = 0; i < list.size(); i++) {
-            Monster a = list.get(i);
+        for (Monster m : mobs.values()) if (!m.dead && !m.type.flying() && (m.aggro || m.stun > 0)) list.add(m);
+        for (Monster a : list) {
             for (Monster b : mobs.values()) {
-                if (b == a || b.dead) continue;
+                if (b == a || b.dead || b.type.flying()) continue;
                 double dx = b.x - a.x, dz = b.z - a.z;
                 double d = Math.hypot(dx, dz);
                 double need = a.radius() + b.radius();
@@ -293,7 +398,21 @@ public final class FloorSim {
             heroDies(h);
             return;
         }
+        if (altar != null && !altar.used && Math.hypot(h.x - altar.x, h.z - altar.z) <= ALTAR_DIST) activateAltar(h);
         if (changed || (Math.abs(h.hp - h.hpSent) > 0.05 && time - h.hpSentAt >= 0.25)) you(h);
+    }
+
+    /** How fast he may move now (World checks his steps): water, numbness, stun, the sucuri's hold. */
+    public double moveMult(Hero h) {
+        if (h.effects.containsKey("stun") || h.effects.containsKey("grab")) return 0.0;
+        double m = map.inWater(h.x, h.z) ? WATER_SLOW + 0.15 : 1.0;  // (slack: pond edges are soft on the phone)
+        double[] slow = h.effects.get("slow");
+        return slow != null ? m * slow[1] : m;
+    }
+
+    /** Tell him his life and effects now. */
+    void status(Hero h) {
+        you(h);
     }
 
     /** The hero's life, max life and venom, for his HUD. */
@@ -370,6 +489,14 @@ public final class FloorSim {
         for (Hero h : zone.heroes.values()) to(h, e);
     }
 
+    /** A monster's show for the client (reveal, hide, roar, zap, pulse, summon, enrage, free). */
+    void fx(Monster m, String what) {
+        JsonObject e = ev("fx");
+        e.addProperty("id", m.id);
+        e.addProperty("f", what);
+        all(e);
+    }
+
     // ------------------------------------------------------------------ the hero fights
 
     /** Basic attack (player.gd attack): every monster in a frontal cone. Client sends his aim. */
@@ -389,7 +516,7 @@ public final class FloorSim {
             double reach = ATTACK_RANGE + m.radius() + REACH_SLACK;
             boolean front = d < 0.8 + REACH_SLACK || (tx * h.fx + tz * h.fz) / d > 0.2;
             if (d <= reach && front && canReach(h, m, d)) {
-                strike(h, m, h.stats.damage());
+                strike(h, m, h.stats.damage() * h.dmgBuff);
                 hit = true;
             }
         }
@@ -414,7 +541,7 @@ public final class FloorSim {
             if (m.dead) continue;
             double d = Math.hypot(m.x - h.x, m.z - h.z);
             if (d <= SKILL_RADIUS + m.radius() + REACH_SLACK && canReach(h, m, d)) {
-                strike(h, m, h.stats.damage() * SKILL_MULT);
+                strike(h, m, h.stats.damage() * h.dmgBuff * SKILL_MULT);
                 hit = true;
             }
         }
@@ -422,7 +549,7 @@ public final class FloorSim {
     }
 
     private boolean canReach(Hero h, Monster m, double d) {
-        return d < 1.2 + REACH_SLACK || map.los(h.x, h.z, m.x, m.z);
+        return d < 1.2 + REACH_SLACK || m.type.flying() || map.los(h.x, h.z, m.x, m.z);
     }
 
     private void strike(Hero h, Monster m, double amount) {
@@ -440,8 +567,12 @@ public final class FloorSim {
         h.nextPotion = time + 0.4;
         h.ch.potions--;
         h.invDirty = true;
+        heal(h, h.stats.maxHp() * POTION_HEAL);
+    }
+
+    private void heal(Hero h, double amount) {
         double before = h.hp;
-        h.hp = Math.min(h.stats.maxHp(), h.hp + h.stats.maxHp() * POTION_HEAL);
+        h.hp = Math.min(h.stats.maxHp(), h.hp + amount);
         JsonObject e = ev("heal");
         e.addProperty("a", r2(h.hp - before));
         e.addProperty("hp", r2(h.hp));
@@ -455,15 +586,89 @@ public final class FloorSim {
         all(ev("key"));
     }
 
-    /** Can he take the stairs up? Needs the key and to stand at them. */
+    /** Can he take the stairs up? Needs the key (or the last boss dead) and to stand at them. */
     boolean atDoor(Hero h) {
-        return !h.dead && h.hasKey && Math.hypot(h.x - maze.door.x(), h.z - maze.door.z()) <= DOOR_DIST;
+        if (h.dead || !(h.hasKey || won)) return false;
+        if (plan.stairs != null) return Math.hypot(h.x - plan.stairs.x(), h.z - plan.stairs.z()) <= STAIRS_DIST;
+        FloorPlan.Area d = plan.areas.get(plan.door);
+        return Math.hypot(h.x - d.x(), h.z - d.z()) <= DOOR_DIST;
+    }
+
+    // ------------------------------------------------------------------ the altar (Diablo 1 shrines)
+
+    private void activateAltar(Hero h) {
+        altar.used = true;
+        String msg = "";
+        Character c = h.ch;
+        switch (altar.id) {
+            case "sussurrante" -> h.dmgBuff = 1.5;
+            case "lua" -> { }  // his light reaches further: the client's business
+            case "ossos" -> {
+                heal(h, h.stats.maxHp());
+                c.potions = Math.min(Character.MAX_POTIONS, c.potions + 2);
+                h.invDirty = true;
+            }
+            case "encharcado" -> {
+                c.weapon().addProperty("durability", Items.num(c.weapon(), "max_durability", 40));
+                h.stats = c.heroStats();
+                h.charDirty = true;
+            }
+            case "sangue" -> {
+                double cost = Math.max(0, Math.min(h.hp - 1.0, h.stats.maxHp() * 0.3));
+                h.hp -= cost;
+                JsonObject e = ev("hurt");
+                e.addProperty("a", r2(cost));
+                e.addProperty("hp", r2(h.hp));
+                to(h, e);
+                h.goldBonus = 100.0;
+            }
+            case "esquecido" -> {
+                if (rng.nextDouble() < 0.5) {
+                    addDrop("jewel", Items.drop("jewel", "jewel", Items.rollJewel(def.itemLevel(), rng, false)), altar.x, altar.z + 1.2, false);
+                    msg = "Under the altar, a forgotten jewel glimmers.";
+                } else {
+                    for (int i = 0; i < 3; i++) {
+                        double a = Math.PI * 2 * i / 3.0;
+                        String type = ambushType();
+                        String champ = i == 0 && rng.nextDouble() < 0.3 ? "ardente" : "";
+                        Monster m = spawn(type, h.x + Math.cos(a) * 3.5, h.z + Math.sin(a) * 3.5, champ, def.itemLevel());
+                        m.aggro = true;
+                        m.hidden = false;
+                        announce(m);
+                    }
+                    msg = "Something was sleeping under the altar... AMBUSH!";
+                }
+            }
+            default -> { }
+        }
+        JsonObject e = ev("altar");
+        e.addProperty("id", altar.id);
+        if (!msg.isEmpty()) e.addProperty("msg", msg);
+        all(e);
+    }
+
+    /** What lives on this floor (no water animals on dry land). */
+    private String ambushType() {
+        List<String> dry = new ArrayList<>();
+        for (String s : def.pool.isEmpty() ? def.summons : def.pool) if (!MonsterType.ALL.get(s).water()) dry.add(s);
+        return dry.isEmpty() ? "armadeira" : dry.get(rng.nextInt(dry.size()));
+    }
+
+    /** A monster that appeared during the fight: the client spawns it. */
+    private void announce(Monster m) {
+        JsonObject e = ev("spawn");
+        e.add("m", mobInfo(m));
+        all(e);
     }
 
     // ------------------------------------------------------------------ monsters get hurt
 
     void damageMonster(Monster m, double amount, boolean crit, Hero from) {
         if (m.dead) return;
+        if (m.hidden) {
+            m.hidden = false;
+            fx(m, "reveal");
+        }
         if (!m.aggro && m.type.alarm()) alarm(m);
         m.aggro = true;
         amount *= m.armor;
@@ -478,18 +683,49 @@ public final class FloorSim {
             die(m);
             return;
         }
+        if (m.grabbed != null) {  // hit her hard enough and she lets go
+            m.grabTaken += amount;
+            if (m.grabTaken >= m.maxHp * 0.06) {
+                m.release(this);
+                fx(m, "free");
+            }
+        }
+        if (m.is("boss")) curupiraHurt(m);
         if (from == null) return;
         double d = Math.hypot(from.x - m.x, from.z - m.z);
         if (m.type.counter() && m.counterCd <= 0 && m.pending == null && !from.dead && d <= m.meleeReach() + 0.5) {
             m.counterCd = 2.5;
-            m.windUp(this, from, new Monster.Attack(false, m.meleeReach(), 90.0, 0.8,
-                    m.type.stingHit().isEmpty() ? m.type.onHit() : m.type.stingHit(), 0, 0,
-                    m.type.behavior().equals("scorpion") ? "sting" : "melee", 0.3));
+            List<Effect> fxs = m.type.stingHit().isEmpty() ? m.type.onHit() : m.type.stingHit();
+            m.windUp(this, from, Monster.cone(m.meleeReach(), 90.0, 0.3, 0.8, fxs, m.is("scorpion") ? "sting" : "melee"));
         }
-        if (m.normalRank() && d > 0.01) {  // small knockback
+        if (m.normalRank() && m.grabbed == null && d > 0.01) {  // small knockback
             m.kbx = (m.x - from.x) / d * 6.0;
             m.kbz = (m.z - from.z) / d * 6.0;
             m.stun = 0.12;
+        }
+    }
+
+    /** At 70% and 35% he calls the animals; under 35% he is enraged (curupira.gd take_damage). */
+    private void curupiraHurt(Monster m) {
+        double ratio = m.hp / m.maxHp;
+        while (!m.summonAt.isEmpty() && ratio <= m.summonAt.get(0)) {
+            m.summonAt.remove(0);
+            fx(m, "summon");
+            List<String> pool = def.summons.isEmpty() ? def.pool : def.summons;
+            for (int i = 0; i < 3 && !pool.isEmpty(); i++) {
+                double a = Math.PI * 2 * i / 3;
+                double x = Math.max(1.5, Math.min(map.width - 1.5, m.x + Math.cos(a) * 3.0));
+                double z = Math.max(1.5, Math.min(map.height - 1.5, m.z + Math.sin(a) * 3.0));
+                Monster s = spawn(pool.get(rng.nextInt(pool.size())), x, z, "", Math.max(1, m.level - 1));
+                s.aggro = true;
+                s.hidden = false;
+                announce(s);
+            }
+        }
+        if (!m.enraged && ratio <= 0.35) {
+            m.enraged = true;
+            m.speed *= 1.3;
+            fx(m, "enrage");
         }
     }
 
@@ -505,6 +741,7 @@ public final class FloorSim {
     private void die(Monster m) {
         m.dead = true;
         m.pending = null;
+        if (m.grabbed != null) m.release(this);
         for (Hero h : zone.heroes.values()) {
             long xp = Math.max(1, Math.round(m.xp * Rules.xpLevelFactor(h.stats.level(), m.level)));
             JsonObject e = ev("die");
@@ -514,7 +751,10 @@ public final class FloorSim {
             if (!h.dead) gainXp(h, xp);
         }
         dropLoot(m);
-        if (m == guardian) {
+        if (m.champion.equals("ardente")) fire(m.x, m.z);
+        if (m == guardian && def.last) {
+            win();
+        } else if (m == guardian) {
             keyOnGround = true;
             keyX = m.x;
             keyZ = m.z;
@@ -523,6 +763,17 @@ public final class FloorSim {
             e.addProperty("z", r2(keyZ));
             all(e);
         }
+    }
+
+    /** The last guardian fell: his animals are freed (they die), the way out opens. */
+    private void win() {
+        won = true;
+        for (Monster o : new ArrayList<>(mobs.values())) if (!o.dead) damageMonster(o, 1e9, false, null);
+        for (Hero h : zone.heroes.values()) {
+            h.ch.curupiraDefeated = true;
+            h.charDirty = true;
+        }
+        all(ev("won"));
     }
 
     /** game_state.gd add_xp: a level up heals him fully (player.gd add_xp). */
@@ -539,13 +790,71 @@ public final class FloorSim {
         }
     }
 
+    // ------------------------------------------------------------------ burning ground, vines
+
+    /** An Ardente champion leaves burning ground for 4 s (main.gd _spawn_fire). */
+    private void fire(double x, double z) {
+        fires.add(new double[] {x, z, FIRE_TIME, 0.5});
+        JsonObject e = ev("fire");
+        e.addProperty("x", r2(x));
+        e.addProperty("z", r2(z));
+        e.addProperty("t", FIRE_TIME);
+        all(e);
+    }
+
+    private void tickFires(double dt) {
+        for (var it = fires.iterator(); it.hasNext(); ) {
+            double[] f = it.next();
+            f[2] -= dt;
+            f[3] -= dt;
+            if (f[2] <= 0) {
+                it.remove();
+                continue;
+            }
+            if (f[3] > 0) continue;
+            f[3] = 0.5;
+            for (Hero h : new ArrayList<>(zone.heroes.values()))
+                if (!h.dead && Math.hypot(h.x - f[0], h.z - f[1]) < FIRE_RADIUS) hurtHero(h, 5.0 + 2.0 * floor, null, List.of());
+        }
+    }
+
+    /** The Curupira whistles: circles on the ground, then thorny vines erupt from them. */
+    void vines(Monster src, List<double[]> spots, double r, double delay, double damage) {
+        JsonObject e = ev("vines");
+        e.addProperty("id", src.id);
+        e.addProperty("r", r);
+        e.addProperty("t", delay);
+        JsonArray ps = new JsonArray();
+        for (double[] s : spots) {
+            vines.add(new Vine(src, s[0], s[1], r, damage, new double[] {delay}));
+            JsonArray p = new JsonArray();
+            p.add(r2(s[0]));
+            p.add(r2(s[1]));
+            ps.add(p);
+        }
+        e.add("p", ps);
+        all(e);
+    }
+
+    private void tickVines(double dt) {
+        for (var it = vines.iterator(); it.hasNext(); ) {
+            Vine v = it.next();
+            v.left()[0] -= dt;
+            if (v.left()[0] > 0) continue;
+            it.remove();
+            if (v.src().dead) continue;
+            for (Hero h : new ArrayList<>(zone.heroes.values()))
+                if (!h.dead && Math.hypot(h.x - v.x(), h.z - v.z()) <= v.r()) hurtHero(h, v.damage(), v.src(), List.of());
+        }
+    }
+
     // ------------------------------------------------------------------ loot
 
     /** main.gd _on_enemy_died: the monster's loot table, champions roll extra. */
     private void dropLoot(Monster m) {
         Hero h = nearestHero(m);
         double mf = h != null ? h.ch.worn("mf") : 0;
-        String table = m.type.loot();
+        String table = m.type.loot;
         List<JsonObject> loot = new ArrayList<>(Items.rollLoot(m.level, rng, table, mf));
         if (!m.champion.isEmpty()) {
             loot.addAll(Items.rollLoot(m.level + 1, rng, "normal", mf + 50.0));
@@ -554,13 +863,14 @@ public final class FloorSim {
         }
         scatter(loot, m.x, m.z);
         // Druaga-style secret: clear the whole floor and a chest appears far from you
-        if (!secretFound && mobs.values().stream().allMatch(o -> o.dead)) {
+        if (!secretFound && !def.last && mobs.values().stream().allMatch(o -> o.dead)) {
             secretFound = true;
-            List<Maze.Cell> far = new ArrayList<>();
-            for (Maze.Cell c : maze.cells()) if (h == null || Math.hypot(c.x() - h.x, c.z() - h.z) > 8.0) far.add(c);
-            if (far.isEmpty()) far = maze.cells();
-            Maze.Cell c = far.get(rng.nextInt(far.size()));
-            addDrop("chest", new JsonObject(), c.x(), c.z(), false);
+            List<FloorPlan.Area> far = new ArrayList<>();
+            for (FloorPlan.Area a : plan.areas) if (h == null || Math.hypot(a.x() - h.x, a.z() - h.z) > 8.0) far.add(a);
+            if (far.isEmpty()) far = plan.areas;
+            FloorPlan.Area a = far.get(rng.nextInt(far.size()));
+            double[] p = map.freeSpot(a.x(), a.z(), 0.5);
+            addDrop("chest", new JsonObject(), p[0], p[1], false);
         }
     }
 
@@ -612,7 +922,7 @@ public final class FloorSim {
         String msg = "";
         switch (d.type()) {
             case "gold" -> {
-                long amount = (long) (Items.num(d.data(), "amount", 0) * (1.0 + c.worn("gold") / 100.0));
+                long amount = (long) (Items.num(d.data(), "amount", 0) * (1.0 + (c.worn("gold") + h.goldBonus) / 100.0));
                 c.gold += amount;
                 msg = "+" + amount + " gold";
             }
@@ -631,7 +941,7 @@ public final class FloorSim {
                     return "Bag full (" + c.bagUsed() + "/" + Character.BAG_SIZE + ")";
             }
             case "chest" -> {
-                int ilvl = spec.lvlMax + 1;
+                int ilvl = def.itemLevel() + 1;
                 List<JsonObject> loot = new ArrayList<>();
                 for (int i = 0; i < 3; i++) loot.addAll(Items.rollLoot(ilvl, rng, "normal", 0));
                 loot.add(Items.drop("jewel", "jewel", Items.rollJewel(ilvl, rng, false)));
@@ -667,18 +977,9 @@ public final class FloorSim {
         all(e);
     }
 
-    /** How deep in the maze a spot is (cells from the start), for where his remains will lie. */
+    /** How deep in the floor a spot is (areas from the start), for where his remains will lie. */
     int cellDist(double x, double z) {
-        Maze.Cell best = null;
-        double bestD = Double.MAX_VALUE;
-        for (Maze.Cell c : maze.cells()) {
-            double d = Math.hypot(c.x() - x, c.z() - z);
-            if (d < bestD) {
-                bestD = d;
-                best = c;
-            }
-        }
-        return best == null ? 0 : maze.distFromStart.getOrDefault(best, 0);
+        return plan.areas.get(plan.nearestArea(x, z)).dist();
     }
 
     // ------------------------------------------------------------------ the hero gets hurt
@@ -688,7 +989,11 @@ public final class FloorSim {
         Monster.Attack a = m.pending;
         JsonObject e = ev("tele");
         e.addProperty("id", m.id);
-        e.addProperty("s", a.line() ? "line" : "cone");
+        e.addProperty("s", switch (a.shape()) {
+            case LINE -> "line";
+            case CIRCLE -> "circle";
+            default -> "cone";
+        });
         e.addProperty("r", r2(a.reach()));
         e.addProperty("w", r2(a.size()));
         e.addProperty("dx", r2(a.dx()));
@@ -698,16 +1003,23 @@ public final class FloorSim {
         all(e);
     }
 
-    /** A wind-up ended: whoever is still inside the marked shape takes the hit. */
+    /** A wind-up ended: whoever is still inside the marked shape takes the hit (leaps start now). */
     void resolveAttack(Monster m, Monster.Attack a) {
         if (m.dead) return;
-        for (Hero h : new ArrayList<>(zone.heroes.values())) {
-            if (h.dead || !map.los(m.x, m.z, h.x, h.z)) continue;  // the thicket took the blow
-            if (m.inShape(a, h.x, h.z)) hurtHero(h, m.damage * a.mult(), m, a.effects());
+        if (!a.pounce()) {
+            for (Hero h : new ArrayList<>(zone.heroes.values())) {
+                if (h.dead) continue;
+                boolean circle = a.shape() == Monster.Shape.CIRCLE;
+                if (!circle && !m.type.flying() && !map.los(m.x, m.z, h.x, h.z)) continue;  // the thicket took the blow
+                if (!m.inShape(a, h.x, h.z)) continue;
+                hurtHero(h, m.damage * a.mult(), m, a.effects());
+                if (a.grab() && !h.dead && m.grabbed == null) m.grab(this, h);
+            }
         }
+        m.afterAttack(a);
     }
 
-    void hurtHero(Hero h, double amount, Monster src, Map<String, double[]> effects) {
+    void hurtHero(Hero h, double amount, Monster src, List<Effect> effects) {
         if (h.dead) return;
         if (h.stats.thorns() > 0 && src != null && !src.dead) damageMonster(src, h.stats.thorns(), false, null);
         double taken = amount * (1.0 - Rules.defenseReduction(h.stats.defense(), src != null ? src.level : h.stats.level()));
@@ -725,16 +1037,22 @@ public final class FloorSim {
             return;
         }
         boolean fresh = false;
-        for (var en : effects.entrySet()) {
-            double[] spec = en.getValue();  // {dps x damage, seconds}
-            double power = src != null ? src.damage * spec[0] : spec[0];
-            double[] old = h.effects.get(en.getKey());
+        for (Effect fx : effects) {
+            double power = switch (fx.id()) {
+                case "poison", "bleed" -> src != null ? src.damage * fx.power() : fx.power();
+                case "slow" -> fx.power();
+                default -> 0;
+            };
+            double[] old = h.effects.get(fx.id());
             if (old == null) {
-                h.effects.put(en.getKey(), new double[] {spec[1], power});
+                h.effects.put(fx.id(), new double[] {fx.time(), power});
                 fresh = true;
             } else {
-                old[0] = Math.max(old[0], spec[1]);
-                old[1] = Math.max(old[1], power);
+                old[0] = Math.max(old[0], fx.time());
+                if (fx.stack()) old[1] = Math.min(old[1] + power, power * MAX_POISON_STACK);
+                else if (fx.id().equals("slow")) old[1] = Math.min(old[1], power);
+                else old[1] = Math.max(old[1], power);
+                fresh |= fx.stack();
             }
         }
         if (fresh) you(h);
@@ -745,6 +1063,7 @@ public final class FloorSim {
         h.dead = true;
         h.hp = 0;
         h.effects.clear();
+        for (Monster m : mobs.values()) if (m.grabbed == h) m.release(this);
         Character.Death d = h.ch.die(floor, cellDist(h.x, h.z));
         h.stats = h.ch.heroStats();
         h.charDirty = true;
@@ -760,15 +1079,5 @@ public final class FloorSim {
 
     static double r2(double v) {
         return Math.round(v * 100.0) / 100.0;
-    }
-
-    /** Tiny reader for numbers in the save (shared with HeroStats' rules). */
-    static final class HeroStatsNum {
-        static double of(JsonObject o, String key, double fallback) {
-            var e = o.get(key);
-            if (e == null || !e.isJsonPrimitive() || !e.getAsJsonPrimitive().isNumber()) return fallback;
-            double v = e.getAsDouble();
-            return Double.isFinite(v) ? v : fallback;
-        }
     }
 }

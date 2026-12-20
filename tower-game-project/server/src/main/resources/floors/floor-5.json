@@ -1,0 +1,116 @@
+{
+ "n": 5,
+ "name": "Trono do Curupira",
+ "intro": "A voice in the dark: \"Turn back, climber... my tracks will only lead you astray.\"",
+ "levels": [
+  18,
+  19
+ ],
+ "map": {
+  "kind": "painted",
+  "w": 36,
+  "h": 36,
+  "ppm": 2,
+  "grid": "F443G50F20G54F17G56F15G58F14G58F13G60F12G60F12G60F12G60F12G60F12G60F12G28T4G28F12G24T12G24F12G21T18G21F12G20T20G20F12G18T7G10T7G18F12G17T6G14T6G17F12G16T5G18T5G16F12G15T5G20T5G15F12G15T4G22T4G15F12G14T4G24T4G14F12G13T4G26T4G13F12G13T4G26T4G13F12G13T3G28T3G13F12G12T4G28T4G12F12G12T3G30T3G12F12G12T3G30T3G12F12G12T3G30T3G12F12G11T4G30T4G11F12G11T4G30T4G11F12G11T4G30T4G11F12G11T4G30T4G11F12G12T3G30T3G12F12G12T3G30T3G12F12G12T3G30T3G12F12G12T4G28T4G12F12G13T3G28T3G13F12G13T4G26T4G13F12G13T4G11T4G11T4G13F12G14T4G10T4G10T4G14F12G15T4G9T4G9T4G15F12G15T5G8T4G8T5G15F12G16T5G7T4G7T5G16F12G17T6G5T4G5T6G17F12G18T7G3T4G3T7G18F12G20T20G20F12G21T18G21F12G24T12G24F12G28T4G28F12G28T4G28F12G28T4G28F12G28T4G28F12G28T4G28F12G28T4G28F12G28T4G28F13G27T4G27F14G27T4G27F15G26T4G26F17G25T4G25F20G23T4G23F443"
+ },
+ "spawns": {
+  "count": 0,
+  "groups": [
+   1,
+   1
+  ],
+  "pool": {}
+ },
+ "boss": {
+  "type": "curupira",
+  "level": 19
+ },
+ "last": true,
+ "summons": [
+  "armadeira",
+  "coral",
+  "abelha"
+ ],
+ "altar": false,
+ "objects": [
+  {
+   "t": "start",
+   "x": 18,
+   "z": 31
+  },
+  {
+   "t": "stairs",
+   "x": 18,
+   "z": 4
+  },
+  {
+   "t": "boss",
+   "x": 18,
+   "z": 8
+  },
+  {
+   "t": "totem",
+   "x": 15,
+   "z": 15
+  },
+  {
+   "t": "totem",
+   "x": 21,
+   "z": 15
+  },
+  {
+   "t": "totem",
+   "x": 15,
+   "z": 21
+  },
+  {
+   "t": "totem",
+   "x": 21,
+   "z": 21
+  }
+ ],
+ "theme": {
+  "ground": [
+   0.2,
+   0.17,
+   0.12
+  ],
+  "wall": [
+   0.3,
+   0.28,
+   0.25
+  ],
+  "moss": [
+   0.14,
+   0.2,
+   0.1
+  ],
+  "trees": 0.45,
+  "logs": 0.1,
+  "leaves": 0.3,
+  "ferns": 0.1,
+  "fog": [
+   0.04,
+   0.012,
+   0.005
+  ],
+  "mist": [
+   0.4,
+   0.2,
+   0.12,
+   0.35
+  ],
+  "shafts": 0.0,
+  "motes": "embers",
+  "mote_color": [
+   1.0,
+   0.45,
+   0.1,
+   0.9
+  ],
+  "wet": 0.2,
+  "kapok": 0.3,
+  "roots": 0.3,
+  "rocks": 0.1
+ }
+}

@@ -35,8 +35,11 @@ services:
       DATABASE_USER: tower
       DATABASE_PASSWORD: ${MYSQL_PASSWORD:-towerpass}
       TICK_RATE: 20
+      # the map editor (http://localhost:7780/admin/, user "admin"); off without a password
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-towermaps}
     ports:
       - "7777:7777"
+      - "127.0.0.1:7780:7780"   # the map editor: this PC only
     restart: on-failure
 
 volumes:

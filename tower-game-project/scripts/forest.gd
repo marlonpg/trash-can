@@ -214,6 +214,126 @@ func build_wilds(layout: Dictionary, theme: Dictionary, water: Dictionary) -> vo
 	_build_nav()
 
 
+## Open floors run by the server (wilds and hand-made maps from the map editor): the ground comes
+## as a terrain grid, run-length encoded row by row ("F12G40W3T7...": Forest, Ground, Water,
+## Trail), and the colliders as a flat list [x, z, r, kind, ...] in centimetres (kind 5 = the
+## forest edge, 3 / 4 = a big tree / boulder island, 6 = a totem). The plants grow along the same
+## edge here (visual only), so what blocks you is what you see, exactly where the server says.
+func build_mask(layout: Dictionary, theme: Dictionary) -> void:
+	var ppm := float(layout.get("ppm", 2.0))
+	area = Vector2(float(layout["w"]), float(layout["h"]))
+	var gw := int(round(area.x * ppm))
+	var gh := int(round(area.y * ppm))
+	var walk := PackedByteArray()
+	walk.resize(gw * gh)
+	var wet := PackedByteArray()
+	wet.resize(gw * gh)
+	var trail := PackedByteArray()
+	trail.resize(gw * gh)
+	var grid: String = layout.get("grid", "")
+	var pos := 0
+	var i := 0
+	while i < grid.length():
+		var code := grid[i]
+		i += 1
+		var j := i
+		while j < grid.length() and grid.unicode_at(j) >= 48 and grid.unicode_at(j) <= 57:
+			j += 1
+		var n := grid.substr(i, j - i).to_int()
+		i = j
+		if code != "F":
+			for k in range(pos, mini(pos + n, walk.size())):
+				walk[k] = 255
+				if code == "W":
+					wet[k] = 255
+				elif code == "T":
+					trail[k] = 255
+		pos += n
+	walk_img = Image.create_from_data(gw, gh, false, Image.FORMAT_L8, walk)
+	_water_sharp = Image.create_from_data(gw, gh, false, Image.FORMAT_L8, wet)
+	_walk_ppm = ppm
+	_body = StaticBody3D.new()
+	_body.collision_layer = FX.LAYER_WORLD
+	_body.collision_mask = 0
+	level.add_child(_body)
+	_distance_field()
+	var smooth := walk_img.duplicate()
+	smooth.resize(gw * 2, gh * 2, Image.INTERPOLATE_CUBIC)
+	walk_tex = ImageTexture.create_from_image(smooth)
+	# the server's colliders: the forest edge, islands, totems
+	var col: Array = layout.get("col", [])
+	for k in range(0, col.size() - 3, 4):
+		var p := Vector3(float(col[k]) / 100.0, 0, float(col[k + 1]) / 100.0)
+		var r := float(col[k + 2]) / 100.0
+		match int(col[k + 3]):
+			3, 4:
+				_island_at(p, r, int(col[k + 3]) == 3, theme)
+			_:
+				_collider(p, r)
+	_grow_edge(theme)
+	# ground textures: beaten-earth trails and ponds, soft at the edges
+	trail_img = Image.create_from_data(gw, gh, false, Image.FORMAT_L8, trail)
+	trail_img.resize(int(area.x * PPM), int(area.y * PPM), Image.INTERPOLATE_BILINEAR)
+	_blur(trail_img)
+	trail_tex = ImageTexture.create_from_image(trail_img)
+	water_img = _water_sharp.duplicate()
+	water_img.resize(int(area.x * PPM), int(area.y * PPM), Image.INTERPOLATE_BILINEAR)
+	_blur(water_img)
+	water_tex = ImageTexture.create_from_image(water_img)
+	_build_nav()
+
+
+## The water as the server sees it (open floors from the server): what slows you, pixel-exact.
+var _water_sharp: Image
+
+
+## Plants along the edge of the walkable ground (build_wilds without the colliders: the server sent them).
+func _grow_edge(theme: Dictionary) -> void:
+	var ring: Array = []
+	var mid: Array = []
+	var deep_ring: Array = []
+	var w := walk_img.get_width()
+	for k in _field.size():
+		var d := _field[k]
+		if d <= 0.0 or d > 7.5:
+			continue
+		var p := Vector3(((k % w) + 0.5) / _walk_ppm, 0, ((k / w) + 0.5) / _walk_ppm)
+		if d >= EDGE_IN and d <= EDGE_OUT:
+			ring.append(p)
+		elif d <= 2.6:
+			mid.append(p)
+		elif d >= 3.0:
+			deep_ring.append(p)
+	_shuffle(ring)
+	_shuffle(mid)
+	_shuffle(deep_ring)
+	for p in _thin(ring, 1.0):
+		var x := rng.randf()
+		if x < theme.get("rocks", 0.1) * 0.8:
+			_place("boulders", p, rng.randf_range(0.75, 0.95), false)
+		elif x < 0.55:
+			_place("bush", p, rng.randf_range(0.8, 1.0), false)
+		else:
+			_place("thicket", p, rng.randf_range(0.65, 0.8), true)
+	for p in _thin(mid, 1.5):
+		_place(_pick(theme, rng.randf() < 0.3), p, rng.randf_range(0.85, 1.15), true, false)
+	for p in _thin(deep_ring, 2.6):
+		if rng.randf() < 0.8:
+			_place(_pick(theme, rng.randf() < 0.45), p, rng.randf_range(0.9, 1.25), true, false)
+
+
+## An island where the server put it (its collider radius), dressed like _island.
+func _island_at(p: Vector3, r: float, big: bool, theme: Dictionary) -> void:
+	_collider(p, r)
+	if big:
+		_place("kapok", p, 1.0, true)
+		_place("roots", p, 1.4, false)
+	else:
+		_place("boulders", p, 1.2, false)
+	for k in rng.randi_range(2, 4):
+		_place("fern" if rng.randf() < 0.6 else "bush", p + _rand_flat(r + 0.3), rng.randf_range(0.6, 1.0), false)
+
+
 func _shuffle(a: Array) -> void:
 	for i in range(a.size() - 1, 0, -1):
 		var j := rng.randi_range(0, i)
@@ -668,6 +788,10 @@ func mask_at(img: Image, pos: Vector3) -> float:
 
 
 func in_water(pos: Vector3) -> bool:
+	if _water_sharp != null:
+		var x := int(pos.x * _walk_ppm)
+		var y := int(pos.z * _walk_ppm)
+		return x >= 0 and y >= 0 and x < _water_sharp.get_width() and y < _water_sharp.get_height() and _water_sharp.get_pixel(x, y).r > 0.5
 	return mask_at(water_img, pos) > 0.5
 
 

@@ -558,8 +558,11 @@ func net_telegraph(shape: String, reach: float, width: float, dir: Vector3, t: f
 		set_hidden(false)
 	_attack_dir = dir
 	_winding_up = true
+	_aggro = true
 	if shape == "line":
 		Telegraph.line(get_parent(), global_position, dir, reach, width, t)
+	elif shape == "circle":
+		Telegraph.circle(get_parent(), global_position, reach, t)
 	else:
 		Telegraph.cone(get_parent(), global_position, dir, reach, width, t)
 	_windup_pose(t, anim)
@@ -572,6 +575,7 @@ func net_hit(amount: float, crit: bool, new_hp: float) -> void:
 		return
 	if hidden:
 		set_hidden(false)
+	_aggro = true
 	hp = new_hp
 	health_changed.emit(maxf(hp, 0.0), max_hp)
 	var txt := str(int(amount)) + ("!" if crit else "")
@@ -579,6 +583,39 @@ func net_hit(amount: float, crit: bool, new_hp: float) -> void:
 	_update_hp_bar()
 	_flash()
 	_impact(amount, crit)
+
+
+## A show the server asked for: coming out of hiding, hiding again, a roar, an electric discharge...
+func net_fx(what: String) -> void:
+	if dead:
+		return
+	match what:
+		"reveal":
+			if hidden:
+				set_hidden(false)
+				FX.floating_text(get_parent(), global_position + Vector3(0, 1.6, 0), "!", Color(1, 0.4, 0.2), 72, true)
+				Juice.sfx("warn", global_position, 2.0)
+				Juice.burst(get_parent(), global_position + Vector3(0, 0.3, 0), Color(0.35, 0.25, 0.1), 16, 3.5, 0.5)
+			_aggro = true
+		"hide":
+			set_hidden(true)
+		"roar":
+			_enraged = true
+			FX.floating_text(get_parent(), global_position + Vector3(0, 2.4, 0), "ROAR!", Color(1, 0.6, 0.2), 72, true)
+			Juice.sfx("roar", global_position, 4.0, 0.0)
+			Juice.shake(0.5)
+			Juice.ring(get_parent(), global_position, Color(1, 0.55, 0.2), 6.0, 0.5)
+		"zap":
+			Juice.sfx("zap", global_position, 2.0)
+			Juice.ring(get_parent(), global_position, Color(0.6, 0.85, 1.0), 3.4, 0.3)
+			Juice.burst(get_parent(), global_position + Vector3(0, 0.4, 0), Color(0.6, 0.9, 1.0), 24, 6.0, 0.4, true)
+			Juice.shake(0.3)
+		"pulse":
+			FX.floating_text(get_parent(), global_position + Vector3(0, 1.4, 0), "zzt", Color(0.5, 0.8, 1.0), 40)
+			Juice.sfx("zap", global_position, -6.0)
+			Juice.ring(get_parent(), global_position, Color(0.5, 0.8, 1.0), 3.2, 0.25)
+		"free":
+			FX.floating_text(get_parent(), global_position + Vector3(0, 2.4, 0), "Broke free!", Color(0.6, 1, 0.6), 48)
 
 
 func net_die(xp: int) -> void:
