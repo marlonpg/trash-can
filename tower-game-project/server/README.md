@@ -20,11 +20,12 @@ In the game, the title screen asks for **Server**, **Name** and **Password**:
 - The Android export needs **Internet** permission. `export_presets.cfg` is local and gitignored, so check
   Project → Export → Android → Permissions.
 
-## The Tower Studio (floors and monsters are data)
+## The Tower Studio (floors, monsters and items are data)
 
-**http://localhost:7780/admin/** is the Tower Studio, one page with tabs: **Maps** (the map editor below) and
-**Monsters**; Items, Loot, Players and Live come next. Everything saved there goes to MySQL `game_data` and
-the server uses it at once: no restart, no new build.
+**http://localhost:7780/admin/** is the Tower Studio, one page with tabs: **Maps** (the map editor below),
+**Monsters** and **Items**; Loot, Players and Live come next. Everything saved there goes to MySQL `game_data` and
+the server uses it at once: no restart, no new build. The **local helper** (`backoffice/start.cmd`, on the dev PC)
+shows the 3D models, runs the AI art jobs and the smoke test, and writes the data files of the next build.
 
 ### Monsters tab
 
@@ -46,6 +47,32 @@ Monsters are data: `data/monsters.json` (what the game loads, `GameData.ENEMIES`
 - The game learns studio-made or changed monsters from the floor (`defs`), so they show on the phone before the next
   build (on a model the build has). **Export for the build** writes `data/monsters.json` and the server's copy through
   the local helper; then smoke test, commit, build. A new 3D model or a new behaviour still needs code and a build.
+
+### Items tab (the item workshop)
+
+Items are data: `data/items.json` (what the game loads, `GameData.ITEM_BASES`) and the server's copy
+`src/main/resources/items.json` (they must be equal: `CharacterTest`). The studio's edits are documents `item/<id>`
+(the whole definition, with the studio-only `art_brief`, `notes`, `draft`) applied over them by `Items.load`.
+
+- An item's life: **draft** (only the studio sees it) → **in the game** (it drops as random loot from its min. level,
+  sells at the trader, and monsters can name it as a drop) → **retired** (it stops dropping and selling; the ones
+  players hold stay what they are). A published item is never removed and its slot never changes, since the server
+  would turn the ones in bags into another item (`Items.fixItem`); a draft can be deleted.
+- Fields: name, slot, model, set (armor pieces), min. level, damage multiplier (weapons) or base armor, the body
+  parts it hides, the description of the item card; the art brief and notes for the art.
+- **Art** (through the local helper, one job at a time, each with its log and cost): *Generate concept (AI)*
+  (LibreSprite), *Upload concept*, *Build 3D model (AI)* (Blender: the builder in `art/scripts`, the `.glb` and the
+  icon, then previews), *Re-render previews* (the hero wearing it, game camera and front). Feedback for the next job
+  goes in the line above the buttons. The prompts are `backoffice/prompts/*.md`.
+- The preview: its 3D model, icon, concept and previews; its numbers at a level (damage or armor per rarity,
+  durability, sell / buy price), its share of the random drops, the floors where it drops, and the other items of
+  its slot side by side.
+- The game learns studio-made or changed items at login, with the character and with every floor (`items`), so the
+  phone shows them before the next build (an item whose model is newer than the build shows without one).
+  **Export for the build** writes `data/items.json`, the server's copy and `backoffice/data/catalog.json` (every
+  item, drafts and art briefs included); then smoke test, commit, build. **Import drafts** brings in the drafts of
+  that catalog that the database doesn't have (a fresh database, or the old workshop).
+- A new slot or set still needs code (`game_data.gd` `SLOTS` / `SETS`, `Items.java`).
 
 ## The map editor (floors are data)
 
@@ -131,7 +158,7 @@ STORAGE=memory java -jar target/tower-server.jar
   - The colliders come from the game itself: `tools/export_walk_map.gd` builds the camp (fixed seed, `Camp.SEED`) and writes `src/main/resources/maps/camp.json`. **Re-run it whenever `camp.gd` changes.**
 - **Server authority** (like Vampire Raiders: the server decides everything that matters):
   - **The server owns the character** (`game/Character.java`, a port of `game_state.gd`). The phone never sends it: it asks for actions (`act`: equip, sell, buy, upgrade, use a jewel, vault, attribute points...) and the server checks them with the same rules and answers with the character (`char`). Merchant, healer, blacksmith and vault actions only work in the camp.
-  - **Item rules** (`game/Items.java`, a port of `game_data.gd`): random items, rarities and affixes, crafting jewels, upgrades with their chances, prices, loot tables. The item bases are the game's own `data/items.json` (a copy in `src/main/resources`; the backoffice writes both and `CharacterTest` fails if they differ).
+  - **Item rules** (`game/Items.java`, a port of `game_data.gd`): random items, rarities and affixes, crafting jewels, upgrades with their chances, prices, loot tables. The item bases are the game's own `data/items.json` (a copy in `src/main/resources`; the studio's Export writes both and `CharacterTest` fails if they differ) plus the studio's edits.
   - **Loot** is rolled by the server when a monster dies and lies on the server's floor; the phone asks to `pick` it and the server checks the hero stands next to it. The secret chest and the hero's remains after a death are the server's too.
   - Characters loaded from the database are cleaned (`Character.fromJson`): numbers clamped, unknown affixes dropped, more attribute points than the levels give reset. So saves written when the phone still sent them can't keep impossible values.
 - **All five floors run on the server** (`FloorSim`), built from their `FloorDef` (`FloorBook`: the database, else the defaults):

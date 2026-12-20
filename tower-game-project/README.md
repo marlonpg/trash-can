@@ -160,12 +160,13 @@ and runs the shared camp, where every player sees the others. Each climb of the 
 
 Details, protocol and roadmap: [server/README.md](server/README.md).
 
-## Backoffice (item workshop)
+## Tower Studio (items, monsters, maps)
 
-`backoffice/start.cmd` opens a local web app (http://127.0.0.1:8765) to register items (name,
-slot, stats, set, description, art brief), have Claude draw a pixel-art concept (LibreSprite MCP)
-and build the 3D model and icon (Blender MCP), see it in a 3D viewer and on the hero, and
-**publish** it to `data/items.json`, which the game loads. See [`backoffice/README.md`](backoffice/README.md).
+Items are made in the **Tower Studio**'s Items tab (the game server's admin page, http://localhost:7780/admin/#items):
+name, slot, stats, set, description, art brief; Claude draws a pixel-art concept (LibreSprite MCP) and builds the
+3D model and icon (Blender MCP) through the local helper (`backoffice/start.cmd`); see it in a 3D viewer and on the
+hero; put it in the game (online at once) and **Export for the build** into `data/items.json`, which the game loads.
+See [`server/README.md`](server/README.md) and [`backoffice/README.md`](backoffice/README.md).
 
 ## Automated tests
 
@@ -250,8 +251,8 @@ What it found, and the rules that came out of it (the smoke test guards them):
 | `scripts/enemy.gd` | Data-driven monster AI (melee, pouncer, ranged) |
 | `scripts/curupira.gd` | Boss AI |
 | `scripts/game_data.gd` | **Balance data**: monster stats, loot tables, jewels and the upgrade table |
-| `data/items.json` | **Item bases** (weapons, armor, jewelry): published by the backoffice, loaded into `GameData.ITEM_BASES` |
-| `backoffice/` | Local web app to create items: database, AI concept + 3D model jobs, publish (not part of the game) |
+| `data/items.json` | **Item bases** (weapons, armor, jewelry): exported by the Tower Studio, loaded into `GameData.ITEM_BASES` |
+| `backoffice/` | The Tower Studio's local helper: AI concept + 3D model jobs, smoke test, writes the build's data files (not part of the game) |
 | `scripts/hud.gd`, `scripts/touch_controls.gd` | Interface and touch controls |
 | `scripts/pickup.gd`, `scripts/projectile.gd` | Loot on the ground, thrown projectiles |
 | `scripts/atmosphere.gd` | Screen shader: vignette, grain, low-HP pulse, fades |

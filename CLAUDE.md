@@ -27,8 +27,12 @@
   **Monsters are data** too: `data/monsters.json` (= `server/src/main/resources/monsters.json`, must stay equal), edited in
   the Tower Studio's Monsters tab (`admin/MonsterTools.java`, `resources/admin/monsters.js`; edits in `game_data`
   `monster/<id>`, exported to the file for builds via the local helper `backoffice/server.py`). Add new monster
-  features as fields (`MonsterType` + `GameData` + studio form), not per-monster code. The studio's tabs: Maps,
-  Monsters; next Items (move the item workshop in), Loot (tables + simulator), Players (support), Live (dashboard).
+  features as fields (`MonsterType` + `GameData` + studio form), not per-monster code. **Items are data** the same
+  way: `data/items.json` (= `server/src/main/resources/items.json`), edited in the Items tab (`admin/ItemTools.java`,
+  `resources/admin/items.js`; edits in `game_data` `item/<id>`, `Items.load`): draft -> in the game -> retired; a
+  published item is never removed nor changes slot (bags would break). The game learns studio items via `items` in
+  welcome/char/floor (`GameData.learn_items`). AI art jobs run in the local helper (`backoffice/`). The studio's tabs:
+  Maps, Monsters, Items; next Loot (tables + simulator), Players (support), Live (dashboard).
   **Server authority is the priority (anti-cheat)**: the server owns the character (`game/Character.java` =
   `game_state.gd`, `game/Items.java` = the item parts of `game_data.gd`), rolls the loot and checks pickups;
   the client only sends actions (`act`, `pick`) and never its save. Any new feature that changes the character

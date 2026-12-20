@@ -78,3 +78,72 @@ button.maptab.on { background: #5b4424; border-color: #d0a050; }
 #mNumbers td { padding: 2px 4px; border-bottom: 1px solid #2a231c; }
 #mNumbers td:last-child { text-align: right; color: #ffe2a8; }
 .rar-common { color: #ddd; } .rar-magic { color: #6fa0ff; } .rar-rare { color: #ffd84a; } .rar-unique { color: #d08a3a; }
+
+/* ---- Items tab (shares the Monsters tab's list and form look) */
+#iList { width: 270px; }
+#iList .filters { display: flex; gap: 4px; margin-bottom: 6px; }
+#iList .filters input { flex: 1; min-width: 0; }
+#iList .iitem { align-items: center; justify-content: flex-start; }
+#iList .iitem img, #iList .noicon { flex: none; border-radius: 3px; background: #0e0c09; }
+#iList .noicon { display: inline-block; border: 1px dashed #3a2f25; }
+#iList .tag.draft { background: #45403a; color: #cfc6b8; }
+.grow { flex: 1; min-width: 0; }
+#iList .mitem, #iList .mitem small { color: inherit; }
+#iList .mitem small { color: #8d7c66; }
+#iList .mitem { display: flex; gap: 6px; padding: 4px 6px; border-radius: 4px; cursor: pointer; }
+#iList .mitem:hover { background: #2a221b; }
+#iList .mitem.on { background: #4a3720; }
+#iList .tag { font-size: 10px; padding: 0 5px; border-radius: 7px; background: #3a3025; color: #d8c4a0; margin-left: 3px; }
+#iList .tag.new { background: #2d5a2d; }
+#iList .tag.edited { background: #6b4a1c; }
+#iForm { flex: 1; overflow-y: auto; padding: 6px 12px; display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 0 12px; align-content: start; }
+#iForm fieldset { margin: 6px 0; }
+#iForm .row > label:first-child { width: 96px; }
+#iForm .row textarea { width: 100%; }
+#iForm .wide { grid-column: 1 / -1; }
+#iForm .desc { color: #9d8a70; font-size: 12px; margin: 2px 0 6px; }
+#iForm .list-row { display: flex; gap: 5px; align-items: center; margin: 4px 0; flex-wrap: wrap; }
+#iForm .list-row input[type=text] { flex: 1; min-width: 200px; }
+#iForm .checks { display: flex; gap: 8px; flex-wrap: wrap; }
+#iForm .checks label { font-size: 12px; }
+#iForm .steps { display: flex; gap: 6px; align-items: center; margin: 6px 0 2px; flex-wrap: wrap; }
+#iForm .steps .pill { padding: 2px 9px; border-radius: 10px; background: #241e18; color: #6f6252; font-size: 12px; }
+#iForm .steps .pill.done { background: #2d4a2a; color: #a9d39a; }
+#iForm .steps .pill.now { background: #6b4a1c; color: #ffe2a8; }
+#iForm .steps .arrow { color: #5a4c3c; }
+#iForm .steps .acts { margin-left: auto; display: flex; gap: 6px; }
+#iForm .chips { display: inline-flex; gap: 4px; margin-left: auto; }
+.chip { font-size: 10px; padding: 1px 6px; border-radius: 7px; }
+.chip.on { background: #2d4a2a; color: #a9d39a; } .chip.off { background: #4a1712; color: #ffb4a0; }
+#iJobs .job { display: flex; gap: 6px; align-items: center; padding: 3px 5px; border-radius: 4px; cursor: pointer; font-size: 12px; }
+#iJobs .job:hover { background: #2a221b; } #iJobs .job.on { background: #3a2c1a; }
+#iJobs .job .sum { color: #9d8a70; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#iJobs .job small { color: #7b6d5c; white-space: nowrap; }
+.st { font-size: 10px; padding: 0 5px; border-radius: 7px; background: #3a3025; }
+.st.done { background: #2d4a2a; color: #a9d39a; } .st.failed { background: #4a1712; color: #ffb4a0; }
+.st.running, .st.queued { background: #6b4a1c; color: #ffe2a8; } .st.cancelled { background: #333; }
+pre.log { background: #0e0c09; border: 1px solid #2a231c; border-radius: 4px; padding: 6px; max-height: 260px; overflow: auto;
+  font: 11px/1.35 monospace; white-space: pre-wrap; margin: 6px 0 0; }
+#iLog:empty { display: none; }
+#iPreview { width: 340px; border-left: 1px solid #3a2f25; border-right: 0; }
+#iModel model-viewer { width: 100%; height: 230px; background: radial-gradient(#2a241c, #100d0a); border-radius: 6px; }
+#iModel .hint { padding: 8px; }
+#iShots { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+#iShots figure { margin: 0; width: calc(50% - 3px); }
+#iShots figure.small { width: 72px; }
+#iShots img { width: 100%; border-radius: 4px; background: #0e0c09; display: block; image-rendering: pixelated; }
+#iShots figcaption { font-size: 10px; color: #7b6d5c; text-align: center; }
+#iNumbers table { width: 100%; border-collapse: collapse; }
+#iNumbers th { text-align: left; font-weight: normal; color: #8d7c66; font-size: 11px; }
+#iNumbers td { padding: 2px 4px; border-bottom: 1px solid #2a231c; }
+#iNumbers .hint { margin-top: 4px; }
+.compare { margin-top: 8px; }
+.bar-row { display: flex; gap: 6px; align-items: center; font-size: 11px; margin: 1px 0; }
+.bar-row .bn { width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar-row .bb { flex: 1; height: 8px; background: #1f1a15; border-radius: 4px; overflow: hidden; }
+.bar-row .bb i { display: block; height: 100%; background: #6b5a3f; }
+.bar-row.me .bb i { background: #e8b86a; } .bar-row.me .bn { color: #ffe2a8; font-weight: bold; }
+.bar-row.off { opacity: .45; }
+.bar-row .bv { width: 44px; text-align: right; color: #b9a689; }
+dialog.smoke { background: #1b1713; color: #ddd2c2; border: 1px solid #4a3c2e; border-radius: 6px; width: 80vw; }
+dialog.smoke pre.log { max-height: 65vh; }

@@ -2,6 +2,7 @@ package com.towergame.server;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.towergame.server.game.Items;
 import com.towergame.server.world.FloorBook;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -200,6 +201,85 @@ class AdminServerTest {
         } finally {
             call("DELETE", "api/floors/1", null, AUTH);
             call("DELETE", "api/monsters/ant", null, AUTH);
+            com.towergame.server.game.MonsterType.load(java.util.Map.of());
+        }
+    }
+
+    /** The Items tab: a draft, published (drops, a monster can drop it), protected, retired; built-in items reset. */
+    @Test
+    void itemsAreMadeInTheStudioPublishedAndRetired() throws Exception {
+        try {
+            int n = Items.BUILT_IN.size();
+            assertEquals(n, JsonParser.parseString(call("GET", "api/items", null, AUTH).body()).getAsJsonArray().size());
+            assertTrue(ok("GET", "api/meta", null).getAsJsonObject("itemMeta").getAsJsonArray("sets").toString().contains("couro"));
+
+            JsonObject bow = JsonParser.parseString("{\"slot\":\"weapon\",\"name\":\"Arco Curto\",\"model\":\"arco_curto\","
+                    + "\"damage\":0.95,\"art_brief\":\"a short curved bow\",\"draft\":true}").getAsJsonObject();
+            JsonObject saved = ok("PUT", "api/items/arco_curto", bow.toString());
+            assertEquals("draft", saved.get("state").getAsString());
+            assertFalse(Items.BASES.containsKey("arco_curto"));
+            assertFalse(ok("GET", "api/meta", null).getAsJsonObject("studio").getAsJsonArray("items").toString().contains("arco_curto"),
+                    "monsters can't drop a draft");
+
+            JsonObject pv = new JsonObject();
+            pv.add("def", bow);
+            pv.addProperty("level", 10);
+            JsonObject numbers = ok("POST", "api/items/preview", pv.toString());
+            assertEquals(4, numbers.getAsJsonArray("rarities").size());
+            assertTrue(numbers.getAsJsonArray("rarities").get(3).getAsJsonObject().get("min").getAsDouble()
+                    > numbers.getAsJsonArray("rarities").get(0).getAsJsonObject().get("min").getAsDouble(), "unique hits harder");
+
+            // into the game: a description first
+            JsonObject live = bow.deepCopy();
+            live.remove("draft");
+            assertEquals(400, call("PUT", "api/items/arco_curto", live.toString(), AUTH).statusCode(), "no description");
+            live.addProperty("desc", "A hunter's short bow.");
+            assertEquals("live", ok("PUT", "api/items/arco_curto", live.toString()).get("state").getAsString());
+            assertTrue(Items.BASES.containsKey("arco_curto"));
+            assertTrue(Items.STUDIO.has("arco_curto"), "the game learns it at login and with the floors");
+            assertTrue(ok("GET", "api/meta", null).getAsJsonObject("studio").getAsJsonArray("items").toString().contains("arco_curto"),
+                    "monsters can drop it now");
+
+            // it can't go back, change slot or be removed
+            assertEquals(400, call("PUT", "api/items/arco_curto", bow.toString(), AUTH).statusCode(), "back to a draft");
+            JsonObject helm = live.deepCopy();
+            helm.addProperty("slot", "helmet");
+            helm.remove("damage");
+            helm.addProperty("armor", 3);
+            assertEquals(400, call("PUT", "api/items/arco_curto", helm.toString(), AUTH).statusCode(), "slot change");
+            assertEquals(400, call("DELETE", "api/items/arco_curto", null, AUTH).statusCode(), "players may hold one");
+
+            // a monster drops it: it can't be retired until that's undone
+            JsonObject ant = ok("GET", "api/monsters/ant", null).getAsJsonObject("def");
+            ant.add("drops", JsonParser.parseString("[{\"item\":\"arco_curto\",\"chance\":0.1}]"));
+            ok("PUT", "api/monsters/ant", ant.toString());
+            assertEquals("ant", ok("GET", "api/items/arco_curto", null).getAsJsonArray("droppedBy").get(0).getAsJsonObject().get("id").getAsString());
+            JsonObject retired = live.deepCopy();
+            retired.addProperty("retired", true);
+            assertEquals(400, call("PUT", "api/items/arco_curto", retired.toString(), AUTH).statusCode(), "the ant drops it");
+            ok("DELETE", "api/monsters/ant", null);
+            assertEquals("retired", ok("PUT", "api/items/arco_curto", retired.toString()).get("state").getAsString());
+            assertTrue(Items.BASES.get("arco_curto").retired());
+
+            JsonObject export = ok("GET", "api/items/export", null);
+            assertEquals(n + 1, export.getAsJsonArray("items").size());
+            assertEquals(n + 1, export.getAsJsonArray("catalog").size());
+            assertTrue(export.toString().contains("a short curved bow"), "the catalog keeps the art brief");
+
+            // a built-in item: edited, then back to the build's version
+            JsonObject facao = ok("GET", "api/items/facao", null).getAsJsonObject("def");
+            facao.addProperty("damage", 1.3);
+            ok("PUT", "api/items/facao", facao.toString());
+            assertEquals(1.3, Items.BASES.get("facao").damage());
+            assertFalse(ok("DELETE", "api/items/facao", null).get("removed").getAsBoolean());
+            assertEquals(1.0, Items.BASES.get("facao").damage());
+
+            // a draft can be removed
+            ok("PUT", "api/items/bolsa", "{\"slot\":\"amulet\",\"name\":\"Bolsa\",\"model\":\"bolsa\",\"draft\":true}");
+            assertTrue(ok("DELETE", "api/items/bolsa", null).get("removed").getAsBoolean());
+        } finally {
+            call("DELETE", "api/monsters/ant", null, AUTH);
+            Items.load(java.util.Map.of());
             com.towergame.server.game.MonsterType.load(java.util.Map.of());
         }
     }

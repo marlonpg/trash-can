@@ -1195,6 +1195,17 @@ func test_balance() -> void:
 	var named: Array = GameData.named_drops({"drops": [{"item": "facao", "chance": 1.0, "rarity": "rare"}, {"item": "facao", "chance": 0.0001}]}, 9, drng)
 	check(named.size() == 1 and named[0]["item"]["base"] == "facao" and named[0]["item"]["rarity"] == "rare" and named[0]["item"]["ilvl"] == 9,
 		"a monster's named drop: that item, of its rarity, at its level")
+	# items made in the Tower Studio: the server sends them, the game learns them; retired ones stop dropping
+	GameData.learn_items({"studio_test_bow": {"slot": "weapon", "name": "Studio Bow", "model": "no_such_model", "damage": 1.5, "min_level": 2.0}})
+	var bow: Dictionary = GameData.item_of_base("studio_test_bow", 4, drng)
+	check(bow["name"] == "Studio Bow" and GameData.ITEM_BASES["studio_test_bow"]["min_level"] == 2 and GameData.bases_for("weapon", 4).has("studio_test_bow")
+		and GameData.item_icon(bow) == null and GameState.new()._fix_item(bow)["base"] == "studio_test_bow",
+		"a studio item is learned, rolls and keeps its base (no model in this build: no icon, no crash)")
+	GameData.learn_items({"studio_test_bow": {"slot": "weapon", "name": "Studio Bow", "model": "no_such_model", "damage": 1.5, "retired": true}})
+	check(not GameData.bases_for("weapon", 4).has("studio_test_bow")
+		and GameData.named_drops({"drops": [{"item": "studio_test_bow", "chance": 1.0}]}, 4, drng).is_empty(),
+		"a retired item no longer drops")
+	GameData.ITEM_BASES.erase("studio_test_bow")
 	var had_ant: Dictionary = GameData.ENEMIES["ant"]
 	GameData.learn_monster("studio_test_mob", {"name": "Studio mob", "model": "ant", "color": "#ff0000", "bands": ["#00ff00"], "hp_mult": 2.0})
 	check(GameData.monster("studio_test_mob", 3)["hp"] > GameData.monster("ant", 3)["hp"] and GameData.ENEMIES["studio_test_mob"]["color"] == Color(1, 0, 0),

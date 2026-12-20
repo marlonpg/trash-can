@@ -301,6 +301,7 @@ public final class FloorSim {
         o.addProperty("last", def.last);
         o.addProperty("seed", seed);
         o.add("defs", com.towergame.server.game.MonsterType.STUDIO);
+        o.add("items", com.towergame.server.game.Items.STUDIO);  // items made or changed in the studio since this build
         JsonArray list = new JsonArray();
         for (Monster m : mobs.values()) if (!m.dead) list.add(mobInfo(m));
         o.add("mobs", list);

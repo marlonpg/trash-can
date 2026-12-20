@@ -8,7 +8,6 @@ import com.towergame.server.game.MonsterType;
 import com.towergame.server.game.Rules;
 import com.towergame.server.store.CharacterStore;
 import com.towergame.server.util.Log;
-import com.towergame.server.world.FloorBook;
 import com.towergame.server.world.FloorDef;
 import com.towergame.server.world.World;
 
@@ -47,6 +46,7 @@ final class MonsterTools {
         o.add("models", strings(new ArrayList<>(models)));
         JsonArray items = new JsonArray();
         for (Items.Base b : Items.BASES.values()) {
+            if (b.retired()) continue;
             JsonObject i = new JsonObject();
             i.addProperty("id", b.id());
             i.addProperty("name", b.name());
@@ -198,9 +198,7 @@ final class MonsterTools {
     }
 
     private void reload() throws CharacterStore.StoreException {
-        var docs = store.loadDocs();
-        for (String p : MonsterType.load(docs)) Log.warn("admin", "studio monster skipped: " + p);
-        world.setFloors(FloorBook.from(docs));
+        AdminServer.reloadData(world, store);
     }
 
     private static JsonArray strings(List<String> l) {

@@ -42,6 +42,8 @@ public final class TowerServer {
         Log.info("world", "camp walk map: " + camp.shapeCount() + " colliders");
         world = new World(store, camp);
         var docs = store.loadDocs();
+        for (String p : com.towergame.server.game.Items.load(docs)) Log.warn("world", "studio item skipped: " + p);
+        Log.info("world", "items: " + com.towergame.server.game.Items.BASES.size());
         for (String p : com.towergame.server.game.MonsterType.load(docs)) Log.warn("world", "studio monster skipped: " + p);
         Log.info("world", "monsters: " + com.towergame.server.game.MonsterType.ALL.size());
         world.setFloors(FloorBook.from(docs));  // (after the monsters: floors name them)

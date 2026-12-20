@@ -1,7 +1,8 @@
-"""Tower Game backoffice: register items, generate concepts and 3D models, publish them to the game.
+"""The Tower Studio's local helper: the AI art jobs (concept, 3D model, previews), the smoke test,
+the game's 3D files for the studio's viewers, and writing the data files of the next build.
 
-    python backoffice/server.py            then open http://127.0.0.1:8765
-    (or double-click backoffice/start.cmd)
+    python backoffice/server.py            (or double-click backoffice/start.cmd)
+    then open the studio: http://localhost:7780/admin/
 
 Standard library only (no install). Local only: it listens on 127.0.0.1.
 """
@@ -24,6 +25,7 @@ STATIC = store.HERE / "static"
 # read-only file roots the UI may load (3D models, icons, media)
 ROOTS = {"game": store.PROJECT / "assets", "media": store.MEDIA}
 MAX_UPLOAD = 8 * 1024 * 1024
+STUDIO = "http://localhost:7780/admin/#items"
 mimetypes.add_type("model/gltf-binary", ".glb")
 mimetypes.add_type("text/javascript", ".js")
 
@@ -96,7 +98,7 @@ class Handler(BaseHTTPRequestHandler):
         q = parse_qs(url.query)
         try:
             if not parts:
-                return self._file(STATIC / "index.html")
+                return self._file(STATIC / "index.html")  # a pointer to the studio
             if parts[0] == "static":
                 p = self._safe(STATIC, "/".join(parts[1:]))
                 return self._file(p) if p else self._error(404, "not found")
@@ -110,11 +112,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({**store.game_meta(), "tools": jobs.tools()})
             if api == ["items"]:
                 return self._json(store.list_items())
-            if len(api) == 2 and api[0] == "items":
-                it = store.get(api[1])
-                if not it:
-                    return self._error(404, "no such item")
-                return self._json({**it, "problems": store.problems(it), "game_entry": store.game_entry(it)})
+            if len(api) == 2 and api[0] == "art":
+                # the studio's Items tab: which art files an item has, and its jobs
+                model = q.get("model", [api[1]])[0]
+                if not store.ID_RE.match(api[1]) or not store.ID_RE.match(model):
+                    return self._error(400, "bad id")
+                return self._json({"files": store.files_of({"id": api[1], "model": model}), "tools": jobs.tools(),
+                                   "jobs": store.jobs(api[1], 15)})
             if api == ["jobs"]:
                 return self._json(store.jobs(q.get("item", [None])[0]))
             if len(api) == 3 and api[0] == "jobs" and api[2] == "log":
@@ -133,12 +137,15 @@ class Handler(BaseHTTPRequestHandler):
             if parts[:1] != ["api"]:
                 return self._error(404, "not found")
             api = parts[1:]
-            if api == ["items"]:
-                return self._json(store.create(self._data()), 201)
             if len(api) == 3 and api[0] == "items":
                 item_id, action = api[1], api[2]
+                data = {} if action == "concept-upload" else self._data()
+                if isinstance(data.get("item"), dict):  # the studio sends the item with each job
+                    store.upsert(item_id, data["item"])
                 if not store.get(item_id):
                     return self._error(404, "no such item")
+                if action == "sync":
+                    return self._json(store.get(item_id))
                 if action == "concept-upload":
                     data = self._body()
                     if not data.startswith(b"\x89PNG"):
@@ -154,14 +161,12 @@ class Handler(BaseHTTPRequestHandler):
                     if action != "preview" and any(j["status"] in ("queued", "running") and j["kind"] == action
                                                    for j in store.jobs(item_id)):
                         return self._error(409, f"a {action} job is already waiting for this item")
-                    notes = self._data().get("notes", "")
+                    notes = str(data.get("notes", ""))
                     return self._json({"job": jobs.submit(item_id, action, notes)}, 202)
-                if action == "publish":
-                    return self._json(store.publish(item_id))
-                if action == "unpublish":
-                    return self._json(store.unpublish(item_id))
             if api == ["game-data", "monsters"]:
                 return self._json(write_monsters(self._data()))
+            if api == ["game-data", "items"]:
+                return self._json(store.write_export(self._data()))
             if api == ["jobs", "smoke"]:
                 return self._json({"job": jobs.submit(None, "smoke")}, 202)
             if len(api) == 3 and api[0] == "jobs" and api[2] == "cancel":
@@ -171,31 +176,6 @@ class Handler(BaseHTTPRequestHandler):
             return self._error(400, str(e).strip("'"))
         except Exception as e:  # noqa: BLE001
             return self._error(500, str(e))
-
-    def do_PUT(self):
-        if not self._local_only():
-            return
-        parts = [p for p in urlparse(self.path).path.split("/") if p]
-        try:
-            if len(parts) == 3 and parts[:2] == ["api", "items"]:
-                return self._json(store.update(parts[2], self._data()))
-            return self._error(404, "no such endpoint")
-        except KeyError:
-            return self._error(404, "no such item")
-        except ValueError as e:
-            return self._error(400, str(e))
-
-    def do_DELETE(self):
-        if not self._local_only():
-            return
-        parts = [p for p in urlparse(self.path).path.split("/") if p]
-        try:
-            if len(parts) == 3 and parts[:2] == ["api", "items"]:
-                store.delete(parts[2])
-                return self._json({"ok": True})
-            return self._error(404, "no such endpoint")
-        except ValueError as e:
-            return self._error(400, str(e))
 
 
 def write_monsters(data: dict) -> dict:
@@ -229,10 +209,10 @@ def main() -> None:
     atexit.register(jobs.stop_blender)
     httpd = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
     url = f"http://127.0.0.1:{args.port}"
-    print(f"Tower backoffice on {url}  (Ctrl+C to stop)")
+    print(f"Tower Studio helper on {url}  (Ctrl+C to stop). The studio: {STUDIO}")
     print("tools found:", ", ".join(k for k, v in jobs.tools().items() if v) or "none")
     if args.open:
-        webbrowser.open(url)
+        webbrowser.open(STUDIO)
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

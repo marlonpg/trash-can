@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tower Studio — map editor, monsters</title>
+<title>Tower Studio — map editor, monsters, items</title>
 <link rel="stylesheet" href="editor.css">
 <script type="module" async src="https://ajax.googleapis.com/ajax/libs/model-viewer/3.5.0/model-viewer.min.js"></script>
 </head>
@@ -13,7 +13,7 @@
   <nav id="tabs">
     <button data-tab="maps" class="tab on" title="The floors: maps, monster packs, chests, props, lights (the map editor)">Maps</button>
     <button data-tab="monsters" class="tab" title="Create and tune monsters: stats, attacks, venom, drops">Monsters</button>
-    <button class="tab" disabled title="Next: items (the item workshop moves here)">Items</button>
+    <button data-tab="items" class="tab" title="The item workshop: weapons, armor, jewelry; their art (AI, on this PC) and stats">Items</button>
     <button class="tab" disabled title="Next: loot tables and a drop simulator">Loot</button>
     <button class="tab" disabled title="Next: look up players, their bag and vault (support)">Players</button>
     <button class="tab" disabled title="Next: who is online, server health">Live</button>
@@ -106,8 +106,37 @@
 </main>
 </div>
 
+<!-- ============================================================ Items -->
+<div id="tab-items" class="page" hidden>
+<div class="bar">
+  <button id="iNew" title="A new item, as a draft (only the studio sees it until you put it in the game)">+ New item</button>
+  <button id="iDup" title="Copy this item under a new id, as a draft">Duplicate</button>
+  <span class="sep"></span>
+  <button id="iSave" class="primary" title="Check it and write it to the database (a draft stays a draft; an item in the game changes at once)">Save to game</button>
+  <button id="iReset" title="An item of the build goes back to the build's version; a draft is deleted">Reset / remove</button>
+  <span class="sep"></span>
+  <button id="iExport" title="Write data/items.json (and the catalog of drafts) for the next build (needs the local helper: backoffice/start.cmd)">Export for the build</button>
+  <button id="iDownload" title="Download the items in the game as data/items.json">Download JSON</button>
+  <button id="iImport" title="Bring in the drafts of the old item workshop (backoffice/data/catalog.json) that the studio doesn't have">Import drafts</button>
+  <button id="iSmoke" title="Run the game's headless smoke test (needs the local helper)">Run smoke test</button>
+  <span id="iBadge" class="badge"></span>
+</div>
+<main>
+  <aside id="iList"></aside>
+  <section id="iForm"></section>
+  <aside id="iPreview">
+    <h3>Look</h3>
+    <div id="iModel"></div>
+    <div id="iShots"></div>
+    <h3>Numbers <label class="hint">at level <input id="iLevel" type="number" min="1" max="100" value="10" style="width:56px"></label></h3>
+    <div id="iNumbers"></div>
+  </aside>
+</main>
+</div>
+
 <script src="editor.js"></script>
 <script src="studio.js"></script>
 <script src="monsters.js"></script>
+<script src="items.js"></script>
 </body>
 </html>

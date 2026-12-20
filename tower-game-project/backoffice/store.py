@@ -1,9 +1,13 @@
-"""The item database (SQLite) and the game's item file.
+"""The local helper's item records (SQLite) and the game's item files.
+
+Items are made in the Tower Studio (the game server's admin page, Items tab): it owns them (MySQL).
+This helper keeps a copy of each item it makes art for, so its jobs know what to draw, and writes
+the files of the next build when the studio exports:
 
 * backoffice/data/backoffice.db  the working database (not in git)
-* backoffice/data/catalog.json   a text mirror of every item, drafts included (in git); the
-                                 database is rebuilt from it when missing
-* data/items.json                what the GAME loads: only the published items (in git)
+* backoffice/data/catalog.json   every item, drafts and art briefs included (in git): the studio's
+                                 "Import drafts" reads it into a fresh database
+* data/items.json                what the GAME loads (+ the server's copy): written by the studio's Export
 """
 
 import json
@@ -26,8 +30,6 @@ MODELS = PROJECT / "assets" / "models" / "items"
 ICONS = PROJECT / "assets" / "icons" / "items"
 MEDIA = HERE / "media"
 
-# what goes into data/items.json, in this key order
-GAME_FIELDS = ["id", "slot", "name", "model", "damage", "armor", "set", "min_level", "hides", "desc"]
 FIELDS = ["id", "name", "slot", "model", "damage", "armor", "set_id", "min_level", "hides", "desc",
           "art_brief", "notes", "status", "sort", "created", "updated"]
 STATUSES = ["idea", "concept", "modeled", "published"]
@@ -120,26 +122,6 @@ def _mirror(c) -> None:
     CATALOG.write_text(json.dumps({"items": items}, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
 
 
-def _published_game_entries() -> dict:
-    if not GAME_ITEMS.exists():
-        return {}
-    return {it["id"]: it for it in json.loads(GAME_ITEMS.read_text(encoding="utf-8"))["items"]}
-
-
-def game_entry(item: dict) -> dict:
-    """The item as data/items.json stores it."""
-    src = {**item, "set": item.get("set_id")}
-    out = {}
-    for k in GAME_FIELDS:
-        v = src.get(k)
-        if v is None or v == "" or (k == "min_level" and int(v) <= 1):
-            continue
-        if k in ("damage", "armor"):
-            v = float(v) if k == "damage" else (int(v) if float(v).is_integer() else float(v))
-        out[k] = v
-    return out
-
-
 def files_of(item: dict) -> dict:
     m = item["model"]
     media = MEDIA / item["id"]
@@ -154,13 +136,10 @@ def files_of(item: dict) -> dict:
 
 
 def list_items() -> list:
-    pub = _published_game_entries()
     with _lock, _conn() as c:
         items = [_row(r) for r in c.execute("SELECT * FROM items ORDER BY sort, id")]
     for it in items:
         it["files"] = files_of(it)
-        it["in_game"] = it["id"] in pub
-        it["out_of_date"] = it["in_game"] and pub[it["id"]] != game_entry(it)
     return items
 
 
@@ -209,26 +188,6 @@ def _clean(data: dict, meta: dict) -> dict:
     return out
 
 
-def create(data: dict) -> dict:
-    meta = game_meta()
-    item_id = str(data.get("id", "")).strip()
-    if not ID_RE.match(item_id):
-        raise ValueError("id: lowercase letters, digits and _ (e.g. arco_curto)")
-    fields = _clean({"model": item_id, **data}, meta)
-    for k in ("name", "slot"):
-        if k not in fields:
-            raise ValueError(f"{k} is required")
-    with _lock, _conn() as c:
-        if c.execute("SELECT 1 FROM items WHERE id=?", (item_id,)).fetchone():
-            raise ValueError(f"{item_id} already exists")
-        top = c.execute("SELECT COALESCE(MAX(sort), 0) FROM items").fetchone()[0]
-        now = time.time()
-        item = {"id": item_id, "status": "idea", "sort": top + 10, "created": now, "updated": now, **fields}
-        _write(c, item, insert=True)
-        _mirror(c)
-    return get(item_id)
-
-
 def update(item_id: str, data: dict) -> dict:
     meta = game_meta()
     fields = _clean(data, meta)
@@ -242,63 +201,76 @@ def update(item_id: str, data: dict) -> dict:
     return get(item_id)
 
 
-def delete(item_id: str) -> None:
-    if item_id in _published_game_entries():
-        raise ValueError("it is in the game: unpublish it first")
+def _status(item: dict, draft: bool) -> str:
+    if not draft:
+        return "published"
+    f = files_of(item)
+    return "modeled" if f["glb"] and f["icon"] else "concept" if f["concept"] else "idea"
+
+
+def _from_studio(item_id: str, d: dict) -> dict:
+    """A studio definition (game fields + art_brief, notes, draft) as a row of this database."""
+    if not ID_RE.match(item_id):
+        raise ValueError("bad item id")
+    row = {"id": item_id, "name": d.get("name") or item_id, "slot": d.get("slot", "weapon"), "model": d.get("model") or item_id,
+           "damage": d.get("damage"), "armor": d.get("armor"), "set_id": d.get("set") or None,
+           "min_level": d.get("min_level"), "hides": d.get("hides"), "desc": d.get("desc", ""),
+           "art_brief": d.get("art_brief", ""), "notes": d.get("notes", "")}
+    if not ID_RE.match(str(row["model"])):
+        raise ValueError("bad model id")
+    row["status"] = _status(row, bool(d.get("draft")))
+    return row
+
+
+def upsert(item_id: str, d: dict) -> dict:
+    """The studio sends the item with every art job: keep this copy up to date."""
+    row = _from_studio(item_id, d)
     with _lock, _conn() as c:
-        c.execute("DELETE FROM items WHERE id=?", (item_id,))
+        old = c.execute("SELECT * FROM items WHERE id=?", (item_id,)).fetchone()
+        now = time.time()
+        if old:
+            _write(c, {**_row(old), **row, "updated": now}, insert=False)
+        else:
+            top = c.execute("SELECT COALESCE(MAX(sort), 0) FROM items").fetchone()[0]
+            _write(c, {**row, "sort": top + 10, "created": now, "updated": now}, insert=True)
         _mirror(c)
+    return get(item_id)
 
 
-def problems(item: dict) -> list:
-    """What stops an item from going into the game."""
-    meta = game_meta()
-    out = []
-    slot = meta["slots"].get(item["slot"])
-    if not slot:
-        out.append("unknown slot")
-    elif item["slot"] == "weapon" and not item.get("damage"):
-        out.append("a weapon needs a damage multiplier (e.g. 1.1)")
-    elif not slot["jewelry"] and item["slot"] != "weapon" and not item.get("armor"):
-        out.append("armor pieces need base armor")
-    if not item.get("desc"):
-        out.append("write a description (shown on the item card)")
-    if not (MODELS / f"{item['model']}.glb").exists():
-        out.append(f"no 3D model yet (assets/models/items/{item['model']}.glb)")
-    if not (ICONS / f"{item['model']}.png").exists():
-        out.append(f"no inventory icon yet (assets/icons/items/{item['model']}.png)")
-    return out
-
-
-def _write_game_items(ids: set) -> None:
-    items = [it for it in list_items() if it["id"] in ids]
-    entries = [game_entry(it) for it in items]
-    text = json.dumps({"version": 1, "items": entries}, ensure_ascii=False, indent=1) + "\n"
+def write_export(data: dict) -> dict:
+    """The studio's "Export for the build": data/items.json (+ the server's copy) and the catalog."""
+    items = data.get("items")
+    catalog = data.get("catalog")
+    if not isinstance(items, list) or not items or not isinstance(catalog, list):
+        raise ValueError("no items in it")
+    ids = set()
+    for it in items:
+        if not isinstance(it, dict) or not ID_RE.match(str(it.get("id", ""))) or not it.get("name") or not it.get("slot"):
+            raise ValueError("every item needs an id, a name and a slot")
+        if it["id"] in ids:
+            raise ValueError("twice the same id: " + it["id"])
+        ids.add(it["id"])
+        if "damage" in it:  # JSON from the browser turns 1.0 into 1: keep the file's look
+            it["damage"] = float(it["damage"])
+        if "armor" in it:
+            it["armor"] = int(it["armor"]) if float(it["armor"]).is_integer() else float(it["armor"])
+    text = json.dumps({"version": 1, "items": items}, ensure_ascii=False, indent=1) + "\n"
     GAME_ITEMS.write_text(text, encoding="utf-8", newline="\n")
+    written = [str(GAME_ITEMS.relative_to(PROJECT)).replace("\\", "/")]
     if SERVER_ITEMS.parent.exists():
         SERVER_ITEMS.write_text(text, encoding="utf-8", newline="\n")
-
-
-def publish(item_id: str) -> dict:
-    item = get(item_id)
-    if not item:
-        raise KeyError(item_id)
-    bad = problems(item)
-    if bad:
-        raise ValueError("; ".join(bad))
-    with _lock:
-        ids = set(_published_game_entries()) | {item_id}
-        update(item_id, {"status": "published"})
-        _write_game_items(ids)
-    return get(item_id)
-
-
-def unpublish(item_id: str) -> dict:
-    with _lock:
-        ids = set(_published_game_entries()) - {item_id}
-        _write_game_items(ids)
-        update(item_id, {"status": "modeled"})
-    return get(item_id)
+        written.append(str(SERVER_ITEMS.relative_to(PROJECT)).replace("\\", "/"))
+    with _lock, _conn() as c:
+        known = {r["id"]: _row(r) for r in c.execute("SELECT * FROM items")}
+        now = time.time()
+        c.execute("DELETE FROM items")
+        for i, d in enumerate(catalog):
+            row = _from_studio(d["id"], d)
+            old = known.get(d["id"], {})
+            _write(c, {**row, "sort": int(d.get("sort", (i + 1) * 10)), "created": old.get("created", now), "updated": now}, insert=True)
+        _mirror(c)
+    written.append(str(CATALOG.relative_to(PROJECT)).replace("\\", "/"))
+    return {"ok": True, "count": len(items), "written": written}
 
 
 # ------------------------------------------------------------------ jobs

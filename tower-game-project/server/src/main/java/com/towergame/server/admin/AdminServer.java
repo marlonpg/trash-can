@@ -6,6 +6,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import com.towergame.server.game.Items;
 import com.towergame.server.game.MonsterType;
 import com.towergame.server.store.CharacterStore;
 import com.towergame.server.util.Log;
@@ -25,7 +26,7 @@ import java.util.Map;
 import java.util.concurrent.Executors;
 
 /**
- * The backoffice side of the game server: the MAP EDITOR (a web page, /admin/) and its API.
+ * The backoffice side of the game server: the TOWER STUDIO (a web page, /admin/: maps, monsters, items) and its API.
  * Whoever runs the game edits the tower's floors here: the map (procedural settings or a
  * hand-painted map), the monsters and where they live, chests, props, lights, story spots,
  * the look of the floor. Saving writes the floor to the database ("game_data") and the server
@@ -46,6 +47,7 @@ public final class AdminServer {
     private final CharacterStore store;
     private final String password;
     private final MonsterTools monsters;
+    private final ItemTools items;
     private HttpServer http;
 
     public AdminServer(World world, CharacterStore store, String password) {
@@ -53,6 +55,7 @@ public final class AdminServer {
         this.store = store;
         this.password = password;
         this.monsters = new MonsterTools(world, store);
+        this.items = new ItemTools(world, store);
     }
 
     public int start(int port) throws IOException {
@@ -130,6 +133,21 @@ public final class AdminServer {
                     case "DELETE" -> monsters.remove(id);
                     default -> throw new IllegalArgumentException("method");
                 };
+            } else if (route.equals("items") && method.equals("GET")) {
+                out = items.list();
+            } else if (route.equals("items/export") && method.equals("GET")) {
+                out = ItemTools.export();
+            } else if (route.equals("items/preview") && method.equals("POST")) {
+                JsonObject b = body(ex);
+                out = items.preview(b.getAsJsonObject("def"), (int) b.get("level").getAsDouble());
+            } else if (parts[0].equals("items") && parts.length == 2) {
+                String id = parts[1];
+                out = switch (method) {
+                    case "GET" -> items.get(id);
+                    case "PUT" -> items.save(id, body(ex));
+                    case "DELETE" -> items.remove(id);
+                    default -> throw new IllegalArgumentException("method");
+                };
             } else if (route.equals("bake") && method.equals("POST")) {
                 JsonObject b = body(ex);
                 out = FloorTools.bake((int) b.get("n").getAsDouble(), b.getAsJsonObject("def"), b.get("seed").getAsLong());
@@ -166,6 +184,7 @@ public final class AdminServer {
         }
         o.add("monsters", mobs);
         o.add("studio", MonsterTools.meta());
+        o.add("itemMeta", ItemTools.meta());
         o.add("props", array(PROPS));
         o.add("altars", array(ALTARS));
         o.add("motes", array(MOTES));
@@ -218,6 +237,14 @@ public final class AdminServer {
 
     private void reload() throws CharacterStore.StoreException {
         world.setFloors(FloorBook.from(store.loadDocs()));
+    }
+
+    /** The studio's data, in order: items, then monsters (their drops name items), then floors (they name monsters). */
+    static void reloadData(World world, CharacterStore store) throws CharacterStore.StoreException {
+        var docs = store.loadDocs();
+        for (String p : Items.load(docs)) Log.warn("admin", "studio item skipped: " + p);
+        for (String p : MonsterType.load(docs)) Log.warn("admin", "studio monster skipped: " + p);
+        world.setFloors(FloorBook.from(docs));
     }
 
     // ------------------------------------------------------------------ http bits

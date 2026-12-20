@@ -12,6 +12,7 @@ extends Node
 
 const NetClient := preload("res://scripts/net/net_client.gd")
 const RemoteHero := preload("res://scripts/net/remote_hero.gd")
+const GameData := preload("res://scripts/game_data.gd")
 
 signal logged_in(save: Variant, pos: Vector3)
 signal login_failed(message: String)
@@ -183,6 +184,7 @@ func _on_message(m: Dictionary) -> void:
 		"welcome":
 			hero_id = int(m["id"])
 			hero_name = str(m["name"])
+			GameData.learn_items(m.get("items"))  # studio items (before the save, which may hold some)
 			floor_names = m.get("floors", [])
 			logged = true
 			_last_sent = {}
@@ -208,12 +210,15 @@ func _on_message(m: Dictionary) -> void:
 			else:
 				clear_heroes()
 				var layout = m.get("floor")
+				if layout is Dictionary:
+					GameData.learn_items(layout.get("items"))
 				tower_entered.emit(_want_floor, layout if layout is Dictionary else {})
 		"mobs":
 			mobs_moved.emit(m.get("m", []))
 		"ev":
 			floor_events.emit(m.get("e", []))
 		"char":
+			GameData.learn_items(m.get("items"))
 			var res = m.get("res", {})
 			char_changed.emit(m.get("save", {}), m.get("stock", []), res if res is Dictionary else {})
 		"inv":

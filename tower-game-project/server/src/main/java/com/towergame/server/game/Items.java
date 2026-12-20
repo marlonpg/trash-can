@@ -15,6 +15,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.Set;
 
 /**
  * The item rules of scripts/game_data.gd: item bases (data/items.json, the same file the game
@@ -27,8 +28,11 @@ public final class Items {
 
     // ------------------------------------------------------------------ data
 
-    /** id, slot, name, damage multiplier (weapons) or base armor, min level. */
-    public record Base(String id, String slot, String name, double damage, double armor, int minLevel) {}
+    /**
+     * id, slot, name, damage multiplier (weapons) or base armor, min level; retired: still known (players may
+     * hold one) but no longer dropped, sold or rolled.
+     */
+    public record Base(String id, String slot, String name, double damage, double armor, int minLevel, boolean retired) {}
 
     /** chance: share of random drops; armor: slot multiplier; jewelry: amulet / ring. */
     public record Slot(String id, double chance, double armor, boolean jewelry) {}
@@ -40,8 +44,6 @@ public final class Items {
     public static final Map<String, Slot> SLOTS = new LinkedHashMap<>();
     public static final Map<String, Affix> AFFIXES = new LinkedHashMap<>();
     public static final Map<String, Jewel> JEWELS = new LinkedHashMap<>();
-    public static final Map<String, Base> BASES = loadBases();
-
     static {
         slot("weapon", 0.34, 1.0, false);
         slot("helmet", 0.12, 1.0, false);
@@ -73,11 +75,165 @@ public final class Items {
         jewel("garnet", "Garnet of Life", false, 4, 3);
     }
 
+    // ------------------------------------------------------------------ item bases: data + the studio's edits
+
+    /** The armor sets of game_data.gd SETS (a new set needs a build: its aura color lives there). */
+    public static final List<String> SETS = List.of("couro", "ferro");
+    /** Body parts of the hero an item may hide (character_rig.gd): the slot's "hides" unless the item says. */
+    public static final List<String> HIDES = List.of("Hood", "Sleeves", "Hands", "Feet");
+    /** What data/items.json stores of an item, in this key order (backoffice store.GAME_FIELDS + retired). */
+    public static final List<String> GAME_FIELDS = List.of("id", "slot", "name", "model", "damage", "armor", "set", "min_level",
+            "hides", "desc", "retired");
+    public static final String DOC_PREFIX = "item/";
+
+    /** data/items.json as the server ships it, by id (without the "id" field). */
+    public static Map<String, JsonObject> defaults() {
+        Map<String, JsonObject> out = new LinkedHashMap<>();
+        try (InputStream in = Items.class.getResourceAsStream("/items.json")) {
+            if (in == null) throw new IllegalStateException("items.json missing from the server's resources");
+            JsonObject root = JsonParser.parseReader(new InputStreamReader(in, StandardCharsets.UTF_8)).getAsJsonObject();
+            for (JsonElement e : root.getAsJsonArray("items")) {
+                JsonObject b = e.getAsJsonObject().deepCopy();
+                out.put(b.remove("id").getAsString(), b);
+            }
+        } catch (IOException e) {
+            throw new IllegalStateException("can't read items.json", e);
+        }
+        return out;
+    }
+
+    /** The ids that ship with the game (data/items.json); the others were made in the studio. */
+    public static final Set<String> BUILT_IN = Collections.unmodifiableSet(defaults().keySet());
+
+    /**
+     * Every item definition, drafts included (id -> the studio's form: the game fields plus art_brief, notes,
+     * draft). Replaced as a whole by {@link #load}.
+     */
+    public static volatile Map<String, JsonObject> DEFS = Collections.unmodifiableMap(defaults());
+
+    /** The items in the game: every definition but the drafts. Replaced as a whole by {@link #load}. */
+    public static volatile Map<String, Base> BASES = bases(DEFS);
+
+    /**
+     * The items made or changed in the studio since this build (id -> data/items.json entry, drafts left out).
+     * Sent to the game at login, with every floor and with the character, so it can show them before the next build.
+     */
+    public static volatile JsonObject STUDIO = new JsonObject();
+
+    /** Uses the studio's edits (documents "item/&lt;id&gt;"); a broken one is skipped and returned for the log. */
+    public static List<String> load(Map<String, String> docs) {
+        List<String> problems = new ArrayList<>();
+        Map<String, JsonObject> shipped = defaults();
+        Map<String, JsonObject> all = new LinkedHashMap<>(shipped);
+        for (var e : docs.entrySet()) {
+            if (!e.getKey().startsWith(DOC_PREFIX)) continue;
+            String id = e.getKey().substring(DOC_PREFIX.length());
+            try {
+                JsonObject d = JsonParser.parseString(e.getValue()).getAsJsonObject();
+                check(id, d);
+                if (shipped.containsKey(id) && bool(d, "draft")) throw new IllegalArgumentException("a built-in item can't be a draft");
+                all.put(id, d);
+            } catch (RuntimeException ex) {
+                problems.add(id + ": " + ex.getMessage());
+            }
+        }
+        JsonObject studio = new JsonObject();
+        for (var e : all.entrySet()) {
+            if (bool(e.getValue(), "draft")) continue;
+            JsonObject entry = gameEntry(e.getKey(), e.getValue());
+            JsonObject was = shipped.get(e.getKey());
+            if (was == null || !entry.equals(gameEntry(e.getKey(), was))) {
+                entry.remove("id");
+                studio.add(e.getKey(), entry);
+            }
+        }
+        DEFS = Collections.unmodifiableMap(all);
+        BASES = bases(all);
+        STUDIO = studio;
+        return problems;
+    }
+
+    private static Map<String, Base> bases(Map<String, JsonObject> defs) {
+        Map<String, Base> out = new LinkedHashMap<>();
+        for (var e : defs.entrySet()) if (!bool(e.getValue(), "draft")) out.put(e.getKey(), base(e.getKey(), e.getValue()));
+        return Collections.unmodifiableMap(out);
+    }
+
+    /** The base of a definition (also for one not saved yet: the studio's preview). */
+    public static Base base(String id, JsonObject b) {
+        return new Base(id, str(b, "slot", "weapon"), str(b, "name", id), num(b, "damage", 1.0), num(b, "armor", 0.0),
+                (int) num(b, "min_level", 1), bool(b, "retired"));
+    }
+
+    /** A definition as data/items.json stores it: the game's fields only, in their order. */
+    public static JsonObject gameEntry(String id, JsonObject d) {
+        JsonObject o = new JsonObject();
+        o.addProperty("id", id);
+        for (String k : GAME_FIELDS) {
+            if (k.equals("id") || !d.has(k) || d.get(k).isJsonNull()) continue;
+            JsonElement v = d.get(k);
+            if (k.equals("min_level") && v.getAsInt() <= 1) continue;
+            if (k.equals("retired") && !v.getAsBoolean()) continue;
+            if (v.isJsonPrimitive() && v.getAsJsonPrimitive().isString() && v.getAsString().isEmpty()) continue;
+            if (k.equals("min_level")) o.addProperty(k, v.getAsInt());
+            else if (k.equals("damage")) o.addProperty(k, v.getAsDouble());
+            else if (k.equals("armor")) {
+                double a = v.getAsDouble();
+                if (a == Math.rint(a)) o.addProperty(k, (long) a); else o.addProperty(k, a);
+            } else o.add(k, v.deepCopy());
+        }
+        return o;
+    }
+
+    /** Refuses a definition the game could not use. Throws IllegalArgumentException with the reason. */
+    public static void check(String id, JsonObject d) {
+        if (id == null || !id.matches("[a-z][a-z0-9_]{1,40}"))
+            throw new IllegalArgumentException("the id must be 2-41 lowercase letters, digits or _, starting with a letter");
+        if (str(d, "name", "").isBlank()) throw new IllegalArgumentException("it needs a name");
+        if (str(d, "name", "").length() > 40) throw new IllegalArgumentException("the name is too long (40 letters at most)");
+        String slot = str(d, "slot", "");
+        if (!SLOTS.containsKey(slot)) throw new IllegalArgumentException("slot must be one of " + SLOTS.keySet() + " (was \"" + slot + "\")");
+        if (!str(d, "model", "").matches("[a-z][a-z0-9_]{1,40}"))
+            throw new IllegalArgumentException("model: the name of its 3D model (lowercase letters, digits, _)");
+        boolean jewelry = SLOTS.get(slot).jewelry();
+        if (slot.equals("weapon")) {
+            double dmg = num(d, "damage", -1);
+            if (dmg < 0.1 || dmg > 5) throw new IllegalArgumentException("a weapon needs a damage multiplier from 0.1 to 5 (1 = a machete)");
+            if (d.has("armor")) throw new IllegalArgumentException("a weapon has damage, not armor");
+        } else {
+            if (d.has("damage")) throw new IllegalArgumentException("only weapons have damage");
+            if (jewelry && d.has("armor")) throw new IllegalArgumentException("amulets and rings have no armor");
+            if (!jewelry) {
+                double a = num(d, "armor", -1);
+                if (a < 0 || a > 500) throw new IllegalArgumentException("an armor piece needs base armor from 0 to 500");
+            }
+        }
+        String set = str(d, "set", "");
+        if (!set.isEmpty()) {
+            if (!SETS.contains(set)) throw new IllegalArgumentException("set must be one of " + SETS + " (a new set needs a build)");
+            if (slot.equals("weapon") || jewelry) throw new IllegalArgumentException("only helmets, armor, gloves, pants and boots belong to sets");
+        }
+        if (d.has("min_level")) {
+            double l = num(d, "min_level", 0);
+            if (l < 1 || l > 100 || l != Math.rint(l)) throw new IllegalArgumentException("min level must be a whole number from 1 to 100");
+        }
+        if (d.has("hides")) {
+            if (!d.get("hides").isJsonArray()) throw new IllegalArgumentException("hides: a list of body parts");
+            for (JsonElement h : d.getAsJsonArray("hides"))
+                if (!h.isJsonPrimitive() || !HIDES.contains(h.getAsString())) throw new IllegalArgumentException("hides: body parts are " + HIDES);
+        }
+        if (str(d, "desc", "").length() > 400) throw new IllegalArgumentException("the description is too long (400 letters at most)");
+        for (String k : List.of("art_brief", "notes")) if (str(d, k, "").length() > 4000) throw new IllegalArgumentException(k + " is too long");
+        if (bool(d, "draft") && bool(d, "retired")) throw new IllegalArgumentException("a draft can't be retired");
+        if (!bool(d, "draft") && str(d, "desc", "").isBlank())
+            throw new IllegalArgumentException("write its description (shown on the item card) before it goes into the game");
+    }
+
     public static final double UNIQUE_CHANCE = 0.01, RARE_CHANCE = 0.07, MAGIC_CHANCE = 0.3;
     public static final int MAX_PLUS = 15, MAX_LIFE_JEWELS = 3;
     public static final List<String> RARITIES = List.of("common", "magic", "rare", "unique");
-    static final Map<String, Double> RARITY_DAMAGE = Map.of("common", 1.0, "magic", 1.1, "rare", 1.2, "unique", 1.35);
-    static final Map<String, Double> RARITY_ARMOR = Map.of("common", 0.0, "magic", 1.0, "rare", 2.0, "unique", 3.5);
+    public static final Map<String, Double> RARITY_DAMAGE = Map.of("common", 1.0, "magic", 1.1, "rare", 1.2, "unique", 1.35);
+    public static final Map<String, Double> RARITY_ARMOR = Map.of("common", 0.0, "magic", 1.0, "rare", 2.0, "unique", 3.5);
     public static final Map<String, Double> MAX_DURABILITY = Map.of("common", 40.0, "magic", 50.0, "rare", 60.0, "unique", 80.0);
     public static final Map<String, Double> RARITY_VALUE = Map.of("common", 1.0, "magic", 1.6, "rare", 2.8, "unique", 4.5);
     static final Map<String, Integer> MAX_AFFIXES = Map.of("common", 0, "magic", 2, "rare", 4, "unique", 5);
@@ -94,24 +250,6 @@ public final class Items {
 
     private static void jewel(String id, String name, boolean upgrade, double weight, int minLevel) {
         JEWELS.put(id, new Jewel(id, name, upgrade, weight, minLevel));
-    }
-
-    /** items.json, in its order (the game picks bases by index, so the order matters to nobody but is kept). */
-    private static Map<String, Base> loadBases() {
-        Map<String, Base> out = new LinkedHashMap<>();
-        try (InputStream in = Items.class.getResourceAsStream("/items.json")) {
-            if (in == null) throw new IllegalStateException("items.json missing from the server's resources");
-            JsonObject root = JsonParser.parseReader(new InputStreamReader(in, StandardCharsets.UTF_8)).getAsJsonObject();
-            for (JsonElement e : root.getAsJsonArray("items")) {
-                JsonObject b = e.getAsJsonObject();
-                String id = b.get("id").getAsString();
-                out.put(id, new Base(id, b.get("slot").getAsString(), b.get("name").getAsString(),
-                        num(b, "damage", 1.0), num(b, "armor", 0.0), (int) num(b, "min_level", 1)));
-            }
-        } catch (IOException e) {
-            throw new IllegalStateException("can't read items.json", e);
-        }
-        return Collections.unmodifiableMap(out);
     }
 
     // ------------------------------------------------------------------ helpers
@@ -197,7 +335,8 @@ public final class Items {
         double dur = MAX_DURABILITY.get(rarity);
         JsonObject a = new JsonObject();
         a.addProperty("base", base);
-        a.addProperty("slot", BASES.get(base).slot());
+        Base b = BASES.get(base);
+        a.addProperty("slot", b != null ? b.slot() : "armor");
         a.addProperty("name", name);
         a.addProperty("armor", snap(armor, 0.1));
         a.addProperty("rarity", rarity);
@@ -220,7 +359,7 @@ public final class Items {
 
     static List<String> basesFor(String slot, int ilvl) {
         List<String> out = new ArrayList<>();
-        for (Base b : BASES.values()) if (b.slot().equals(slot) && ilvl >= b.minLevel()) out.add(b.id());
+        for (Base b : BASES.values()) if (b.slot().equals(slot) && ilvl >= b.minLevel() && !b.retired()) out.add(b.id());
         return out;
     }
 
@@ -304,10 +443,14 @@ public final class Items {
             List<String> bases = basesFor("weapon", ilvl);
             base = bases.get(rng.nextInt(bases.size()));
         }
+        return weaponOf(BASES.get(base), ilvl, rng, magicFind, rarity);
+    }
+
+    private static JsonObject weaponOf(Base b, int ilvl, Random rng, double magicFind, String rarity) {
         Quality q = rollQuality("weapon", ilvl, rng, magicFind, rarity);
-        double dmg = (5.0 + 1.6 * ilvl + rng.nextDouble() * 2.0) * BASES.get(base).damage();
+        double dmg = (5.0 + 1.6 * ilvl + rng.nextDouble() * 2.0) * b.damage();
         dmg *= RARITY_DAMAGE.get(q.rarity());
-        JsonObject w = makeWeapon(BASES.get(base).name(), dmg, q.rarity(), q.affixes(), base);
+        JsonObject w = makeWeapon(b.name(), dmg, q.rarity(), q.affixes(), b.id());
         w.addProperty("ilvl", ilvl);
         return w;
     }
@@ -321,31 +464,40 @@ public final class Items {
             List<String> bases = basesFor(slot, ilvl);
             base = bases.get(rng.nextInt(bases.size()));
         }
-        Quality q = rollQuality(slot, ilvl, rng, magicFind, rarity);
+        return armorOf(BASES.get(base), ilvl, rng, magicFind, rarity);
+    }
+
+    private static JsonObject armorOf(Base b, int ilvl, Random rng, double magicFind, String rarity) {
+        Quality q = rollQuality(b.slot(), ilvl, rng, magicFind, rarity);
         double armor = 0;
-        Slot s = SLOTS.get(slot);
+        Slot s = SLOTS.get(b.slot());
         if (!s.jewelry()) {
-            armor = BASES.get(base).armor() + 1.2 * ilvl + rng.nextDouble() * 1.5;
+            armor = b.armor() + 1.2 * ilvl + rng.nextDouble() * 1.5;
             armor += RARITY_ARMOR.get(q.rarity());
             armor *= s.armor();
         }
-        JsonObject item = makeArmor(base, BASES.get(base).name(), armor, q.rarity(), q.affixes());
+        JsonObject item = makeArmor(b.id(), b.name(), armor, q.rarity(), q.affixes());
+        item.addProperty("slot", b.slot());
         item.addProperty("ilvl", ilvl);
         return item;
     }
 
     /** An item of one base (rarity "" = rolled with magic find): game_data.gd item_of_base. */
     public static JsonObject itemOfBase(String base, int ilvl, Random rng, double magicFind, String rarity) {
-        String slot = BASES.get(base).slot();
-        return slot.equals("weapon") ? randomWeapon(ilvl, rng, magicFind, base, rarity)
-                : randomArmor(slot, ilvl, rng, magicFind, base, rarity);
+        return itemOf(BASES.get(base), ilvl, rng, magicFind, rarity);
+    }
+
+    /** An item of a base that may not be in the game yet (the studio's preview). */
+    public static JsonObject itemOf(Base b, int ilvl, Random rng, double magicFind, String rarity) {
+        return b.slot().equals("weapon") ? weaponOf(b, ilvl, rng, magicFind, rarity) : armorOf(b, ilvl, rng, magicFind, rarity);
     }
 
     /** A monster's named drops, on top of its loot table: game_data.gd named_drops. */
     public static List<JsonObject> namedDrops(List<MonsterType.Drop> drops, int level, Random rng, double magicFind) {
         List<JsonObject> out = new ArrayList<>();
         for (MonsterType.Drop d : drops) {
-            if (!BASES.containsKey(d.item()) || rng.nextDouble() >= d.chance()) continue;
+            Base b = BASES.get(d.item());
+            if (b == null || b.retired() || rng.nextDouble() >= d.chance()) continue;
             out.add(itemDrop(itemOfBase(d.item(), level, rng, magicFind, d.rarity())));
         }
         return out;

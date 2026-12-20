@@ -209,11 +209,12 @@ const SLOTS := {
 ##   model: res://assets/models/items/<model>.glb (built by art/scripts/build_items.py)
 ##   damage: weapon damage multiplier; armor: helmet base armor
 ##   min_level: only drops from monsters of this level up; hides: overrides the slot's "hides"
-## To add an item: use the backoffice (or model it in build_items.py, export it with
+## To add an item: use the Tower Studio's Items tab (or model it in build_items.py, export it with
 ## make_models.py and add an entry to data/items.json).
 const ITEMS_JSON := "res://data/items.json"
-## Item bases are data: data/items.json (managed by the backoffice, see backoffice/README.md).
-## Each entry: id, slot, name, model, damage (weapons) or armor, optional set, min_level, hides, desc.
+## Item bases are data: data/items.json (made in the Tower Studio's Items tab, see server/README.md).
+## Each entry: id, slot, name, model, damage (weapons) or armor, optional set, min_level, hides, desc,
+## retired (still known, players may hold one, but no longer dropped or sold).
 static var ITEM_BASES: Dictionary = _load_item_bases()
 
 
@@ -228,6 +229,18 @@ static func _load_item_bases() -> Dictionary:
 			b["min_level"] = int(b["min_level"])
 		out[id] = b
 	return out
+
+
+## Online: an item made or changed in the studio after this build (sent at login, with the character
+## and with every floor). Its model may be newer than the build: then it shows without one.
+static func learn_items(items) -> void:
+	if not items is Dictionary:
+		return
+	for id in items:
+		var b: Dictionary = items[id].duplicate(true)
+		if b.has("min_level"):
+			b["min_level"] = int(b["min_level"])
+		ITEM_BASES[id] = b
 
 
 static func is_jewelry(item: Dictionary) -> bool:
@@ -407,7 +420,7 @@ static func bases_for(slot: String, ilvl: int) -> Array:
 	var out: Array = []
 	for id in ITEM_BASES:
 		var b: Dictionary = ITEM_BASES[id]
-		if b["slot"] == slot and ilvl >= b.get("min_level", 1):
+		if b["slot"] == slot and ilvl >= b.get("min_level", 1) and not b.get("retired", false):
 			out.append(id)
 	return out
 
@@ -777,7 +790,8 @@ const LOOT_TABLES := {
 static func named_drops(def: Dictionary, level: int, rng: RandomNumberGenerator, magic_find := 0.0) -> Array:
 	var out: Array = []
 	for d in def.get("drops", []):
-		if not ITEM_BASES.has(d.get("item", "")) or rng.randf() >= float(d.get("chance", 0.0)):
+		if not ITEM_BASES.has(d.get("item", "")) or ITEM_BASES[d["item"]].get("retired", false) \
+				or rng.randf() >= float(d.get("chance", 0.0)):
 			continue
 		out.append({"type": "item", "item": item_of_base(d["item"], level, rng, magic_find, d.get("rarity", ""))})
 	return out

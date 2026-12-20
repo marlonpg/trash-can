@@ -41,11 +41,11 @@ studioTabs.monsters = {show: (sub) => openMonsters(sub)};
 
 async function openMonsters(sub) {
   try {
-    if (!meta) meta = await api("meta");
+    meta = await api("meta");   // (the Items tab may have put new items in the game: named drops offer them)
     await loadMonsterList();
     const id = sub || mId || (mList[0] && mList[0].id);
     if (id && id !== mId) await selectMonster(id, true);
-    else { buildMonsterList(); location.hash = "monsters/" + encodeURIComponent(mId || ""); }
+    else { buildMonsterList(); if (mDef) buildMonsterForm(); location.hash = "monsters/" + encodeURIComponent(mId || ""); }
     checkHelper();
   } catch (e) { status(e.message, true); }
 }
@@ -300,7 +300,7 @@ function effectsBox(key, title, help) {
 function dropsBox() {
   const box = el("fieldset", {class: "wide"}, el("legend", {}, "Named drops"));
   box.append(el("div", {class: "desc"}, "On top of its loot table: an item of this kind, with this chance per kill. "
-    + "Rarity: rolled as usual (magic find counts), or always that rarity. Items come from the item list (the Items tab next)."));
+    + "Rarity: rolled as usual (magic find counts), or always that rarity. The items in the game (Items tab: drafts can't drop)."));
   const drops = mDef.drops || [];
   const items = meta.studio.items;
   drops.forEach((d, idx) => {
@@ -339,6 +339,7 @@ async function checkHelper() {
 
 function showModel() {
   const box = $("mModel");
+  if (!mDef) return;   // (the Monsters tab wasn't opened yet)
   const model = getPath("model");
   if (!model) { box.innerHTML = '<p class="hint">No model: the game draws placeholder shapes.</p>'; return; }
   if (helperUp === false) {
@@ -520,5 +521,3 @@ $("mExport").onclick = async () => {
 };
 
 window.addEventListener("beforeunload", (e) => { if (mDirty) { e.preventDefault(); e.returnValue = ""; } });
-
-routeFromHash();
