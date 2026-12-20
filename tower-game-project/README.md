@@ -145,8 +145,11 @@ and runs the shared camp, where every player sees the others. Each climb of the 
 - In the game, the title screen asks for the server, a name and a password, or **PLAY OFFLINE**.
 - Phase 1: accounts, characters stored in MySQL, the shared camp, and movement checked by the server.
 - Phase 2 (now): floor 1 runs on the server: its maze and forest, the bullet ants and Tityus, every
-  hit (yours too), venom, XP, the key and the stairs. The game only draws it. Floors 2-5 and the
-  loot follow; then the item rules (phase 3).
+  hit (yours too), venom, XP, the key and the stairs. The game only draws it.
+- **The server has the authority** (against hacks and cheats): it owns the character, so the phone
+  can't edit gold, levels or items. The phone asks for actions (equip, buy, sell, upgrade, use a
+  jewel, the vault) and the server checks them with the game's own rules. It rolls the loot and
+  checks every pickup. Floors 2-5 stay closed online until they run on the server too.
 
 Details, protocol and roadmap: [server/README.md](server/README.md).
 

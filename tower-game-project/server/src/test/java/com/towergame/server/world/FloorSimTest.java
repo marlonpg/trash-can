@@ -2,7 +2,7 @@ package com.towergame.server.world;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import com.towergame.server.game.HeroStats;
+import com.towergame.server.game.Character;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -25,8 +25,8 @@ class FloorSimTest {
             zone.floor = 1;
             sim = new FloorSim(1, zone, seed);
             zone.sim = sim;
-            hero.save = save;
-            hero.stats = HeroStats.from(save);
+            hero.ch = Character.fromJson(save);
+            hero.stats = hero.ch.heroStats();
             hero.hp = hero.stats.maxHp();
             hero.zone = zone;
             zone.heroes.put(hero.id, hero);
@@ -135,7 +135,7 @@ class FloorSimTest {
         List<JsonObject> deaths = r.events("die");
         assertFalse(deaths.isEmpty());
         assertTrue(deaths.get(0).get("xp").getAsLong() >= 1);
-        assertTrue(r.hero.save.get("xp").getAsLong() >= 1 || r.hero.save.get("level").getAsInt() > 1, "the server keeps his XP too");
+        assertTrue(r.hero.ch.xp >= 1 || r.hero.ch.level > 1, "the server keeps his XP");
         // the swing has a cooldown: a second one right away does nothing
         Monster next = r.nearestAnt();
         r.standBy(next);
@@ -212,5 +212,91 @@ class FloorSimTest {
         r.run(10.0);
         double msPerTick = (System.nanoTime() - t0) / 1e6 / 200;
         assertTrue(msPerTick < 5.0, "a tick took " + msPerTick + " ms");
+    }
+
+    /** Kill everything: loot is rolled on the server and lies where the monsters fell. */
+    @Test
+    void lootIsRolledByTheServerAndPickedUpOnlyNextToIt() {
+        Rig r = new Rig(31, save(500));
+        r.hero.stats = r.hero.ch.heroStats();
+        for (Monster m : new ArrayList<>(r.sim.mobs.values())) {
+            m.hp = 1;
+            r.sim.damageMonster(m, 10, false, r.hero);
+        }
+        r.run(0.1);
+        assertFalse(r.sim.drops.isEmpty(), "55 monsters dropped something");
+        assertTrue(r.sim.secretFound, "clearing the floor reveals the chest");
+        assertFalse(r.events("drop").isEmpty(), "the client is told where loot fell");
+        FloorSim.Drop gold = r.sim.drops.values().stream().filter(d -> d.type().equals("gold")).findFirst().orElseThrow();
+        // from far away: refused
+        r.hero.x = gold.x() + 20;
+        r.hero.z = gold.z();
+        assertNull(r.sim.pick(r.hero, gold.id()));
+        assertEquals(0, r.hero.ch.gold);
+        // next to it: his
+        r.hero.x = gold.x() + 1;
+        assertNotNull(r.sim.pick(r.hero, gold.id()));
+        assertTrue(r.hero.ch.gold > 0);
+        assertFalse(r.sim.drops.containsKey(gold.id()), "taken once only");
+        assertNull(r.sim.pick(r.hero, gold.id()));
+        // an id that doesn't exist
+        assertNull(r.sim.pick(r.hero, 99999));
+        // the chest opens into more loot
+        FloorSim.Drop chest = r.sim.drops.values().stream().filter(d -> d.type().equals("chest")).findFirst().orElseThrow();
+        int before = r.sim.drops.size();
+        r.hero.x = chest.x();
+        r.hero.z = chest.z();
+        r.sim.pick(r.hero, chest.id());
+        assertTrue(r.sim.drops.size() > before, "the chest spills loot");
+    }
+
+    @Test
+    void potionsComeFromHisBelt() {
+        Rig r = new Rig(41, save(6));
+        r.hero.ch.potions = 1;
+        r.hero.hp = 5;
+        r.sim.potion(r.hero);
+        assertTrue(r.hero.hp > 5);
+        assertEquals(0, r.hero.ch.potions);
+        double hp = r.hero.hp;
+        r.sim.time += 1;
+        r.sim.potion(r.hero);
+        assertEquals(hp, r.hero.hp, "no potion left: nothing happens");
+    }
+
+    @Test
+    void dyingLeavesEverythingOnTheFloorAndItCanBeRecovered() {
+        Rig r = new Rig(43, save(6));
+        Character c = r.hero.ch;
+        c.gold = 300;
+        c.bag.add(com.towergame.server.game.Items.randomItem(3, new Random(1), 0));
+        r.sim.hurtHero(r.hero, 99999, null, java.util.Map.of());
+        assertTrue(r.hero.dead);
+        assertEquals(0, c.gold);
+        assertTrue(c.bag.isEmpty());
+        assertTrue(c.hasCorpse());
+        r.run(0.05);
+        assertEquals(2, r.events("dead").get(0).get("items").getAsInt(), "his (non-starter) weapon and the bag item");
+        // the next climb: his remains lie on floor 1
+        Rig again = new Rig(44, save(6));
+        again.hero.ch = c;
+        again.sim.placeRemains(again.hero);
+        FloorSim.Drop corpse = again.sim.drops.values().stream().filter(d -> d.type().equals("corpse")).findFirst().orElseThrow();
+        again.hero.x = corpse.x();
+        again.hero.z = corpse.z();
+        again.sim.pick(again.hero, corpse.id());
+        assertEquals(300, c.gold);
+        assertEquals(1, c.bag.size());
+        assertFalse(c.hasCorpse());
+    }
+
+    @Test
+    void swingsWearTheWeapon() {
+        Rig r = new Rig(47, save(6));
+        Monster ant = r.nearestAnt();
+        r.standBy(ant);
+        double before = com.towergame.server.game.Items.num(r.hero.ch.weapon(), "durability", 0);
+        r.sim.attack(r.hero, ant.x - r.hero.x, ant.z - r.hero.z);
+        assertTrue(com.towergame.server.game.Items.num(r.hero.ch.weapon(), "durability", 0) < before);
     }
 }

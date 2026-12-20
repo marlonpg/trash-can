@@ -54,6 +54,10 @@ public final class TowerServer {
         if (store != null) store.close();
     }
 
+    public CharacterStore store() {
+        return store;
+    }
+
     public World world() {
         return world;
     }

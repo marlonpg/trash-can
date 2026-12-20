@@ -30,9 +30,16 @@ public final class Hero {
     public long lastMoveMs;
     public long lastCorrectionMs;
 
-    /** His character as the client last saved it (null = brand new) and the numbers from it. */
-    public JsonObject save;
+    /** His character: owned by the server, the client only asks for actions (World.onAct). */
+    public com.towergame.server.game.Character ch = new com.towergame.server.game.Character();
     public HeroStats stats = HeroStats.NEW_HERO;
+    /** The river trader's goods for him (rolled on the server each time he comes back to the camp). */
+    public final java.util.List<JsonObject> stock = new java.util.ArrayList<>();
+    /** The client needs the whole character ("char") / only gold, potions, xp, durability ("inv"). */
+    public boolean charDirty, invDirty;
+    /** The database copy is older than ch. */
+    public boolean unsaved;
+    public long invSentMs, savedMs;
 
     // ---- in a fight (floors the server runs, see FloorSim)
     public double hp = HeroStats.NEW_HERO.maxHp();

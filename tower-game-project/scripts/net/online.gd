@@ -3,9 +3,11 @@
 ##
 ## The server keeps accounts and characters (MySQL) and runs the shared camp; the phone moves
 ## our hero and the server checks every step. Each climb is a private zone on the server.
-## Phase 2 (now): floors the server runs (floor 1 so far) come as a layout; the server moves the
-## monsters, decides every hit (ours too) and our life; the phone only draws it. Loot is still
-## rolled here; phase 3 moves the item rules (loot, shop, upgrades, vault) to the server.
+## Floors the server runs (floor 1 so far) come as a layout; the server moves the monsters,
+## decides every hit (ours too) and our life; the phone only draws it.
+## The SERVER OWNS THE CHARACTER: the phone never sends it. It asks for actions (act: equip,
+## buy, use a jewel...; pick: loot on the ground) and the server answers with the character
+## ("char", the whole GameState.to_dict) or, in a fight, "inv" (gold, potions, xp, durability).
 extends Node
 
 const NetClient := preload("res://scripts/net/net_client.gd")
@@ -24,6 +26,11 @@ signal tower_refused(message: String)
 signal mobs_moved(list: Array)
 ## What happened on the floor this tick: [{k: "tele" | "hit" | "die" | "hurt" | ...}, ...]
 signal floor_events(list: Array)
+## The server's character (GameState.to_dict), the trader's goods, and the answer to an act/pick
+## ({op, ok, msg, result?, id?}, or {} when nothing was asked).
+signal char_changed(save: Dictionary, stock: Array, res: Dictionary)
+## A small update during a fight: {gold, potions, xp, level, points, dur}.
+signal inv_changed(m: Dictionary)
 
 const SEND_EVERY := 1.0 / 15.0  # position reports per second while moving
 
@@ -124,10 +131,19 @@ func take_key() -> void:
 		net.send({"type": "key"})
 
 
-## The character, as the game saves it (GameState.to_dict).
-func save(data: Dictionary) -> void:
+## Asks the server to do something with our character: op + its arguments (see World.onAct).
+func act(op: String, args: Dictionary = {}) -> void:
 	if logged:
-		net.send({"type": "save", "data": data})
+		var m := args.duplicate()
+		m["type"] = "act"
+		m["op"] = op
+		net.send(m)
+
+
+## Asks for loot `id` on the ground (the server checks we stand next to it).
+func pick(id: int) -> void:
+	if logged:
+		net.send({"type": "pick", "id": id})
 
 
 func clear_heroes() -> void:
@@ -189,6 +205,11 @@ func _on_message(m: Dictionary) -> void:
 			mobs_moved.emit(m.get("m", []))
 		"ev":
 			floor_events.emit(m.get("e", []))
+		"char":
+			var res = m.get("res", {})
+			char_changed.emit(m.get("save", {}), m.get("stock", []), res if res is Dictionary else {})
+		"inv":
+			inv_changed.emit(m)
 
 
 func _on_state(m: Dictionary) -> void:

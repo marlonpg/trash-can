@@ -160,6 +160,9 @@ var _arrival: Node3D
 var _door_open := false
 var _cells: Array = []
 var _secret_found := false
+## Online floor: loot the server rolled, net id -> pickup node; how the server said we died.
+var _net_drops := {}
+var _net_death := {}
 var _transitioning := false
 var _locked_msg_cooldown := 0.0
 var _boss = null
@@ -415,12 +418,13 @@ func enter_camp() -> void:
 	var camp_rng := RandomNumberGenerator.new()
 	camp_rng.seed = Camp.SEED
 	_camp = Camp.build(_level, camp_rng)
-	# the river trader restocks after every climb
-	camp_ui.stock = []
-	for i in 4:
-		camp_ui.stock.append(GameData.random_item(floor_item_level(state.best_floor), rng))
-	if TEST_SETS_IN_SHOP:
-		camp_ui.stock.append_array(_test_sets())
+	# the river trader restocks after every climb (online: the server's goods, see _on_char)
+	if not (online and online.logged):
+		camp_ui.stock = []
+		for i in 4:
+			camp_ui.stock.append(GameData.random_item(floor_item_level(state.best_floor), rng))
+		if TEST_SETS_IN_SHOP:
+			camp_ui.stock.append_array(_test_sets())
 	player.global_position = Camp.SPAWN
 	player.velocity = Vector3.ZERO
 	_snap_camera()
@@ -503,16 +507,19 @@ func go_online(host: String, username: String, password: String, register: bool)
 		online.tower_refused.connect(_on_tower_refused)
 		online.mobs_moved.connect(_on_mobs_moved)
 		online.floor_events.connect(_on_floor_events)
+		online.char_changed.connect(_on_char)
+		online.inv_changed.connect(_on_inv)
 	online.login(host, username, password, register)
 
 
 func _on_logged_in(save: Variant, pos: Vector3) -> void:
 	_close_login()
 	if save is Dictionary:
-		state.from_dict(save)
+		state.from_dict(save)  # the server's character (a new one is made by the server too)
 	else:
-		state.new_game()  # a new hero starts from scratch, like a new offline game
-	state.remote_save = online.save
+		state.new_game()
+	state.online = true
+	camp_ui.online_act = online.act
 	state.notify()
 	player.hp = player.max_hp
 	player.health_changed.emit(player.hp, player.max_hp)
@@ -529,7 +536,9 @@ func _on_login_failed(message: String) -> void:
 
 ## Back to the offline save on this device.
 func _on_online_lost(reason: String) -> void:
-	state.remote_save = Callable()
+	state.online = false
+	camp_ui.online_act = Callable()
+	_set_net_floor(false)
 	if not state.load_save():
 		state.new_game()
 	state.notify()
@@ -558,6 +567,7 @@ func _on_tower_refused(message: String) -> void:
 func _set_net_floor(on: bool) -> void:
 	net_floor = on
 	_net_mobs.clear()
+	_net_drops.clear()
 	player.remote_hp = on
 	player.net_attack = online.attack if on else Callable()
 	player.net_skill = online.skill if on else Callable()
@@ -574,6 +584,66 @@ func _spawn_net_mobs(layout: Dictionary) -> void:
 		_net_mobs[e.net_id] = e
 		if e.net_id == guardian_id:
 			_guardian = e
+
+
+## Loot the server rolled: [id, type, x, z, data]. Taking it asks the server (online.pick).
+func _spawn_net_drop(d: Array) -> void:
+	var id := int(d[0])
+	if _net_drops.has(id):
+		return
+	var data: Dictionary = d[4] if d[4] is Dictionary else {}
+	var pos := Vector3(float(d[2]), 0, float(d[3]))
+	var p := _spawn_pickup(str(d[1]), data, pos)
+	p.set_meta("net_id", id)
+	_net_drops[id] = p
+	if d[1] == "jewel":
+		Juice.sfx("jewel_drop", pos, 2.0, 0.03)
+	elif d[1] == "item" and data.get("item", {}).get("rarity", "") in ["rare", "unique"]:
+		Juice.sfx("rare_drop", pos, 3.0, 0.0)
+	elif d[1] == "corpse":
+		hud.toast("Your remains are somewhere on this floor. Follow the pale light.", Color(0.6, 0.8, 1.0), 4.0)
+
+
+## The server's character: everything the phone shows comes from here. `res` answers what we asked.
+func _on_char(save: Dictionary, stock: Array, res: Dictionary) -> void:
+	state.from_dict(save)
+	camp_ui.stock = stock
+	state.notify()  # (the player's stats, the HUD and open panels follow)
+	player.xp_changed.emit(state.xp, state.xp_to_next, state.level)
+	if res.is_empty():
+		return
+	if res.get("op", "") == "pick":
+		_on_net_picked(res)
+	else:
+		camp_ui.server_result(res)
+
+
+func _on_net_picked(res: Dictionary) -> void:
+	var msg := str(res.get("msg", ""))
+	if not bool(res.get("ok", true)):
+		hud.toast(msg, Color(1, 0.5, 0.4), 1.6)
+	elif msg != "":
+		var color := Color(1, 0.85, 0.2) if msg.contains("gold") else Color(0.6, 0.85, 1.0)
+		if msg.begins_with("+1 potion"):
+			color = Color(1, 0.4, 0.4)
+		FX.floating_text(_level, player.global_position + Vector3(0, 2.2, 0), msg, color, 36) if not msg.contains("\n") else hud.toast(msg, color, 3.5)
+
+
+## A fight goes on: gold, potions, xp and the weapon's wear, from the server.
+func _on_inv(m: Dictionary) -> void:
+	state.gold = int(m.get("gold", state.gold))
+	state.potions = int(m.get("potions", state.potions))
+	state.level = int(m.get("level", state.level))
+	state.xp_to_next = GameData.xp_to_next(state.level)
+	state.xp = int(m.get("xp", state.xp))
+	state.points = int(m.get("points", state.points))
+	var before: float = state.weapon.get("durability", 0.0)
+	state.weapon["durability"] = float(m.get("dur", before))
+	if before > 0.0 and state.weapon["durability"] <= 0.0:
+		player.weapon_broke.emit()
+	state.notify()
+	player.xp_changed.emit(state.xp, state.xp_to_next, state.level)
+	_refresh_inventory()
 
 
 func _on_mobs_moved(list: Array) -> void:
@@ -608,7 +678,17 @@ func _on_floor_events(list: Array) -> void:
 			"you":
 				player.net_status(float(ev["hp"]), float(ev["max"]), ev.get("fx", {}))
 			"dead":
+				_net_death = ev
 				player.net_dead()
+			"drop":
+				_spawn_net_drop(ev["d"])
+			"gone":
+				var p = _net_drops.get(int(ev["id"]))
+				_net_drops.erase(int(ev["id"]))
+				if p != null and is_instance_valid(p) and not p.is_queued_for_deletion():
+					if _walk_to == p:
+						_walk_to = null
+					p.queue_free()
 			"key":
 				has_key = true
 				_set_door_unlocked()
@@ -644,6 +724,7 @@ func start_floor(n: int, layout: Dictionary = {}) -> void:
 	has_key = false
 	_door_open = false
 	_secret_found = false
+	_net_death = {}
 	_transitioning = false
 	_boss = null
 	_guardian = null
@@ -744,7 +825,8 @@ func _build_maze_floor(info: Dictionary, layout: Dictionary = {}) -> void:
 	_build_door(_center(maze["door"]))
 	if not layout.is_empty():
 		_spawn_net_mobs(layout)
-		_spawn_remains_if_here()
+		for d in layout.get("drops", []):
+			_spawn_net_drop(d)  # (his remains, if he died here)
 		hud.set_key_text(_key_hint())
 		hud.toast(info["intro"], Color(0.75, 0.68, 0.6), 4.0)
 		return
@@ -1340,7 +1422,7 @@ func _on_panel_closed() -> void:
 
 ## Dropping an item from the bag in the tower: it lands next to the hero.
 func _drop_item(item: Dictionary) -> void:
-	if in_camp or _level == null:
+	if in_camp or _level == null or state.online:  # (online: the server drops it, see camp_ui)
 		return
 	var p := _spawn_pickup("item", {"item": item, "dropped": true}, _drop_spot())
 	p.global_position.y = 0.0
@@ -1400,6 +1482,12 @@ func _pick_up_dropped() -> void:
 func _pick_up_loot(p: Node) -> bool:
 	if p == null or not is_instance_valid(p) or p.is_queued_for_deletion():
 		return false
+	if p.has_meta("net_id"):  # online: asked; it goes away when the server says "gone"
+		online.pick(int(p.get_meta("net_id")))
+		Juice.sfx("pickup", p.global_position, -4.0)
+		if _walk_to == p:
+			_walk_to = null
+		return true
 	if p.kind == "jewel":
 		_take_jewel(p)
 	else:
@@ -1656,10 +1744,10 @@ func _use_potion() -> void:
 		return
 	if player.dead or player.hp >= player.max_hp:
 		return
-	state.potions -= 1
 	if net_floor:
-		online.potion()  # the server heals us (net_heal)
+		online.potion()  # the server takes one from the belt and heals us (net_heal, inv)
 	else:
+		state.potions -= 1
 		player.heal(player.max_hp * 0.45)
 	Juice.sfx("potion", player.global_position)
 	Juice.burst(_level, player.global_position + Vector3(0, 1.0, 0), Color(1, 0.3, 0.35), 16, 2.5, 1.0, true)
@@ -1689,7 +1777,8 @@ func _on_enemy_died(e) -> void:
 	FX.floating_text(_level, e.global_position + Vector3(0, 2.6, 0), "+%d xp" % xp, Color(0.75, 0.6, 1.0), 32)
 	var is_boss: bool = e.behavior == "boss"
 	var mf := float(player.stat("mf"))
-	_spawn_loot(GameData.roll_loot(e.level, rng, e.def.get("loot", "normal"), mf), e.global_position)
+	if not net_floor:  # (online: the server rolls the loot and sends it as "drop")
+		_spawn_loot(GameData.roll_loot(e.level, rng, e.def.get("loot", "normal"), mf), e.global_position)
 	if e == _boss_bar_for:
 		_boss_bar_for = null
 		hud.hide_boss()
@@ -1700,7 +1789,7 @@ func _on_enemy_died(e) -> void:
 		_guardian = null
 		_spawn_pickup("key", {}, e.global_position)
 		hud.toast("%s falls... it was guarding the KEY!" % e.display_name, Color(1, 0.85, 0.3), 3.0)
-	if e.champion != "":
+	if e.champion != "" and not net_floor:
 		# champions: extra loot and a good chance of a jewel
 		var extra := GameData.roll_loot(e.level + 1, rng, "normal", mf + 50.0)
 		extra.append_array(GameData.roll_loot(e.level + 1, rng, "normal", mf + 50.0))
@@ -1724,7 +1813,7 @@ func _on_enemy_died(e) -> void:
 		state.save()
 		return
 	# Druaga-style hidden treasure: clear the whole floor to reveal it.
-	if floor_num != BOSS_FLOOR and not _secret_found and get_tree().get_nodes_in_group("enemies").is_empty():
+	if floor_num != BOSS_FLOOR and not net_floor and not _secret_found and get_tree().get_nodes_in_group("enemies").is_empty():
 		_secret_found = true
 		var far_cells: Array = []
 		for c in _cells:
@@ -1740,6 +1829,15 @@ func _on_enemy_died(e) -> void:
 
 func _on_pickup_collected(p) -> void:
 	var pos: Vector3 = p.global_position + Vector3(0, 1.5, 0)
+	if p.has_meta("net_id"):  # online: the server decides what we get (answer in _on_char)
+		_net_drops.erase(int(p.get_meta("net_id")))
+		online.pick(int(p.get_meta("net_id")))
+		match p.kind:
+			"gold":
+				Juice.sfx("coin", p.global_position, -4.0)
+			"chest":
+				Juice.sfx("levelup", null, -6.0, 0.0)
+		return
 	match p.kind:
 		"gold":
 			var amount := int(p.data["amount"] * (1.0 + (player.stat("gold") + _floor_gold_bonus) / 100.0))
@@ -1807,10 +1905,14 @@ func _on_item_found(w: Dictionary) -> void:
 func _on_player_died() -> void:
 	if camp_ui.is_open():
 		camp_ui.close_panel()
-	var r: Dictionary = state.die(floor_num, _cell_dist(player.global_position))
-	state.save()
+	var r: Dictionary
+	if net_floor:  # the server already took everything (its "dead" event, then the character)
+		r = {"items": int(_net_death.get("items", 0)), "gold": int(_net_death.get("gold", 0)), "lost_old": bool(_net_death.get("lost_old", false))}
+	else:
+		r = state.die(floor_num, _cell_dist(player.global_position))
+		state.save()
 	var text := "The tower claims another climber...\n"
-	if state.has_corpse():
+	if state.has_corpse() or bool(_net_death.get("corpse", false)):
 		text += "Everything you carried (%d items, %d gold, your jewels and potions) lies on Floor %d.\n" % [r["items"], r["gold"], floor_num]
 		text += "Climb back and take it. Die again before that, and it is lost forever."
 	else:
@@ -1846,7 +1948,7 @@ func _radius(c: Vector2i) -> float:
 
 ## Your remains from an earlier death, at about the same depth of the maze where you fell.
 func _spawn_remains_if_here() -> void:
-	if not state.has_corpse() or int(state.corpse["floor"]) != floor_num:
+	if net_floor or not state.has_corpse() or int(state.corpse["floor"]) != floor_num:
 		return
 	var pos := FloorGenerator.cell_center(Vector2i(2, 3))
 	if not _dist_from_start.is_empty():

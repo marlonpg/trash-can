@@ -13,7 +13,7 @@ public record ServerConfig(
         int maxPlayers) {
 
     /** Bumped when the client/server messages change; older clients are told to update. */
-    public static final int PROTOCOL = 1;
+    public static final int PROTOCOL = 2;  // 2: the server owns the character (no more "save")
 
     public static ServerConfig fromEnv() {
         return new ServerConfig(

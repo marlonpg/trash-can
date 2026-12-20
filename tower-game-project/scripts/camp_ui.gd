@@ -97,6 +97,11 @@ var _preview: HeroPreview
 var _result_text := ""
 var _result_color := PARCHMENT
 var _craft_rng := RandomNumberGenerator.new()
+## Online: online.act(op, args). Every action is then asked of the server, which owns the
+## character; its answer comes back in server_result (and the new character in state).
+var online_act := Callable()
+## What we asked and are waiting for: op -> {text (shown on success), jewel}.
+var _pending := {}
 var _layout_serial := 0
 ## What is being dragged (to drop it on the ground when released outside the panels).
 var _drag_data = null
@@ -1235,6 +1240,53 @@ func _drop_world(_at: Vector2, data) -> void:
 
 # ------------------------------------------------------------------ actions
 
+## Online: sends the action to the server and returns true (the answer is server_result).
+func _ask(op: String, args: Dictionary, ok_text := "", jewel := "") -> bool:
+	if not online_act.is_valid():
+		return false
+	_pending[op] = {"text": ok_text, "jewel": jewel}
+	online_act.call(op, args)
+	return true
+
+
+## The server's answer to an action: {op, ok, msg, result?}.
+func server_result(res: Dictionary) -> void:
+	var op := str(res.get("op", ""))
+	var ask: Dictionary = _pending.get(op, {})
+	_pending.erase(op)
+	var ok := bool(res.get("ok", false))
+	var msg := str(res.get("msg", ""))
+	var text: String = msg if msg != "" else str(ask.get("text", ""))
+	match op:
+		"craft":
+			var jewel: String = ask.get("jewel", "lapis")
+			_set_result(text, GameData.JEWELS.get(jewel, {}).get("color", GOOD) if ok else BAD)
+			if ok:
+				Juice.sfx("jewel_apply", null, 0.0, 0.03)
+		"upgrade":
+			var result := str(res.get("result", "error"))
+			var color := GOOD
+			match result:
+				"drop", "fail": color = GOLD
+				"destroyed", "error": color = BAD
+			if result == "destroyed":
+				_sel = {}
+			var sound: String = {"drop": "jewel_fail", "fail": "jewel_fail", "destroyed": "jewel_break"}.get(result, "jewel_apply")
+			if result != "error":
+				Juice.sfx(sound, null, 0.0, 0.03)
+			_set_result(text, color)
+			toast.emit(text, color)
+		"sell", "gold":
+			_set_result(text, GOLD if ok else BAD)
+		"drop", "dropworn":
+			_set_result(text, PARCHMENT if ok else BAD)
+		"bagmove":
+			_result_text = "" if ok else text
+			refresh()
+		_:
+			_set_result(text, GOOD if ok else BAD)
+
+
 func _done(err: String, ok_text: String) -> void:
 	_set_result(ok_text if err == "" else err, GOOD if err == "" else BAD)
 	_save()
@@ -1245,17 +1297,23 @@ func _do_equip(i: int) -> void:
 		return
 	_sel = {}
 	var slot := GameData.item_slot(state.bag[i])
+	if _ask("equip", {"i": i}, "Equipped " + GameData.item_label(state.bag[i])):
+		return
 	state.equip(i)
 	_done("", "Equipped " + GameData.item_label(state.equipment[slot]))
 
 
 func _do_unequip(slot: String) -> void:
 	_sel = {}
+	if _ask("unequip", {"slot": slot}, "Put away in your bag."):
+		return
 	_done(state.unequip(slot), "Put away in your bag.")
 
 
 func _do_move(from: int, to: int) -> void:
 	_sel = {}
+	if _ask("bagmove", {"from": from, "to": to}):
+		return
 	state.move_in_bag(from, to)
 	_result_text = ""
 	refresh()
@@ -1266,6 +1324,8 @@ func _do_sell(i: int) -> void:
 	if i < 0 or i >= state.bag.size():
 		return
 	_sel = {}
+	if _ask("sell", {"i": i}):
+		return
 	var value: int = state.sell(i)
 	_set_result("Sold for %d gold." % value, GOLD)
 	_save()
@@ -1273,26 +1333,36 @@ func _do_sell(i: int) -> void:
 
 func _do_buy(i: int) -> void:
 	_sel = {}
+	if _ask("buy", {"i": i}, "\"Pleasure doing business.\""):
+		return
 	_done(state.buy(stock, i), "\"Pleasure doing business.\"")
 
 
 func _do_store(i: int) -> void:
 	_sel = {}
+	if _ask("store", {"i": i}, "Stored in the vault."):
+		return
 	_done(state.store(i), "Stored in the vault.")
 
 
 func _do_store_worn(slot: String) -> void:
 	_sel = {}
+	if _ask("storeworn", {"slot": slot}, "Stored in the vault."):
+		return
 	_done(state.store_worn(slot), "Stored in the vault.")
 
 
 func _do_take(i: int) -> void:
 	_sel = {}
+	if _ask("take", {"i": i}, "Taken to your bag."):
+		return
 	_done(state.take(i), "Taken to your bag.")
 
 
 func _do_drop(i: int) -> void:
 	_sel = {}
+	if _ask("drop", {"i": i}):
+		return
 	var item: Dictionary = state.take_from_bag(i)
 	if item.is_empty():
 		return
@@ -1304,6 +1374,8 @@ func _do_drop_worn(slot: String) -> void:
 	if slot == "weapon" or state.equipment.get(slot, {}).is_empty():
 		return
 	_sel = {}
+	if _ask("dropworn", {"slot": slot}):
+		return
 	var item: Dictionary = state.equipment[slot]
 	state.equipment.erase(slot)
 	state.notify()
@@ -1312,6 +1384,9 @@ func _do_drop_worn(slot: String) -> void:
 
 
 func _do_craft(where: String, key, jewel: String) -> void:
+	if _ask("craft", {"where": where, "key": key, "jewel": jewel}, "", jewel):
+		_sel = {"where": where, "key": key}
+		return
 	_craft_rng.randomize()
 	var r: Dictionary = state.use_jewel(where, key, jewel, _craft_rng)
 	_sel = {"where": where, "key": key}  # show what it became
@@ -1321,6 +1396,8 @@ func _do_craft(where: String, key, jewel: String) -> void:
 
 
 func _do_stat(id: String, amount: int) -> void:
+	if _ask("stat", {"id": id, "n": amount}, "%s +%d" % [GameData.STATS[id]["name"], amount]):
+		return
 	_done(state.add_stat(id, amount), "%s +%d" % [GameData.STATS[id]["name"], amount])
 
 
@@ -1347,6 +1424,8 @@ func _build_blacksmith() -> void:
 
 
 func _do_repair() -> void:
+	if _ask("repair", {}, "Arumã hammers the blade back into shape."):
+		return
 	_done(state.repair(), "Arumã hammers the blade back into shape.")
 
 
@@ -1361,6 +1440,9 @@ func _do_upgrade(where: String, key, jewel: String) -> void:
 	if info["jewel"] != jewel:
 		_set_result("+%d → +%d needs a %s (that was %s)." % [item["plus"], item["plus"] + 1,
 			GameData.JEWELS[info["jewel"]]["name"], GameData.JEWELS[jewel]["name"]], BAD)
+		return
+	if _ask("upgrade", {"where": where, "key": key, "jewel": jewel}):
+		_sel = {"where": where, "key": key}
 		return
 	var r: Dictionary = state.upgrade(where, key)
 	_sel = {} if r["result"] == "destroyed" else {"where": where, "key": key}
@@ -1406,6 +1488,8 @@ func _do_heal() -> void:
 
 
 func _do_potion() -> void:
+	if _ask("potion", {}, "\"Drink it before it's too late, not after.\""):
+		return
 	_done(state.buy_potion(), "\"Drink it before it's too late, not after.\"")
 
 
@@ -1448,6 +1532,8 @@ func _build_vault(look_only: bool) -> void:
 
 
 func _do_gold(direction: int) -> void:
+	if _ask("gold", {"dir": direction}):
+		return
 	var moved: int = state.move_gold(direction * 1000000000)
 	_set_result("Deposited %d gold." % moved if moved > 0 else "Withdrew %d gold." % -moved, GOLD)
 	_save()
@@ -1455,11 +1541,15 @@ func _do_gold(direction: int) -> void:
 
 func _do_move_jewel(id: String, deposit: bool) -> void:
 	_sel = {}
+	if _ask("jewel", {"id": id, "deposit": deposit}, "%s %s." % [GameData.JEWELS[id]["name"], "stored" if deposit else "taken"]):
+		return
 	state.move_jewel(id, deposit)
 	_done("", "%s %s." % [GameData.JEWELS[id]["name"], "stored" if deposit else "taken"])
 
 
 func _do_jewels(deposit: bool) -> void:
+	if _ask("jewels", {"deposit": deposit}, "Jewels stored." if deposit else "Jewels taken."):
+		return
 	state.move_jewels(deposit)
 	_done("", "Jewels stored." if deposit else "Jewels taken.")
 

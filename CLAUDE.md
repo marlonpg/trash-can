@@ -18,8 +18,12 @@
   `godot --headless --path tower-game-project -s res://tests/smoke_test.gd`
 - Online (MMO): Java server in `tower-game-project/server/` (see its README; the user chose all-Java,
   Vampire Raiders style, MySQL in Docker). Phase 1 = accounts, characters, shared camp. Phase 2 = floors
-  run by the server (floor 1 done: `FloorSim`, `Maze`, `Monster`; the game shows them via `net_*`); item rules
-  are phase 3. Formulas in `server/.../game/Rules.java` and `HeroStats.java` mirror `game_data.gd`: keep in sync. When touching it: `cd server && ./mvnw test`, and
+  run by the server (floor 1 done: `FloorSim`, `Maze`, `Monster`; the game shows them via `net_*`).
+  **Server authority is the priority (anti-cheat)**: the server owns the character (`game/Character.java` =
+  `game_state.gd`, `game/Items.java` = the item parts of `game_data.gd`), rolls the loot and checks pickups;
+  the client only sends actions (`act`, `pick`) and never its save. Any new feature that changes the character
+  online must be a server action. Floors the server doesn't run are closed online. Formulas in
+  `server/.../game/Rules.java`, `HeroStats.java`, `Items.java`, `Character.java` mirror the GDScript: keep in sync. When touching it: `cd server && ./mvnw test`, and
   with `docker compose up -d` running, `tests/online_test.gd` (must be all green). Re-run
   `tools/export_walk_map.gd` after changing `camp.gd`.
 

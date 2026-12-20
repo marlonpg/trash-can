@@ -108,21 +108,94 @@ class ServerTest {
         try (Client d = new Client()) {
             JsonObject r = d.login("login", "Iara", "secret1");
             assertEquals("welcome", r.get("type").getAsString());
-            assertTrue(r.get("save").isJsonNull(), "a new character has no save yet");
+            assertEquals(1, r.getAsJsonObject("save").get("level").getAsInt(), "a new character, made by the server");
         }
     }
 
+    /** The client can't write its character: a "save" with level 99 and a fortune changes nothing. */
     @Test
-    void savesComeBackOnTheNextLogin() throws Exception {
+    void theClientCannotWriteItsCharacter() throws Exception {
         try (Client a = new Client()) {
             a.login("register", "Potira", "secret1");
-            a.send("{\"type\":\"save\",\"data\":{\"level\":7,\"gold\":120,\"equipment\":{}}}");
-            Thread.sleep(300);
+            a.send("{\"type\":\"save\",\"data\":{\"level\":99,\"gold\":999999,\"best_floor\":5,\"equipment\":{}}}");
+            a.send("{\"type\":\"act\",\"op\":\"potion\"}");  // buy a potion: he has no gold
+            JsonObject r = a.await(m -> m.get("type").getAsString().equals("char") && m.has("res"));
+            assertFalse(r.getAsJsonObject("res").get("ok").getAsBoolean());
+            assertEquals("Not enough gold.", r.getAsJsonObject("res").get("msg").getAsString());
+            assertEquals(0, r.getAsJsonObject("save").get("gold").getAsInt());
+            assertEquals(1, r.getAsJsonObject("save").get("level").getAsInt());
+            // and he can't skip to a floor he never reached
+            a.send("{\"type\":\"zone\",\"zone\":\"tower\",\"floor\":3}");
+            assertTrue(a.await("zone").has("refused"));
         }
         Thread.sleep(200);
         try (Client a = new Client()) {
             JsonObject r = a.login("login", "Potira", "secret1");
-            assertEquals(7, r.getAsJsonObject("save").get("level").getAsInt());
+            assertEquals(1, r.getAsJsonObject("save").get("level").getAsInt());
+            assertEquals(0, r.getAsJsonObject("save").get("gold").getAsInt());
+        }
+    }
+
+    /** Actions are checked by the server and what they change is kept. */
+    @Test
+    void actionsRunOnTheServerAndAreSaved() throws Exception {
+        try (Client a = new Client()) {
+            a.login("register", "Tainara", "secret1");
+        }
+        Thread.sleep(200);
+        long id = server.store().findAccount("Tainara").id();
+        server.store().saveCharacter(id, "Tainara", 2, 200,
+                "{\"level\":2,\"gold\":200,\"points\":5,\"potions\":3,\"stats\":{\"str\":20,\"agi\":20,\"vit\":20}}");
+        try (Client a = new Client()) {
+            a.login("login", "Tainara", "secret1");
+            a.send("{\"type\":\"act\",\"op\":\"potion\"}");
+            JsonObject r = a.await(m -> m.get("type").getAsString().equals("char") && m.has("res"));
+            assertTrue(r.getAsJsonObject("res").get("ok").getAsBoolean());
+            assertEquals(175, r.getAsJsonObject("save").get("gold").getAsInt());
+            assertEquals(4, r.getAsJsonObject("save").get("potions").getAsInt());
+            // spend more points than he has: only the 5 he earned go in
+            a.send("{\"type\":\"act\",\"op\":\"stat\",\"id\":\"str\",\"n\":500}");
+            r = a.await(m -> m.get("type").getAsString().equals("char") && m.has("res"));
+            assertEquals(25, r.getAsJsonObject("save").getAsJsonObject("stats").get("str").getAsInt());
+            assertEquals(0, r.getAsJsonObject("save").get("points").getAsInt());
+            // the trader's goods are the server's: their price comes with them
+            JsonObject item = r.getAsJsonArray("stock").get(0).getAsJsonObject();
+            assertTrue(item.get("price").getAsInt() > 0);
+            // a bag square that doesn't exist
+            a.send("{\"type\":\"act\",\"op\":\"sell\",\"i\":7}");
+            r = a.await(m -> m.get("type").getAsString().equals("char") && m.has("res"));
+            assertFalse(r.getAsJsonObject("res").get("ok").getAsBoolean());
+            // loot can only be picked on a floor, next to it
+            a.send("{\"type\":\"pick\",\"id\":1}");
+        }
+        Thread.sleep(300);
+        try (Client a = new Client()) {
+            JsonObject save = a.login("login", "Tainara", "secret1").getAsJsonObject("save");
+            assertEquals(175, save.get("gold").getAsInt(), "the purchase was saved");
+            assertEquals(25, save.getAsJsonObject("stats").get("str").getAsInt());
+        }
+    }
+
+    /** A character stored before the server owned it can't keep impossible numbers. */
+    @Test
+    void impossibleStoredCharactersAreCleaned() throws Exception {
+        try (Client a = new Client()) {
+            a.login("register", "Jurema", "secret1");
+        }
+        Thread.sleep(200);
+        long id = server.store().findAccount("Jurema").id();
+        server.store().saveCharacter(id, "Jurema", 3, 0, "{\"level\":3,\"points\":900,\"potions\":80,\"best_floor\":40,"
+                + "\"stats\":{\"str\":900,\"agi\":20,\"vit\":20},"
+                + "\"bag\":[{\"slot\":\"weapon\",\"base\":\"facao\",\"damage\":9,\"plus\":99,\"affixes\":[{\"id\":\"hack\",\"value\":5}]}]}");
+        try (Client a = new Client()) {
+            JsonObject save = a.login("login", "Jurema", "secret1").getAsJsonObject("save");
+            assertEquals(20, save.getAsJsonObject("stats").get("str").getAsInt(), "more attribute points than 2 levels give");
+            assertEquals(10, save.get("points").getAsInt());
+            assertEquals(10, save.get("potions").getAsInt());
+            assertEquals(5, save.get("best_floor").getAsInt());
+            JsonObject item = save.getAsJsonArray("bag").get(0).getAsJsonObject();
+            assertEquals(15, item.get("plus").getAsInt());
+            assertEquals(0, item.getAsJsonArray("affixes").size());
         }
     }
 
@@ -131,10 +204,10 @@ class ServerTest {
         try (Client a = new Client(); Client b = new Client()) {
             int idA = a.login("register", "Ubiratan", "secret1").get("id").getAsInt();
             JsonObject wb = b.login("register", "Jaci", "secret1");
-            a.send("{\"type\":\"save\",\"data\":{\"level\":3,\"equipment\":{\"weapon\":{\"base\":\"faca\"}}}}");
             // B learns who A is (name, level, gear) ...
             JsonObject st = b.await(m -> m.get("type").getAsString().equals("state") && m.has("new")
-                    && m.getAsJsonArray("new").toString().contains("faca"));
+                    && m.getAsJsonArray("new").toString().contains("Ubiratan"));
+            assertTrue(st.toString().contains("facao"), "what he wears, as the server knows it");
             assertTrue(st.toString().contains("Ubiratan"));
             // ... and sees him walk one step
             double x = wb.get("x").getAsDouble();

@@ -29,8 +29,8 @@ import java.util.regex.Pattern;
  * handled on the game loop thread. ping/heartbeat are answered immediately.
  */
 public final class NetworkServer {
-    /** A line longer than this ends the connection (a save is the biggest message). */
-    private static final int MAX_LINE_BYTES = World.MAX_SAVE_CHARS + 4096;
+    /** A line longer than this ends the connection (they are all small). */
+    private static final int MAX_LINE_BYTES = World.MAX_MESSAGE_CHARS;
     private static final long TIMEOUT_MS = 30_000;
     private static final Pattern USERNAME = Pattern.compile("[A-Za-z0-9_]{3,16}");
 

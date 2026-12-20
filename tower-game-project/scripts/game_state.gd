@@ -43,8 +43,9 @@ var best_floor := 1
 var curupira_defeated := false
 
 var save_path := "user://save.json"
-## Online: the character is saved on the server (main.online.save), never in save_path.
-var remote_save := Callable()
+## Online: the server owns the character (online.gd: actions go to it, it sends the character
+## back). Nothing is saved on the phone then, and the phone never sends the character.
+var online := false
 var rng := RandomNumberGenerator.new()
 
 
@@ -167,6 +168,8 @@ func sell(index: int) -> int:
 
 
 func buy_price(w: Dictionary) -> int:
+	if w.has("price"):
+		return int(w["price"])  # online: the server's price
 	if w.has("test_price"):
 		return int(w["test_price"])  # temporary test stock (main.TEST_SETS_IN_SHOP)
 	return GameData.item_value(w) * 3
@@ -622,8 +625,7 @@ func _fix_item(w: Dictionary) -> Dictionary:
 
 
 func save() -> void:
-	if remote_save.is_valid():
-		remote_save.call(to_dict())
+	if online:
 		return
 	var f := FileAccess.open(save_path, FileAccess.WRITE)
 	if f:

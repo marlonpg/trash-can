@@ -19,6 +19,8 @@ DATA = HERE / "data"
 DB_PATH = DATA / "backoffice.db"
 CATALOG = DATA / "catalog.json"
 GAME_ITEMS = PROJECT / "data" / "items.json"
+# the online server rolls loot too: it keeps the same file (server/src/main/resources)
+SERVER_ITEMS = PROJECT / "server" / "src" / "main" / "resources" / "items.json"
 GAME_DATA_GD = PROJECT / "scripts" / "game_data.gd"
 MODELS = PROJECT / "assets" / "models" / "items"
 ICONS = PROJECT / "assets" / "icons" / "items"
@@ -271,8 +273,10 @@ def problems(item: dict) -> list:
 def _write_game_items(ids: set) -> None:
     items = [it for it in list_items() if it["id"] in ids]
     entries = [game_entry(it) for it in items]
-    GAME_ITEMS.write_text(json.dumps({"version": 1, "items": entries}, ensure_ascii=False, indent=1) + "\n",
-                          encoding="utf-8", newline="\n")
+    text = json.dumps({"version": 1, "items": entries}, ensure_ascii=False, indent=1) + "\n"
+    GAME_ITEMS.write_text(text, encoding="utf-8", newline="\n")
+    if SERVER_ITEMS.parent.exists():
+        SERVER_ITEMS.write_text(text, encoding="utf-8", newline="\n")
 
 
 def publish(item_id: str) -> dict:

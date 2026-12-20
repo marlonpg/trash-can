@@ -1,9 +1,9 @@
 package com.towergame.server.world;
 
-import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import com.towergame.server.game.HeroStats;
+import com.towergame.server.game.Character;
+import com.towergame.server.game.Items;
 import com.towergame.server.net.Connection;
 import com.towergame.server.store.CharacterStore;
 import com.towergame.server.util.Log;
@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Random;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -23,8 +24,15 @@ import java.util.concurrent.TimeUnit;
  */
 public final class World {
     public static final String CAMP = "camp";
-    /** Biggest save a client may send (the game's own saves are ~10-40 KB). */
-    public static final int MAX_SAVE_CHARS = 256 * 1024;
+    /** Biggest message a client may send (they are all small: the client never sends its character). */
+    public static final int MAX_MESSAGE_CHARS = 16 * 1024;
+    /** How often a changed character is written to the database (also on leaving and dying). */
+    static final long SAVE_EVERY_MS = 10_000;
+    /** At most this often a "inv" update (gold, potions, xp, durability) during a fight. */
+    static final long INV_EVERY_MS = 250;
+    /** The river trader: how many goods, at the item level of the best floor reached (main.gd). */
+    static final int STOCK_SIZE = 4;
+    static final int[] FLOOR_ITEM_LEVEL = {3, 3, 7, 11, 15, 19};
     /** Extra speed allowed over Hero.SPEED (frame timing, network bunching). */
     private static final double SPEED_SLACK = 1.35;
     private static final double MAX_BUDGET = 3.0;
@@ -39,6 +47,7 @@ public final class World {
     private final StateSync sync = new StateSync();
     private int nextHeroId = 1;
     private long tick;
+    private final Random rng = new Random();
 
     public World(CharacterStore store, WalkMap campMap) {
         this.store = store;
@@ -77,6 +86,78 @@ public final class World {
             if (z.sim != null) z.sim.tick(dt, tick);
             sync.send(z, tick);
         }
+        long now = System.currentTimeMillis();
+        for (Hero h : byAccount.values()) {
+            if (h.charDirty) {
+                sendChar(h, null);
+            } else if (h.invDirty && now - h.invSentMs >= INV_EVERY_MS) {
+                sendInv(h);
+            }
+            if (h.unsaved && now - h.savedMs >= SAVE_EVERY_MS) persist(h);
+        }
+    }
+
+    // ------------------------------------------------------------------ the character, from the server
+
+    /** The whole character (GameState.to_dict format) + the trader's stock; `result` answers an "act". */
+    void sendChar(Hero h, JsonObject result) {
+        h.charDirty = false;
+        h.invDirty = false;
+        h.invSentMs = System.currentTimeMillis();
+        h.unsaved = true;
+        readLook(h);
+        JsonObject m = new JsonObject();
+        m.addProperty("type", "char");
+        m.add("save", h.ch.toJson());
+        com.google.gson.JsonArray stock = new com.google.gson.JsonArray();
+        for (JsonObject item : h.stock) {
+            JsonObject o = item.deepCopy();
+            o.addProperty("price", Character.buyPrice(item));
+            stock.add(o);
+        }
+        m.add("stock", stock);
+        if (result != null) m.add("res", result);
+        h.conn.send(m.toString());
+    }
+
+    /** What changes all the time in a fight: small, sent often. */
+    private void sendInv(Hero h) {
+        h.invDirty = false;
+        h.invSentMs = System.currentTimeMillis();
+        h.unsaved = true;
+        JsonObject m = new JsonObject();
+        m.addProperty("type", "inv");
+        m.addProperty("gold", h.ch.gold);
+        m.addProperty("potions", h.ch.potions);
+        m.addProperty("xp", h.ch.xp);
+        m.addProperty("level", h.ch.level);
+        m.addProperty("points", h.ch.points);
+        m.addProperty("dur", Items.num(h.ch.weapon(), "durability", 0));
+        h.conn.send(m.toString());
+    }
+
+    /** Writes his character to the database (on the saver thread). */
+    void persist(Hero h) {
+        h.unsaved = false;
+        h.savedMs = System.currentTimeMillis();
+        String json = h.ch.toJson().toString();
+        int level = h.ch.level;
+        long gold = h.ch.gold;
+        long account = h.accountId;
+        String name = h.name;
+        saver.submit(() -> {
+            try {
+                store.saveCharacter(account, name, level, gold, json);
+            } catch (CharacterStore.StoreException e) {
+                Log.error("db", "save failed for " + name, e);
+            }
+        });
+    }
+
+    private void restock(Hero h) {
+        h.stock.clear();
+        int ilvl = FLOOR_ITEM_LEVEL[Math.max(1, Math.min(5, h.ch.bestFloor))];
+        for (int i = 0; i < STOCK_SIZE; i++) h.stock.add(Items.randomItem(ilvl, rng, 0));
     }
 
     // ------------------------------------------------------------------ joining and leaving
@@ -91,14 +172,22 @@ public final class World {
         }
         if (conn.isClosed()) return;
         Hero h = new Hero(nextHeroId++, account.id(), account.username(), conn);
-        JsonObject save = null;
         if (saveJson != null) {
-            save = JsonParser.parseString(saveJson).getAsJsonObject();
-            readLook(h, save);
-            h.save = save.deepCopy();
-            h.stats = HeroStats.from(h.save);
+            try {
+                h.ch = Character.fromJson(JsonParser.parseString(saveJson).getAsJsonObject());
+            } catch (RuntimeException e) {  // never overwrite a character we can't read
+                Log.error("world", "can't read the character of " + account.username(), e);
+                conn.send(Msg.obj("type", "error", "message", "Your character could not be loaded. Please contact us."));
+                conn.close();
+                return;
+            }
+        } else {
+            h.unsaved = true;  // a new character: store it soon
         }
+        h.stats = h.ch.heroStats();
         h.hp = h.stats.maxHp();
+        readLook(h);
+        restock(h);
         byAccount.put(account.id(), h);
         byConnection.put(conn, h);
         enter(h, camp());
@@ -106,11 +195,12 @@ public final class World {
         welcome.addProperty("type", "welcome");
         welcome.addProperty("id", h.id);
         welcome.addProperty("name", h.name);
-        welcome.add("save", save);
+        welcome.add("save", h.ch.toJson());
         welcome.addProperty("x", h.x);
         welcome.addProperty("z", h.z);
         welcome.addProperty("online", byAccount.size());
         conn.send(welcome.toString());
+        sendChar(h, null);  // + the trader's stock
         Log.info("world", h.name + " joined (" + byAccount.size() + " online)");
     }
 
@@ -118,6 +208,7 @@ public final class World {
         Hero h = byConnection.remove(conn);
         if (h == null) return;
         byAccount.remove(h.accountId);
+        if (h.unsaved) persist(h);
         exitZone(h);
         sync.forget(h.id);
         Log.info("world", h.name + " left (" + byAccount.size() + " online)");
@@ -151,7 +242,9 @@ public final class World {
         switch (Msg.str(msg, "type")) {
             case "move" -> onMove(h, msg);
             case "zone" -> onZone(h, msg);
-            case "save" -> onSave(h, msg);
+            case "act" -> onAct(h, msg);
+            case "pick" -> onPick(h, msg);
+            case "save" -> Log.debug("world", h.name + " sent a save; ignored (the server owns characters)");
             case "attack" -> { if (h.zone.sim != null) h.zone.sim.attack(h, Msg.num(msg, "fx"), Msg.num(msg, "fz")); }
             case "skill" -> { if (h.zone.sim != null) h.zone.sim.skill(h); }
             case "potion" -> { if (h.zone.sim != null) h.zone.sim.potion(h); }
@@ -207,10 +300,15 @@ public final class World {
     void onZone(Hero h, JsonObject msg) {
         String where = Msg.str(msg, "zone");
         if (where.equals(CAMP)) {
-            if (h.zone != camp()) enter(h, camp());
+            boolean back = h.zone != camp();
+            if (back) enter(h, camp());
             h.dead = false;
             h.effects.clear();
             h.hp = h.stats.maxHp();  // rested by the fire
+            if (back) {
+                restock(h);  // the river trader restocks after every climb
+                h.charDirty = true;
+            }
         } else if (where.equals("tower")) {
             int floor = (int) Msg.num(msg, "floor");
             String refused = climbProblem(h, floor);
@@ -231,7 +329,10 @@ public final class World {
             if (FloorSim.runs(floor)) z.sim = new FloorSim(floor, z, System.nanoTime() ^ (h.accountId * 31L + floor));
             zones.put(id, z);
             enter(h, z);
+            h.ch.bestFloor = Math.max(h.ch.bestFloor, floor);
+            h.charDirty = true;
             if (z.sim != null) {
+                z.sim.placeRemains(h);
                 double[] p = z.sim.arrival();
                 h.x = p[0];
                 h.z = p[1];
@@ -252,56 +353,125 @@ public final class World {
     /** Why he can't go to that floor now (null = he can). */
     private String climbProblem(Hero h, int floor) {
         if (floor < 1 || floor > 5) return "There is no such floor.";
-        if (h.zone == camp()) {
-            int best = h.save != null ? (int) Math.max(1, FloorSim.HeroStatsNum.of(h.save, "best_floor", 1)) : 1;
-            return floor <= best ? null : "You haven't reached that floor yet.";
-        }
+        String closed = FloorSim.runs(floor) ? null : "Floor " + floor + " is not open online yet. Only floor 1 so far.";
+        if (h.zone == camp()) return closed != null ? closed : floor <= h.ch.bestFloor ? null : "You haven't reached that floor yet.";
         if (floor != h.zone.floor + 1) return "The stairs only go up one floor.";
         if (h.zone.sim != null && !h.zone.sim.atDoor(h)) {
             return h.dead ? "You are dead." : (h.hasKey ? "Walk to the stairs." : "The door is locked. Find the key!");
         }
-        return null;
+        return closed;  // (floors the server doesn't run yet are not played online: it couldn't vouch for them)
     }
 
     /**
-     * Phase 1: the game's rules still run on the phone, so the client sends its character
-     * (GameState.to_dict) and the server stores it. Phase 3 moves the item rules (shop, upgrades,
-     * vault...) here and this message goes away.
+     * The client asks for something to be done with his character: {type: "act", op, ...}.
+     * The server checks it with the same rules as game_state.gd and answers with the whole
+     * character ("char", with "res": {op, ok, msg, result}). Camp-only actions (merchant,
+     * healer, blacksmith, vault) are refused anywhere else.
      */
-    void onSave(Hero h, JsonObject msg) {
-        JsonElement data = msg.get("data");
-        if (data == null || !data.isJsonObject()) return;
-        String json = data.toString();
-        if (json.length() > MAX_SAVE_CHARS) {
-            Log.warn("world", h.name + " sent a save of " + json.length() + " chars; ignored");
-            return;
-        }
-        JsonObject save = data.getAsJsonObject();
-        readLook(h, save);
-        h.save = save.deepCopy();
-        double ratio = h.stats.maxHp() > 0 ? h.hp / h.stats.maxHp() : 1.0;
-        h.stats = HeroStats.from(h.save);
-        if (!h.dead) h.hp = Math.max(1.0, Math.min(h.stats.maxHp(), h.stats.maxHp() * ratio));
-        int level = h.level;
-        long gold = save.has("gold") ? (long) Msg.num(save, "gold") : 0;
-        long account = h.accountId;
-        String name = h.name;
-        saver.submit(() -> {
-            try {
-                store.saveCharacter(account, name, level, gold, json);
-            } catch (CharacterStore.StoreException e) {
-                Log.error("db", "save failed for " + name, e);
+    void onAct(Hero h, JsonObject msg) {
+        String op = Msg.str(msg, "op");
+        Character c = h.ch;
+        boolean inCamp = h.zone == camp();
+        String err = "";
+        String text = "";
+        String result = "";
+        if (h.dead) {
+            err = "You are dead.";
+        } else if (CAMP_ONLY.contains(op) && !inCamp) {
+            err = "You can only do that in the camp.";
+        } else {
+            switch (op) {
+                case "stat" -> err = c.addStat(Msg.str(msg, "id"), (int) Msg.num(msg, "n"));
+                case "equip" -> err = c.equip(index(msg, "i"));
+                case "unequip" -> err = c.unequip(Msg.str(msg, "slot"));
+                case "bagmove" -> c.moveInBag(index(msg, "from"), index(msg, "to"));
+                case "sell" -> {
+                    int value = c.sell(index(msg, "i"));
+                    if (value <= 0) err = "Not available.";
+                    else text = "Sold for " + value + " gold.";
+                }
+                case "buy" -> err = c.buy(h.stock, index(msg, "i"));
+                case "potion" -> err = c.buyPotion();
+                case "repair" -> err = c.repair();
+                case "store" -> err = c.store(index(msg, "i"));
+                case "storeworn" -> err = c.storeWorn(Msg.str(msg, "slot"));
+                case "take" -> err = c.take(index(msg, "i"));
+                case "gold" -> {
+                    long moved = c.moveGold(Msg.num(msg, "dir") > 0 ? Long.MAX_VALUE / 4 : -(Long.MAX_VALUE / 4));
+                    text = moved > 0 ? "Deposited " + moved + " gold." : "Withdrew " + (-moved) + " gold.";
+                }
+                case "jewel" -> c.moveJewel(Msg.str(msg, "id"), msg.has("deposit") && msg.get("deposit").getAsBoolean());
+                case "jewels" -> c.moveJewels(msg.has("deposit") && msg.get("deposit").getAsBoolean());
+                case "craft", "upgrade" -> {
+                    String jewel = Msg.str(msg, "jewel");
+                    Items.Jewel j = Items.JEWELS.get(jewel);
+                    Character.Result r = j != null && j.upgrade()
+                            ? c.upgrade(Msg.str(msg, "where"), msg.get("key"), jewel, rng)
+                            : c.useJewel(Msg.str(msg, "where"), msg.get("key"), jewel, rng);
+                    result = r.result();
+                    if (r.ok()) text = r.message();
+                    else err = r.message();
+                }
+                case "drop", "dropworn" -> {
+                    if (h.zone.sim == null) {
+                        err = "Drop it in the tower.";
+                    } else {
+                        JsonObject item = null;
+                        if (op.equals("drop")) item = c.takeFromBag(index(msg, "i"));
+                        else if (!Msg.str(msg, "slot").equals("weapon")) item = c.equipment.remove(Msg.str(msg, "slot"));
+                        if (item == null) err = "Nothing to drop.";
+                        else {
+                            h.zone.sim.dropItem(h, item);
+                            text = "Dropped " + Items.str(item, "name", "it") + " on the ground.";
+                        }
+                    }
+                }
+                default -> err = "Unknown action.";
             }
-        });
+        }
+        double ratio = h.stats.maxHp() > 0 ? h.hp / h.stats.maxHp() : 1.0;
+        h.stats = c.heroStats();
+        if (!h.dead) h.hp = Math.max(1.0, Math.min(h.stats.maxHp(), h.stats.maxHp() * ratio));
+        JsonObject res = new JsonObject();
+        res.addProperty("op", op);
+        res.addProperty("ok", err.isEmpty());
+        res.addProperty("msg", err.isEmpty() ? text : err);
+        if (!result.isEmpty()) res.addProperty("result", result);
+        if (msg.has("n")) res.add("n", msg.get("n"));
+        sendChar(h, res);
+        if (err.isEmpty() && SAVE_NOW.contains(op)) persist(h);  // gold and items changing hands
+    }
+
+    private static final java.util.Set<String> CAMP_ONLY = java.util.Set.of(
+            "sell", "buy", "potion", "repair", "store", "storeworn", "take", "gold", "jewel", "jewels");
+    private static final java.util.Set<String> SAVE_NOW = java.util.Set.of(
+            "sell", "buy", "potion", "repair", "store", "storeworn", "take", "gold", "jewel", "jewels", "craft", "upgrade");
+
+    private static int index(JsonObject msg, String key) {
+        double v = Msg.num(msg, key);
+        return Double.isFinite(v) ? (int) v : -1;
+    }
+
+    /** He wants loot from the ground: {type: "pick", id}. */
+    void onPick(Hero h, JsonObject msg) {
+        if (h.zone.sim == null) return;
+        String text = h.zone.sim.pick(h, index(msg, "id"));
+        if (text == null) return;
+        h.stats = h.ch.heroStats();
+        JsonObject res = new JsonObject();
+        res.addProperty("op", "pick");
+        res.addProperty("ok", !text.startsWith("Bag full"));
+        res.addProperty("msg", text);
+        res.addProperty("id", index(msg, "id"));
+        sendChar(h, res);
     }
 
     /** What others see of him: his level and what he wears. */
-    private static void readLook(Hero h, JsonObject save) {
-        JsonObject worn = save.has("equipment") && save.get("equipment").isJsonObject()
-                ? save.getAsJsonObject("equipment") : new JsonObject();
-        int level = save.has("level") ? (int) Msg.num(save, "level") : 1;
-        if (level != h.level || !worn.equals(h.worn)) {
-            h.level = level;
+    private static void readLook(Hero h) {
+        JsonObject worn = new JsonObject();
+        for (var e : h.ch.equipment.entrySet()) worn.add(e.getKey(), e.getValue().deepCopy());
+        if (h.ch.level != h.level || !worn.equals(h.worn)) {
+            h.level = h.ch.level;
             h.worn = worn;
             h.lookVersion++;
         }

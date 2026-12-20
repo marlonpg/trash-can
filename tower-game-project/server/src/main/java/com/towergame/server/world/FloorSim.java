@@ -2,7 +2,8 @@ package com.towergame.server.world;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
-import com.towergame.server.game.HeroStats;
+import com.towergame.server.game.Character;
+import com.towergame.server.game.Items;
 import com.towergame.server.game.MonsterType;
 import com.towergame.server.game.Rules;
 
@@ -22,8 +23,10 @@ import java.util.Random;
  *   "mobs" (replaceable, 20 Hz): [id, x, z, fx, fz, moving] of the monsters that moved lately
  *   "ev"   (ordered): what happened this tick, a list of {k: ...}:
  *          tele (a monster winds up an attack), hit (a monster is hurt), die (+ the XP it gave),
- *          hurt / heal / you (the hero's life and venom), dead (the hero), keydrop, key (taken)
- * Loot, gold and items are still rolled by the client (phase 3 moves them here).
+ *          hurt / heal / you (the hero's life and venom), dead (the hero), keydrop, key (taken),
+ *          drop (loot on the ground, rolled here), gone (loot taken)
+ * Loot is rolled and kept here; the client asks to pick it up ("pick", see World) and the server
+ * checks he stands next to it. His character (Character) only changes on the server.
  */
 public final class FloorSim {
     /** One floor of main.gd FLOORS (only the ones the server runs). */
@@ -42,6 +45,10 @@ public final class FloorSim {
     static final double KEY_DIST = 3.0, DOOR_DIST = 6.0;
     /** A monster that moved within this many seconds is in the "mobs" state. */
     static final double SEND_AFTER_CHANGE = 0.5;
+    /** How close he must be to loot to take it (pickup.gd magnet 3 m, main.gd PICK_DIST 1.8 m, + lag). */
+    static final double PICK_DIST = 3.6;
+    /** player.gd WEAR_PER_HIT: durability lost by a swing that hits. */
+    static final double WEAR_PER_HIT = 0.35;
 
     public static boolean runs(int floor) {
         return SPECS.containsKey(floor);
@@ -60,6 +67,13 @@ public final class FloorSim {
     double keyX, keyZ;
     double time;
     private int nextMobId = 1;
+    /** Loot on the ground: gold, potions, jewels, items, the secret chest, his remains. */
+    final Map<Integer, Drop> drops = new LinkedHashMap<>();
+    private int nextDropId = 1;
+    boolean secretFound;
+
+    /** data: the client's pickup data ({type, amount | jewel | item}). */
+    record Drop(int id, String type, JsonObject data, double x, double z) {}
     private final Map<Hero, JsonArray> events = new HashMap<>();
     /** Tests (and later bots) see what each hero is sent here; heroes without a connection are fine. */
     java.util.function.BiConsumer<Hero, String> tap;
@@ -114,6 +128,25 @@ public final class FloorSim {
         return m;
     }
 
+    /** His remains, if he died on this floor before: about as deep in the maze as he fell. */
+    void placeRemains(Hero h) {
+        Character c = h.ch;
+        if (!c.hasCorpse() || (int) Items.num(c.corpse, "floor", 0) != floor) return;
+        int target = (int) Items.num(c.corpse, "dist", 0);
+        int best = Integer.MAX_VALUE;
+        List<Maze.Cell> options = new ArrayList<>();
+        for (Maze.Cell cell : maze.cells()) {
+            int d = Math.abs(maze.distFromStart.getOrDefault(cell, 0) - target);
+            if (d < best) {
+                best = d;
+                options.clear();
+            }
+            if (d == best) options.add(cell);
+        }
+        Maze.Cell cell = options.get(rng.nextInt(options.size()));
+        addDrop("corpse", new JsonObject(), cell.x() + 1.2, cell.z() - 1.2, false);
+    }
+
     /** Where a hero arriving on this floor stands: the start cell (the client puts him on the steps). */
     double[] arrival() {
         return new double[] {maze.start.x(), maze.start.z()};
@@ -148,6 +181,9 @@ public final class FloorSim {
         JsonArray list = new JsonArray();
         for (Monster m : mobs.values()) if (!m.dead) list.add(mobInfo(m));
         o.add("mobs", list);
+        JsonArray loot = new JsonArray();
+        for (Drop d : drops.values()) loot.add(dropInfo(d));
+        o.add("drops", loot);
         o.addProperty("guardian", guardian.id);
         o.addProperty("hp", r2(h.hp));
         o.addProperty("max", r2(h.stats.maxHp()));
@@ -345,25 +381,44 @@ public final class FloorSim {
             h.fx = fx / len;
             h.fz = fz / len;
         }
+        boolean hit = false;
         for (Monster m : new ArrayList<>(mobs.values())) {
             if (m.dead) continue;
             double tx = m.x - h.x, tz = m.z - h.z;
             double d = Math.hypot(tx, tz);
             double reach = ATTACK_RANGE + m.radius() + REACH_SLACK;
             boolean front = d < 0.8 + REACH_SLACK || (tx * h.fx + tz * h.fz) / d > 0.2;
-            if (d <= reach && front && canReach(h, m, d)) strike(h, m, h.stats.damage());
+            if (d <= reach && front && canReach(h, m, d)) {
+                strike(h, m, h.stats.damage());
+                hit = true;
+            }
         }
+        if (hit) wear(h);
+    }
+
+    /** Every swing that connects wears the weapon (player.gd wear_weapon); broken = half damage. */
+    private void wear(Hero h) {
+        if (h.ch.wearWeapon(WEAR_PER_HIT)) {
+            h.stats = h.ch.heroStats();
+            h.charDirty = true;
+        }
+        h.invDirty = true;
     }
 
     /** Spinning strike (player.gd skill_spin): everything around the hero. */
     void skill(Hero h) {
         if (h.dead || h.effects.containsKey("stun") || time < h.nextSkill) return;
         h.nextSkill = time + SKILL_COOLDOWN * 0.9;
+        boolean hit = false;
         for (Monster m : new ArrayList<>(mobs.values())) {
             if (m.dead) continue;
             double d = Math.hypot(m.x - h.x, m.z - h.z);
-            if (d <= SKILL_RADIUS + m.radius() + REACH_SLACK && canReach(h, m, d)) strike(h, m, h.stats.damage() * SKILL_MULT);
+            if (d <= SKILL_RADIUS + m.radius() + REACH_SLACK && canReach(h, m, d)) {
+                strike(h, m, h.stats.damage() * SKILL_MULT);
+                hit = true;
+            }
         }
+        if (hit) wear(h);
     }
 
     private boolean canReach(Hero h, Monster m, double d) {
@@ -379,10 +434,12 @@ public final class FloorSim {
         }
     }
 
-    /** A red potion: 45% of his life back (the client counts the potions until phase 3). */
+    /** A red potion from his belt: 45% of his life back. */
     void potion(Hero h) {
-        if (h.dead || time < h.nextPotion || h.hp >= h.stats.maxHp()) return;
+        if (h.dead || time < h.nextPotion || h.hp >= h.stats.maxHp() || h.ch.potions <= 0) return;
         h.nextPotion = time + 0.4;
+        h.ch.potions--;
+        h.invDirty = true;
         double before = h.hp;
         h.hp = Math.min(h.stats.maxHp(), h.hp + h.stats.maxHp() * POTION_HEAL);
         JsonObject e = ev("heal");
@@ -456,6 +513,7 @@ public final class FloorSim {
             to(h, e);
             if (!h.dead) gainXp(h, xp);
         }
+        dropLoot(m);
         if (m == guardian) {
             keyOnGround = true;
             keyX = m.x;
@@ -467,30 +525,160 @@ public final class FloorSim {
         }
     }
 
-    /** game_state.gd add_xp on the server's copy of his character (the client does the same). */
+    /** game_state.gd add_xp: a level up heals him fully (player.gd add_xp). */
     private void gainXp(Hero h, long amount) {
-        JsonObject s = h.save;
-        if (s == null) return;  // brand new and never saved: his first save brings it in
-        int level = (int) HeroStatsNum.of(s, "level", 1);
-        long xp = (long) HeroStatsNum.of(s, "xp", 0) + amount;
-        int points = (int) HeroStatsNum.of(s, "points", 0);
-        int gained = 0;
-        while (xp >= Rules.xpToNext(level) && level < Rules.MAX_LEVEL) {
-            xp -= Rules.xpToNext(level);
-            level++;
-            gained++;
-            points += 5;
-        }
-        s.addProperty("xp", xp);
-        s.addProperty("level", level);
-        s.addProperty("points", points);
+        int gained = h.ch.addXp(amount);
+        h.invDirty = true;
         if (gained > 0) {
-            h.stats = HeroStats.from(s);
-            h.hp = h.stats.maxHp();  // a level up heals (player.gd add_xp)
-            h.level = level;
+            h.stats = h.ch.heroStats();
+            h.hp = h.stats.maxHp();
+            h.level = h.ch.level;
             h.lookVersion++;
+            h.charDirty = true;
             you(h);
         }
+    }
+
+    // ------------------------------------------------------------------ loot
+
+    /** main.gd _on_enemy_died: the monster's loot table, champions roll extra. */
+    private void dropLoot(Monster m) {
+        Hero h = nearestHero(m);
+        double mf = h != null ? h.ch.worn("mf") : 0;
+        String table = m.type.loot();
+        List<JsonObject> loot = new ArrayList<>(Items.rollLoot(m.level, rng, table, mf));
+        if (!m.champion.isEmpty()) {
+            loot.addAll(Items.rollLoot(m.level + 1, rng, "normal", mf + 50.0));
+            loot.addAll(Items.rollLoot(m.level + 1, rng, "normal", mf + 50.0));
+            if (rng.nextDouble() < 0.4) loot.add(Items.drop("jewel", "jewel", Items.rollJewel(m.level, rng, false)));
+        }
+        scatter(loot, m.x, m.z);
+        // Druaga-style secret: clear the whole floor and a chest appears far from you
+        if (!secretFound && mobs.values().stream().allMatch(o -> o.dead)) {
+            secretFound = true;
+            List<Maze.Cell> far = new ArrayList<>();
+            for (Maze.Cell c : maze.cells()) if (h == null || Math.hypot(c.x() - h.x, c.z() - h.z) > 8.0) far.add(c);
+            if (far.isEmpty()) far = maze.cells();
+            Maze.Cell c = far.get(rng.nextInt(far.size()));
+            addDrop("chest", new JsonObject(), c.x(), c.z(), false);
+        }
+    }
+
+    private void scatter(List<JsonObject> loot, double x, double z) {
+        for (JsonObject d : loot) {
+            double ox = (rng.nextDouble() * 2 - 1) * 1.2, oz = (rng.nextDouble() * 2 - 1) * 1.2;
+            double[] p = map.freeSpot(x + ox, z + oz, 0.3);
+            addDrop(Items.str(d, "type", "gold"), d, p[0], p[1], false);
+        }
+    }
+
+    Drop addDrop(String type, JsonObject data, double x, double z, boolean dropped) {
+        JsonObject d = data.deepCopy();
+        d.addProperty("type", type);
+        if (dropped) d.addProperty("dropped", true);
+        Drop drop = new Drop(nextDropId++, type, d, x, z);
+        drops.put(drop.id(), drop);
+        JsonObject e = ev("drop");
+        e.add("d", dropInfo(drop));
+        all(e);
+        return drop;
+    }
+
+    /** [id, type, x, z, data] */
+    private static JsonArray dropInfo(Drop d) {
+        JsonArray a = new JsonArray();
+        a.add(d.id());
+        a.add(d.type());
+        a.add(r2(d.x()));
+        a.add(r2(d.z()));
+        a.add(d.data());
+        return a;
+    }
+
+    /** He threw an item from his bag (or worn) on the ground: it lands in front of him. */
+    void dropItem(Hero h, JsonObject item) {
+        double[] p = map.freeSpot(h.x + h.fx * 1.3, h.z + h.fz * 1.3, 0.3);
+        addDrop("item", Items.itemDrop(item), p[0], p[1], true);
+    }
+
+    /**
+     * He wants loot `id`: he must be alive and next to it. Returns the message for him ("" for
+     * none), or null when it was refused without a word (too far, already gone).
+     */
+    String pick(Hero h, int id) {
+        Drop d = drops.get(id);
+        if (d == null || h.dead || Math.hypot(h.x - d.x(), h.z - d.z()) > PICK_DIST) return null;
+        Character c = h.ch;
+        String msg = "";
+        switch (d.type()) {
+            case "gold" -> {
+                long amount = (long) (Items.num(d.data(), "amount", 0) * (1.0 + c.worn("gold") / 100.0));
+                c.gold += amount;
+                msg = "+" + amount + " gold";
+            }
+            case "potion" -> {
+                if (c.potions < Character.MAX_POTIONS) {
+                    c.potions++;
+                    msg = "+1 potion";
+                } else {
+                    c.gold += 10;
+                    msg = "potion belt full: +10 gold";
+                }
+            }
+            case "jewel" -> c.addJewel(Items.str(d.data(), "jewel", "lapis"), 1);
+            case "item" -> {
+                if (!c.addToBag(d.data().getAsJsonObject("item").deepCopy()))
+                    return "Bag full (" + c.bagUsed() + "/" + Character.BAG_SIZE + ")";
+            }
+            case "chest" -> {
+                int ilvl = spec.lvlMax + 1;
+                List<JsonObject> loot = new ArrayList<>();
+                for (int i = 0; i < 3; i++) loot.addAll(Items.rollLoot(ilvl, rng, "normal", 0));
+                loot.add(Items.drop("jewel", "jewel", Items.rollJewel(ilvl, rng, false)));
+                removeDrop(d);
+                scatter(loot, d.x(), d.z());
+                return "";
+            }
+            case "corpse" -> {
+                Character.Recovery r = c.recoverCorpse();
+                h.stats = c.heroStats();
+                msg = "You recover your remains: " + r.items() + " items, " + r.gold() + " gold.";
+                removeDrop(d);
+                if (r.left() > 0) {
+                    msg += "\nYour bag is full: " + r.left() + " items stay here.";
+                    addDrop("corpse", new JsonObject(), d.x(), d.z(), true);
+                }
+                h.charDirty = true;
+                return msg;
+            }
+            default -> {
+                return null;
+            }
+        }
+        removeDrop(d);
+        h.charDirty = true;
+        return msg;
+    }
+
+    private void removeDrop(Drop d) {
+        drops.remove(d.id());
+        JsonObject e = ev("gone");
+        e.addProperty("id", d.id());
+        all(e);
+    }
+
+    /** How deep in the maze a spot is (cells from the start), for where his remains will lie. */
+    int cellDist(double x, double z) {
+        Maze.Cell best = null;
+        double bestD = Double.MAX_VALUE;
+        for (Maze.Cell c : maze.cells()) {
+            double d = Math.hypot(c.x() - x, c.z() - z);
+            if (d < bestD) {
+                bestD = d;
+                best = c;
+            }
+        }
+        return best == null ? 0 : maze.distFromStart.getOrDefault(best, 0);
     }
 
     // ------------------------------------------------------------------ the hero gets hurt
@@ -552,11 +740,22 @@ public final class FloorSim {
         if (fresh) you(h);
     }
 
+    /** Hardcore: everything he carries stays here (Character.die). */
     private void heroDies(Hero h) {
         h.dead = true;
         h.hp = 0;
         h.effects.clear();
-        to(h, ev("dead"));
+        Character.Death d = h.ch.die(floor, cellDist(h.x, h.z));
+        h.stats = h.ch.heroStats();
+        h.charDirty = true;
+        h.unsaved = true;
+        h.savedMs = 0;  // save it right away
+        JsonObject e = ev("dead");
+        e.addProperty("items", d.items());
+        e.addProperty("gold", d.gold());
+        e.addProperty("lost_old", d.lostOld());
+        e.addProperty("corpse", h.ch.hasCorpse());
+        to(h, e);
     }
 
     static double r2(double v) {

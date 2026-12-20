@@ -335,7 +335,7 @@ func attack() -> void:
 	if hit_any:
 		Juice.shake(0.12)
 		Juice.hitstop(0.025)  # a sliver of freeze: the blade "bites"
-	if hit_any and state.wear_weapon(WEAR_PER_HIT):
+	if hit_any and not net_attack.is_valid() and state.wear_weapon(WEAR_PER_HIT):  # (online: the server wears it)
 		weapon_broke.emit()
 
 
