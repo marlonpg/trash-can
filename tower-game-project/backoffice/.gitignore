@@ -2,3 +2,4 @@ data/backoffice.db
 data/backoffice.db-journal
 data/logs/
 __pycache__/
+data/versions/

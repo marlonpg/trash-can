@@ -3,14 +3,21 @@
 * concept  Claude Code + the LibreSprite MCP draws a pixel-art concept -> media/<id>/concept.png
 * model    Claude Code + the Blender MCP writes the item's builder in art/scripts/, exports
            assets/models/items/<model>.glb and its icon, then a preview runs
+* refine   the AI FORGE: the designer's next prompt ("blade longer") continues the same Claude Code session
+           (--resume), so Claude remembers what it built; then exports and previews like a model job
 * preview  Blender directly (no AI): the hero wearing the item -> media/<id>/preview_*.png
+
+Every finished model/refine job is kept as a VERSION (data/versions/<id>/<n>/: the .glb, icon, previews
+and the builder scripts), so the designer can compare and go back.
 * smoke    the game's headless smoke test (Godot)
 
 Every job writes a readable log to backoffice/data/logs/<job>.log.
 """
 
+import hashlib
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -35,6 +42,10 @@ GODOT = os.environ.get("GODOT_EXE", os.path.expandvars(
     r"\Godot_v4.8-stable_win64_console.exe"))
 CLAUDE = os.environ.get("CLAUDE_EXE") or shutil.which("claude") or ""
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+VERSIONS = store.DATA / "versions"
+SCRIPTS = [PROJECT / "art" / "scripts" / "build_items.py", PROJECT / "art" / "scripts" / "body_gear.py"]
+FORGE_TOOLS = ["mcp__blender", "Read", "Edit", "Write", "Glob", "Grep"]
+CARD_RE = re.compile(r"^\s*\**CARD\**:\s*(.+?)\s*$", re.M)
 
 _wake = threading.Event()
 _current = {"id": None, "proc": None}
@@ -115,17 +126,8 @@ def _run(job: dict) -> None:
                 ok, summary = False, "Claude finished but no concept.png was saved. " + summary
             if ok and item["status"] == "idea":
                 store.update(item["id"], {"status": "concept"})
-        elif job["kind"] == "model":
-            ok, summary, cost = _claude(_prompt("model", item, job["notes"]),
-                                        ["mcp__blender", "Read", "Edit", "Write", "Glob", "Grep"], say)
-            files = store.files_of(item)
-            if ok and not (files["glb"] and files["icon"]):
-                ok, summary = False, "Claude finished but the .glb or icon is missing. " + summary
-            if ok:
-                if item["status"] in ("idea", "concept"):
-                    store.update(item["id"], {"status": "modeled"})
-                say("\n== preview ==")
-                _preview(store.get(item["id"]), say)
+        elif job["kind"] in ("model", "refine"):
+            ok, summary, cost = _forge(job, item, say)
         elif job["kind"] == "preview":
             _preview(item, say)
             ok, summary = True, "previews rendered"
@@ -142,6 +144,172 @@ def _run(job: dict) -> None:
     _current.update(id=None, proc=None, killed=False)
     log.close()
     store.job_set(job_id, status=status, summary=summary[:2000], cost=cost, ended=time.time())
+
+
+# ------------------------------------------------------------------ the AI forge (model + refine, versions)
+
+def _forge(job: dict, item: dict, say) -> tuple:
+    """Builds or changes the item's model. A refine continues the Claude session that built it."""
+    session = store.last_session(item["id"]) if job["kind"] == "refine" else None
+    state = _state(item["id"])
+    ok, summary, cost, sid, used = False, "", 0.0, None, 0
+    if session:
+        note = ""
+        if state.get("restored"):
+            note = (f"Note: since your last change the designer went back to version {state['restored']}: the builder script "
+                    "and the exported files were restored to it. Continue from that version.\n")
+        say(f"(continuing Claude session {session[:8]}…)")
+        ok, summary, cost, sid, used = _claude_full(_prompt("refine", item, job["notes"]).replace("{restored}", note),
+                                               FORGE_TOOLS, say, resume=session)
+        if not ok and not used:
+            say("\nCould not continue that session: starting a fresh one.\n")
+            session = None
+    if not session:
+        notes = job["notes"]
+        if job["kind"] == "refine":
+            notes = "The model exists already: CHANGE it as the designer asks: " + notes
+        ok, summary, cost2, sid, used = _claude_full(_prompt("model", item, notes), FORGE_TOOLS, say)
+        cost += cost2
+    files = store.files_of(item)
+    if ok and not (files["glb"] and files["icon"]):
+        ok, summary = False, "Claude finished but the .glb or icon is missing. " + summary
+    card = None
+    m = CARD_RE.findall(summary or "")
+    if m:
+        card = m[-1].strip().strip('"')[:300]
+        summary = CARD_RE.sub("", summary).strip()
+    fields = {"session": sid, "suggest": card}
+    if ok:
+        if item["status"] in ("idea", "concept"):
+            store.update(item["id"], {"status": "modeled"})
+        say("\n== preview ==")
+        _preview(store.get(item["id"]), say)
+        fields["version"] = _snapshot(store.get(item["id"]), job, summary, cost)
+        say(f"saved as version {fields['version']}")
+    store.job_set(job["id"], **fields)
+    return ok, summary, cost
+
+
+def _sha(p: Path):
+    return hashlib.sha1(p.read_bytes()).hexdigest() if p.exists() else None
+
+
+def _state(item_id: str) -> dict:
+    p = VERSIONS / item_id / "state.json"
+    return json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
+
+
+def _set_state(item_id: str, state: dict) -> None:
+    (VERSIONS / item_id).mkdir(parents=True, exist_ok=True)
+    (VERSIONS / item_id / "state.json").write_text(json.dumps(state), encoding="utf-8")
+
+
+def _files(item: dict) -> dict:
+    """Where an item's art lives now -> its name inside a version folder."""
+    media = store.MEDIA / item["id"]
+    return {store.MODELS / f"{item['model']}.glb": "model.glb", store.ICONS / f"{item['model']}.png": "icon.png",
+            media / "preview_game.png": "preview_game.png", media / "preview_front.png": "preview_front.png"}
+
+
+def _snapshot(item: dict, job: dict, summary: str, cost: float) -> int:
+    base = VERSIONS / item["id"]
+    n = max([int(p.name) for p in base.glob("*") if p.name.isdigit()] or [0]) + 1
+    out = base / str(n)
+    (out / "scripts").mkdir(parents=True, exist_ok=True)
+    for src, name in _files(item).items():
+        if src.exists():
+            shutil.copy2(src, out / name)
+    for s in SCRIPTS:
+        if s.exists():
+            shutil.copy2(s, out / "scripts" / s.name)
+    meta = {"n": n, "job": job["id"], "kind": job["kind"], "prompt": job["notes"], "summary": summary, "cost": cost,
+            "at": time.time(), "model": item["model"], "scripts": {s.name: _sha(s) for s in SCRIPTS}}
+    (out / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")
+    _set_state(item["id"], {"current": n})
+    return n
+
+
+def versions_of(item_id: str) -> dict:
+    base = VERSIONS / item_id
+    out = []
+    for p in sorted((p for p in base.glob("*") if p.name.isdigit()), key=lambda p: int(p.name)):
+        try:
+            meta = json.loads((p / "meta.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        meta["files"] = sorted(f.name for f in p.iterdir() if f.is_file() and f.name != "meta.json")
+        meta.pop("scripts", None)
+        out.append(meta)
+    return {"versions": out, "current": _state(item_id).get("current")}
+
+
+def restore(item_id: str, n: int) -> dict:
+    """Back to version n: its model, icon, previews and builder scripts. Refused if art/scripts changed since the
+    current version (another item's job or a hand edit): restoring the whole files would undo that work."""
+    item = store.get(item_id)
+    if not item:
+        raise ValueError("no such item")
+    if any(j["status"] in ("queued", "running") for j in store.jobs(item_id)):
+        raise ValueError("wait for the job of this item to finish")
+    base = VERSIONS / item_id
+    state = _state(item_id)
+    src = base / str(n)
+    if not (src / "meta.json").exists():
+        raise ValueError(f"no version {n}")
+    cur = state.get("current")
+    if cur == n:
+        return versions_of(item_id)
+    if cur:
+        cur_meta = json.loads((base / str(cur) / "meta.json").read_text(encoding="utf-8"))
+        changed = [s.name for s in SCRIPTS if cur_meta["scripts"].get(s.name) != _sha(s)]
+        if changed:
+            raise ValueError(f"art/scripts ({', '.join(changed)}) changed since version {cur} (another item's AI job or a "
+                             "hand edit): going back would undo that. Ask the AI to change it back instead.")
+    meta = json.loads((src / "meta.json").read_text(encoding="utf-8"))
+    for dst, name in _files({**item, "model": meta.get("model", item["model"])}).items():
+        if (src / name).exists():
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(src / name, dst)   # (a new mtime: Godot reimports it, browsers fetch it again)
+    for s in SCRIPTS:
+        if (src / "scripts" / s.name).exists():
+            shutil.copyfile(src / "scripts" / s.name, s)
+    _set_state(item_id, {"current": n, "restored": n})
+    return versions_of(item_id)
+
+
+STEPS = {"mcp__blender__execute_blender_code": "Working in Blender", "mcp__blender__render_preview": "Looking at a render",
+         "mcp__blender__export_glb": "Exporting the model", "mcp__blender__save_blend": "Saving the .blend",
+         "mcp__blender__reset_scene": "Clearing the scene", "mcp__blender__get_scene_info": "Checking the scene",
+         "mcp__blender__blender_status": "Connecting to Blender", "Read": "Reading", "Edit": "Writing the builder",
+         "Write": "Writing the builder", "Glob": "Studying other items", "Grep": "Studying other items"}
+
+
+def step_of(job_id: int) -> dict:
+    """What a running job is doing now (for the forge's live line): the last tool, the last thing Claude said."""
+    p = log_path(job_id)
+    if not p.exists():
+        return {"step": "Starting", "said": "", "tools": 0}
+    text = p.read_text(encoding="utf-8", errors="replace")
+    lines = [ln for ln in text.splitlines() if ln.strip()]
+    step, said = "Thinking", ""
+    tools = sum(1 for ln in lines if ln.startswith("» "))
+    for ln in reversed(lines):
+        if ln.startswith("== preview"):
+            step = "Rendering the previews"
+            break
+        if ln.startswith("» "):
+            name = ln[2:].split(" ", 1)[0]
+            step = STEPS.get(name, name.replace("mcp__blender__", "Blender: "))
+            if name == "Read":
+                m = re.search(r'"file_path": "([^"]+)"', ln)
+                if m:
+                    step += " " + m.group(1).replace("\\\\", "/").split("/")[-1]
+            break
+    for ln in reversed(lines):
+        if not ln.startswith(("» ", "  ! ", "$ ", "(", "==", "saved", "blender:")):
+            said = ln.strip()[:240]
+            break
+    return {"step": step, "said": said, "tools": tools}
 
 
 # ------------------------------------------------------------------ Claude Code
@@ -174,12 +342,20 @@ def _prompt(kind: str, item: dict, notes: str) -> str:
     return text
 
 
-def _claude(prompt: str, allowed: list, say) -> tuple:
+def _claude(prompt: str, allowed: list, say, resume: str | None = None) -> tuple:
+    """Runs Claude Code headless: (ok, result, cost). The forge uses _claude_full (+ session id, tools used)."""
+    return _claude_full(prompt, allowed, say, resume)[:3]
+
+
+def _claude_full(prompt: str, allowed: list, say, resume: str | None = None) -> tuple:
     if not tools()["claude"]:
         raise RuntimeError("Claude Code CLI not found (install it or set CLAUDE_EXE)")
     cmd = [CLAUDE, "-p", "--output-format", "stream-json", "--verbose",
            "--mcp-config", str(REPO / ".mcp.json"), "--strict-mcp-config",
-           "--permission-mode", "acceptEdits", "--allowedTools", *allowed]
+           "--permission-mode", "acceptEdits"]
+    if resume:
+        cmd += ["--resume", resume]
+    cmd += ["--allowedTools", *allowed]
     say("$ claude -p (allowed: %s)\n" % ", ".join(allowed))
     proc = subprocess.Popen(cmd, cwd=REPO, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                             stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace",
@@ -187,7 +363,7 @@ def _claude(prompt: str, allowed: list, say) -> tuple:
     _current["proc"] = proc
     proc.stdin.write(prompt)
     proc.stdin.close()
-    result, ok, cost = "", False, 0.0
+    result, ok, cost, session, used = "", False, 0.0, None, 0
     for line in proc.stdout:
         line = line.strip()
         if not line:
@@ -198,11 +374,13 @@ def _claude(prompt: str, allowed: list, say) -> tuple:
             say(line)
             continue
         t = msg.get("type")
+        session = msg.get("session_id") or session
         if t == "assistant":
             for part in msg.get("message", {}).get("content", []):
                 if part.get("type") == "text" and part["text"].strip():
                     say(part["text"])
                 elif part.get("type") == "tool_use":
+                    used += 1
                     say("» %s %s" % (part["name"], _short(part.get("input"))))
         elif t == "user":
             for part in msg.get("message", {}).get("content", []):
@@ -214,7 +392,7 @@ def _claude(prompt: str, allowed: list, say) -> tuple:
             cost = float(msg.get("total_cost_usd") or 0.0)
             say("\n== result (%s, $%.2f) ==\n%s" % ("ok" if ok else msg.get("subtype"), cost, result))
     proc.wait()
-    return ok and proc.returncode == 0, result, cost
+    return ok and proc.returncode == 0, result, cost, session, used
 
 
 def _short(value, limit: int = 160) -> str:

@@ -32,4 +32,7 @@ Rules
 - Only edit files in tower-game-project/art/scripts/ and the exported .glb/.png above.
 - Do NOT edit scripts/*.gd, data/items.json or the backoffice, and do not commit.
 - Keep it light: aim for under ~1500 triangles (weapons/helmets) or ~3000 (body gear).
-Finish with a short summary: what you built, its size, and anything the designer should know.
+The designer sees your final message in the studio's forge, next to the renders: finish with a short
+summary (2-4 sentences, plain words: what you built, its size, anything the designer should know), then
+one last line with a line of flavour text for the in-game item card (dark, evocative, under 140 characters):
+CARD: <the line>

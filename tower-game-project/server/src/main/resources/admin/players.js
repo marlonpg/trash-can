@@ -86,15 +86,19 @@ async function plOpen(id) {
 }
 
 /** Sends an action: asks why (it goes to the log), then shows the player again. */
-async function plAct(action, params = {}, question = "Why? (it goes to the support log)") {
-  const by = $("pBy").value.trim();
-  if (!by) {
-    status("Write your name first (top right, \"You are\"): it goes to the support log.", true);
-    $("pBy").focus();
-    return;
-  }
-  const reason = prompt(question);
-  if (reason == null) return;
+async function plAct(action, params = {}, question = "Why? (it goes to the support log)", extra = []) {
+  let by = $("pBy").value.trim();
+  const danger = ["ban", "remove_item", "kick", "gold", "jewels"].includes(action) && !(params.amount > 0);
+  const f = await uiDialog({title: question.split(":")[0].replace(/\?$/, ""), text: question.includes(":") ? "" : question,
+    ok: "Do it", danger, fields: [
+      ...extra,
+      ...(by ? [] : [{id: "by", label: "Your name", hint: "Goes to the support log with every change (kept on this PC)", required: true}]),
+      {id: "reason", label: "Why?", type: "textarea", rows: 3, required: true, placeholder: "e.g. lost it to a bug on floor 3 (ticket #123)",
+        hint: "Goes to the support log" + (action === "ban" ? "; the player sees it" : ""), check: (v) => v.length < 3 ? "At least 3 letters." : v.length > 300 ? "At most 300." : ""}]});
+  if (!f) return;
+  if (f.by) { by = f.by; $("pBy").value = by; localStorage.setItem("towerSupportName", by); }
+  const reason = f.reason;
+  for (const x of extra) params[x.id] = f[x.id];
   try {
     const r = await api("players/" + plId, {method: "POST", body: JSON.stringify({action, by, reason, ...params})});
     plData = r;
@@ -163,8 +167,9 @@ function plDraw() {
       : el("span", {}, el("button", {class: "danger", onclick: () => plAct("ban", {hours: +hours.value}, "Ban: why? (the player sees it)")}, "Ban"), " ", hours),
     el("button", {title: "For a player who lost their password: set a new one and tell them through a channel you trust",
       onclick: () => {
-        const pw = prompt("New password for " + p.username + " (6 to 64 characters):");
-        if (pw) plAct("password", {password: pw}, "Why a new password? (the password itself is never logged)");
+        plAct("password", {}, "New password for " + p.username + ": why? (the password itself is never logged)",
+          [{id: "password", label: "New password", type: "password", required: true, hint: "6 to 64 characters; tell the player through a channel you trust",
+            check: (v) => v.length < 6 || v.length > 64 ? "6 to 64 characters." : ""}]);
       }}, "New password")));
   v.append(acc);
 

@@ -65,7 +65,7 @@ async function loadFloors(select) {
 }
 
 async function openFloor(n) {
-  if (dirty && !confirm("Drop the changes you didn't save?")) {
+  if (dirty && !(await uiConfirm("You have changes on this floor that aren't saved. Drop them?", {title: "Unsaved changes", ok: "Drop them", danger: true}))) {
     $("floor").value = floorN;
     return;
   }
@@ -158,10 +158,10 @@ async function addSeeds(count, replace = false) {
   } catch (e) { status(e.message, true); }
 }
 
-function generateMaps() {
+async function generateMaps() {
   const hand = (def.variants || []).filter((v) => v.map).length;
-  if (def.variants && def.variants.length && !confirm("Replace the " + def.variants.length + " maps of this floor with 10 new seeds?" +
-      (hand ? ` (${hand} hand-made map(s) will be lost)` : ""))) return;
+  if (def.variants && def.variants.length && !(await uiConfirm("Replace the " + def.variants.length + " maps of this floor with 10 new seeds?" +
+      (hand ? ` ${hand} hand-made map(s) will be lost.` : ""), {title: "New seeds", ok: "Replace them", danger: hand > 0}))) return;
   addSeeds(10, true);
 }
 
@@ -176,8 +176,8 @@ function duplicateMap() {
   showMap(def.variants.length - 1);
 }
 
-function removeMap() {
-  if (cur < 0 || !confirm("Remove map " + (cur + 1) + " from this floor?")) return;
+async function removeMap() {
+  if (cur < 0 || !(await uiConfirm("Remove map " + (cur + 1) + " from this floor?", {title: "Remove a map", ok: "Remove", danger: true}))) return;
   grid = null;
   def.variants.splice(cur, 1);
   if (!def.variants.length) delete def.variants;
@@ -741,7 +741,7 @@ $("btnPreview").onclick = async () => {
 };
 $("btnBake").onclick = async () => {
   const v = V();
-  if (!confirm((v ? "Turn map " + (cur + 1) : "Turn this random roll") + " into a hand-made map you can paint? Monsters in the random packs still vary.")) return;
+  if (!(await uiConfirm((v ? "Turn map " + (cur + 1) : "Turn this random roll") + " into a hand-made map you can paint? Monsters in the random packs still vary.", {title: "Make it hand-made", ok: "Make hand-made"}))) return;
   try {
     const d = await api("bake", {method: "POST", body: JSON.stringify({n: floorN, def: mergedDef(), seed})});
     if (v) {
@@ -756,12 +756,13 @@ $("btnBake").onclick = async () => {
     status("Hand-made now: paint it, then Save to game.");
   } catch (e) { status(e.message, true); }
 };
-$("btnNew").onclick = () => {
-  const size = prompt("Size of the new map in metres (width x height, 16 to 200):", "48x48");
+$("btnNew").onclick = async () => {
+  const size = await uiDialog({title: "New blank map", text: "An empty hand-made map: forest around an open clearing, with the start and the stairs placed. Size in metres.",
+    ok: "Create", fields: [
+      {id: "w", label: "Width (m)", type: "number", value: 48, min: 16, max: 200, required: true, check: (v) => v < 16 || v > 200 ? "16 to 200" : ""},
+      {id: "h", label: "Height (m)", type: "number", value: 48, min: 16, max: 200, required: true, check: (v) => v < 16 || v > 200 ? "16 to 200" : ""}]});
   if (!size) return;
-  const m = size.match(/(\d+)\s*[x×*, ]\s*(\d+)/);
-  if (!m) return status("Write it like 48x48", true);
-  const w = clamp(+m[1], 16, 200), h = clamp(+m[2], 16, 200);
+  const w = clamp(size.w, 16, 200), h = clamp(size.h, 16, 200);
   const p = 2, cols = w * p, rows = h * p;
   const g = new Uint8Array(cols * rows);           // forest, with an open clearing in the middle
   for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++)
@@ -791,7 +792,7 @@ $("btnSave").onclick = async () => {
   } catch (e) { status("Not saved: " + e.message, true); }
 };
 $("btnReset").onclick = async () => {
-  if (!confirm("Forget every edit of floor " + floorN + " and go back to the floor that ships with the game?")) return;
+  if (!(await uiConfirm("Forget every edit of floor " + floorN + " and go back to the floor that ships with the game?", {title: "Reset floor " + floorN, ok: "Reset", danger: true}))) return;
   try {
     const r = await api("floors/" + floorN, {method: "DELETE"});
     fitNext = true;

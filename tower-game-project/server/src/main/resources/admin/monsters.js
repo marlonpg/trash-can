@@ -76,7 +76,7 @@ function buildMonsterList() {
 
 async function selectMonster(id, force = false) {
   if (!force && id === mId) return;
-  if (mDirty && !confirm("Drop the changes you didn't save to " + mId + "?")) return;
+  if (mDirty && !(await uiConfirm("You have changes to " + mId + " that aren't saved. Drop them?", {title: "Unsaved changes", ok: "Drop them", danger: true}))) return;
   if (mUnsaved && id !== mId) { mUnsaved = false; mList = mList.filter((m) => !m.unsaved); }
   const r = await api("monsters/" + encodeURIComponent(id));
   mId = id;
@@ -435,20 +435,20 @@ $("mLevel").oninput = () => { clearTimeout(mTimer); mTimer = setTimeout(refreshN
 
 // ------------------------------------------------------------------ actions
 
-function askNewId(base) {
-  const id = prompt("Id of the new monster (lowercase letters, digits, _), e.g. ant_queen:", base ? base + "_2" : "");
-  if (!id) return null;
-  if (!/^[a-z][a-z0-9_]{1,31}$/.test(id)) { status("The id must be 2-32 lowercase letters, digits or _, starting with a letter.", true); return null; }
-  if (mList.some((m) => m.id === id)) { status("There is already a monster " + id + ".", true); return null; }
-  return id;
-}
-
-function startNew(copyName) {
-  if (mDirty && !confirm("Drop the changes you didn't save to " + mId + "?")) return;
-  const id = askNewId(mId);
-  if (!id) return;
+async function startNew(copyName) {
+  if (!mDef) return;
+  if (mDirty && !(await uiConfirm("You have changes to " + mId + " that aren't saved. Drop them?", {title: "Unsaved changes", ok: "Drop them", danger: true}))) return;
+  const r = await uiDialog({title: copyName ? `Duplicate ${mDef.name}` : "New monster",
+    text: copyName ? "A copy with its own id: tune it, then Save to game." : `It starts as a copy of ${mDef.name} (its model, attacks and stats): tune it, then Save to game.`,
+    ok: copyName ? "Duplicate" : "Create", fields: [
+      {id: "id", label: "Id", value: mId + "_2", required: true, hint: "Lowercase letters, digits, _ (maps and saves refer to it by this). E.g. ant_queen",
+        pattern: /^[a-z][a-z0-9_]{1,31}$/, patternMsg: "2-32 lowercase letters, digits or _, starting with a letter.",
+        check: (v) => mList.some((m) => m.id === v) ? "There is already a monster " + v + "." : ""},
+      {id: "name", label: "Name", value: copyName ? mDef.name + " (copy)" : "", placeholder: "Shown over its head", required: true}]});
+  if (!r) return;
+  const id = r.id;
   const d = JSON.parse(JSON.stringify(mDef));
-  d.name = copyName ? d.name + " (copy)" : prompt("Its name (shown over its head):", "") || id;
+  d.name = r.name || id;
   mList = mList.filter((m) => !m.unsaved);
   mId = id;
   mDef = d;
@@ -486,7 +486,8 @@ $("mReset").onclick = async () => {
     return openMonsters();
   }
   const builtIn = mInfo.builtIn;
-  if (!confirm(builtIn ? `Put ${mDef.name} back as it is in the build (forget the studio's edits)?` : `Remove ${mDef.name} from the game?`)) return;
+  if (!(await uiConfirm(builtIn ? `Put ${mDef.name} back as it is in the build (forget the studio's edits)?` : `Remove ${mDef.name} from the game?`,
+    {title: builtIn ? "Reset " + mDef.name : "Remove " + mDef.name, ok: builtIn ? "Reset" : "Remove", danger: true}))) return;
   try {
     await api("monsters/" + encodeURIComponent(mId), {method: "DELETE"});
     mDirty = false;

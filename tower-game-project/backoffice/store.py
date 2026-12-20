@@ -74,6 +74,11 @@ def init() -> None:
             id INTEGER PRIMARY KEY AUTOINCREMENT, item_id TEXT, kind TEXT NOT NULL, notes TEXT DEFAULT '',
             status TEXT NOT NULL, summary TEXT DEFAULT '', cost REAL DEFAULT 0,
             created REAL, started REAL, ended REAL)""")
+        for col in ("session TEXT", "version INTEGER", "suggest TEXT"):  # the AI forge (added later)
+            try:
+                c.execute(f"ALTER TABLE jobs ADD COLUMN {col}")
+            except sqlite3.OperationalError:
+                pass
         # jobs still "running" when the server stopped never finished
         c.execute("UPDATE jobs SET status='failed', summary='server stopped' WHERE status IN ('queued','running')")
         if c.execute("SELECT COUNT(*) FROM items").fetchone()[0] == 0:
@@ -301,6 +306,14 @@ def jobs(item_id=None, limit: int = 30) -> list:
         else:
             rows = c.execute("SELECT * FROM jobs ORDER BY id DESC LIMIT ?", (limit,))
         return [dict(r) for r in rows]
+
+
+def last_session(item_id: str) -> str | None:
+    """The Claude Code session that last built this item (the forge continues it)."""
+    with _lock, _conn() as c:
+        r = c.execute("SELECT session FROM jobs WHERE item_id=? AND kind IN ('model','refine') AND status='done' "
+                      "AND session IS NOT NULL ORDER BY id DESC LIMIT 1", (item_id,)).fetchone()
+    return r[0] if r else None
 
 
 def next_queued() -> dict | None:

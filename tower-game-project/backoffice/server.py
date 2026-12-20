@@ -23,7 +23,7 @@ import store  # noqa: E402
 
 STATIC = store.HERE / "static"
 # read-only file roots the UI may load (3D models, icons, media)
-ROOTS = {"game": store.PROJECT / "assets", "media": store.MEDIA}
+ROOTS = {"game": store.PROJECT / "assets", "media": store.MEDIA, "versions": store.DATA / "versions"}
 MAX_UPLOAD = 8 * 1024 * 1024
 STUDIO = "http://localhost:7780/admin/#items"
 mimetypes.add_type("model/gltf-binary", ".glb")
@@ -117,8 +117,12 @@ class Handler(BaseHTTPRequestHandler):
                 model = q.get("model", [api[1]])[0]
                 if not store.ID_RE.match(api[1]) or not store.ID_RE.match(model):
                     return self._error(400, "bad id")
+                js = store.jobs(api[1], 40)
+                for j in js:
+                    if j["status"] == "running":
+                        j.update(jobs.step_of(j["id"]))
                 return self._json({"files": store.files_of({"id": api[1], "model": model}), "tools": jobs.tools(),
-                                   "jobs": store.jobs(api[1], 15)})
+                                   "jobs": js, **jobs.versions_of(api[1])})
             if api == ["jobs"]:
                 return self._json(store.jobs(q.get("item", [None])[0]))
             if len(api) == 3 and api[0] == "jobs" and api[2] == "log":
@@ -157,10 +161,13 @@ class Handler(BaseHTTPRequestHandler):
                     if it["status"] == "idea":
                         store.update(item_id, {"status": "concept"})
                     return self._json(store.get(item_id))
-                if action in ("concept", "model", "preview"):
-                    if action != "preview" and any(j["status"] in ("queued", "running") and j["kind"] == action
+                if action == "restore":
+                    return self._json(jobs.restore(item_id, int(data.get("version", 0))))
+                if action in ("concept", "model", "refine", "preview"):
+                    same = ("model", "refine") if action in ("model", "refine") else (action,)
+                    if action != "preview" and any(j["status"] in ("queued", "running") and j["kind"] in same
                                                    for j in store.jobs(item_id)):
-                        return self._error(409, f"a {action} job is already waiting for this item")
+                        return self._error(409, "the AI is still working on this item: wait for it (or cancel it)")
                     notes = str(data.get("notes", ""))
                     return self._json({"job": jobs.submit(item_id, action, notes)}, 202)
             if api == ["game-data", "monsters"]:

@@ -18,6 +18,7 @@ Python 3.11+ standard library only, nothing to install. It only listens on `127.
 |---|---|---|
 | **Generate concept (AI)** | Claude draws a 128 px pixel-art concept → `media/<id>/concept.png` | Claude Code + LibreSprite MCP |
 | **Upload concept** | your own PNG → `media/<id>/concept.png` | |
+| **✦ Forge it / Send** (the AI Forge) | the first message builds the model (below); each next one is a *refine* job that continues the same Claude Code session (`--resume <session>`, prompt `prompts/refine.md`). Every finished build is a version in `data/versions/<id>/<n>/` (model, icon, previews, a copy of `build_items.py`/`body_gear.py`, `meta.json`); **Go back** restores one (refused if `art/scripts` changed since the version in use). Claude's last line `CARD: ...` becomes the suggested item-card text | Claude Code + Blender MCP |
 | **Build 3D model (AI)** | Claude reads `art/README.md`, writes the item's builder in `art/scripts/build_items.py` (weapons, helmets) or `body_gear.py` (armor, gloves, pants, boots, jewelry), exports `assets/models/items/<model>.glb` and the inventory icon, then the previews run | Claude Code + Blender MCP |
 | **Re-render previews** | the hero wearing it (game camera + front) → `media/<id>/preview_*.png` | Blender (no AI) |
 | **Run smoke test** | the game's headless test suite | Godot |
@@ -60,7 +61,8 @@ Jobs run one at a time (they share Blender). Sets and slots come from `scripts/g
 
 `GET /api/meta` (tools) · `GET /api/items` (the catalog, for Import drafts) ·
 `GET /api/art/<id>?model=<model>` (its art files and jobs) ·
-`POST /api/items/<id>/{concept|model|preview}` (body `{"item": {...}, "notes": "..."}`) ·
+`POST /api/items/<id>/{concept|model|refine|preview}` (body `{"item": {...}, "notes": "..."}`) ·
+`POST /api/items/<id>/restore` (body `{"version": n}`) · `GET /versions/<id>/<n>/<file>` ·
 `POST /api/items/<id>/sync` (body `{"item": {...}}`) · `POST /api/items/<id>/concept-upload` (PNG body) ·
 `GET /api/jobs?item=<id>` · `GET /api/jobs/<n>/log` · `POST /api/jobs/<n>/cancel` · `POST /api/jobs/smoke` ·
 `POST /api/game-data/items` (body: the studio's `items/export`) · `POST /api/game-data/monsters` (body `{"monsters": [...]}`) ·

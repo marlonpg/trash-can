@@ -60,10 +60,18 @@ Items are data: `data/items.json` (what the game loads, `GameData.ITEM_BASES`) a
   would turn the ones in bags into another item (`Items.fixItem`); a draft can be deleted.
 - Fields: name, slot, model, set (armor pieces), min. level, damage multiplier (weapons) or base armor, the body
   parts it hides, the description of the item card; the art brief and notes for the art.
-- **Art** (through the local helper, one job at a time, each with its log and cost): *Generate concept (AI)*
-  (LibreSprite), *Upload concept*, *Build 3D model (AI)* (Blender: the builder in `art/scripts`, the `.glb` and the
-  icon, then previews), *Re-render previews* (the hero wearing it, game camera and front). Feedback for the next job
-  goes in the line above the buttons. The prompts are `backoffice/prompts/*.md`.
+- **New item**: a dialog (slot, name, id, how it looks) that can start the AI forge right away.
+- **AI Forge** (through the local helper, on this PC): a conversation with Claude Code + the Blender MCP. The first
+  message builds the model from the art brief (the builder in `art/scripts`, the `.glb`, the icon, the renders on the
+  hero); every next one ("blade longer, darker wood", or a quick chip) **continues the same Claude session**
+  (`--resume`), so it changes what it built instead of starting over. While it works the thread shows what it is
+  doing (live); each result is a **version** (its renders, icon and model, kept in `backoffice/data/versions/`):
+  view any version in 3D on the stage, **go back** to one (its builder script comes back too; refused when another
+  item's job changed `art/scripts` since), or **start over** in a new session. Claude also suggests the item card's
+  text ("Use it"). Also: concept art (AI, LibreSprite), upload a concept, re-render previews. Each run shows its
+  time and cost (a first build was about 1 min and $0.50; a change about 1 min and $0.90). The prompts are
+  `backoffice/prompts/{model,refine,concept}.md`.
+- **Put in the game** shows a checklist first (card text, model, icon, whether the model ships in the build).
 - The preview: its 3D model, icon, concept and previews; its numbers at a level (damage or armor per rarity,
   durability, sell / buy price), its share of the random drops, the floors where it drops, and the other items of
   its slot side by side.

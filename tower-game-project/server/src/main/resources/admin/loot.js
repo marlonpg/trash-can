@@ -342,7 +342,7 @@ $("lSave").onclick = async () => {
 };
 
 $("lReset").onclick = async () => {
-  if (!confirm("Forget the studio's loot rules and use the build's (data/loot.json)?")) return;
+  if (!(await uiConfirm("Forget the studio's loot rules and use the build's (data/loot.json)?", {title: "Reset the loot rules", ok: "Reset", danger: true}))) return;
   try {
     const r = await api("loot", {method: "DELETE"});
     lootInfo = r;

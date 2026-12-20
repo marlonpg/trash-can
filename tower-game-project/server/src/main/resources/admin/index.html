@@ -3,20 +3,20 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tower Studio — map editor, monsters, items</title>
+<title>Tower Studio</title>
 <link rel="stylesheet" href="editor.css">
 <script type="module" async src="https://ajax.googleapis.com/ajax/libs/model-viewer/3.5.0/model-viewer.min.js"></script>
 </head>
 <body>
 <header id="studio">
-  <b>Tower Studio</b>
+  <b class="brand"><span class="logo">◆</span> Tower Studio</b>
   <nav id="tabs">
-    <button data-tab="maps" class="tab on" title="The floors: maps, monster packs, chests, props, lights (the map editor)">Maps</button>
-    <button data-tab="monsters" class="tab" title="Create and tune monsters: stats, attacks, venom, drops">Monsters</button>
-    <button data-tab="items" class="tab" title="The item workshop: weapons, armor, jewelry; their art (AI, on this PC) and stats">Items</button>
-    <button data-tab="loot" class="tab" title="Loot tables, jewel drop rates, upgrade chances, and a drop simulator">Loot</button>
-    <button data-tab="players" class="tab" title="Support: find a player, see their character, give back what they lost, kick, ban (all logged)">Players</button>
-    <button data-tab="live" class="tab" title="Who is online and where, the game loop's health, refused and missed swings, errors">Live</button>
+    <button data-tab="maps" class="tab on" title="The floors: maps, monster packs, chests, props, lights (the map editor)"><span class="tab-ic">▦</span>Maps</button>
+    <button data-tab="monsters" class="tab" title="Create and tune monsters: stats, attacks, venom, drops"><span class="tab-ic">☠</span>Monsters</button>
+    <button data-tab="items" class="tab" title="The item workshop: weapons, armor, jewelry; their art (AI, on this PC) and stats"><span class="tab-ic">⚔</span>Items</button>
+    <button data-tab="loot" class="tab" title="Loot tables, jewel drop rates, upgrade chances, and a drop simulator"><span class="tab-ic">✦</span>Loot</button>
+    <button data-tab="players" class="tab" title="Support: find a player, see their character, give back what they lost, kick, ban (all logged)"><span class="tab-ic">☺</span>Players</button>
+    <button data-tab="live" class="tab" title="Who is online and where, the game loop's health, refused and missed swings, errors"><span class="tab-ic">◉</span>Live</button>
   </nav>
   <span id="status"></span>
 </header>
@@ -198,6 +198,7 @@
 </div>
 
 <script src="editor.js"></script>
+<script src="ui.js"></script>
 <script src="studio.js"></script>
 <script src="monsters.js"></script>
 <script src="items.js"></script>
