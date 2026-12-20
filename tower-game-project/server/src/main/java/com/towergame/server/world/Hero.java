@@ -29,6 +29,10 @@ public final class Hero {
     public double moveBudget = 2.0;
     public long lastMoveMs;
     public long lastCorrectionMs;
+    /** When he last changed zone: steps sent before he knew are dropped quietly, not corrected. */
+    public long zoneChangedMs;
+    /** Where he stood in the zone he left (NaN: he came from nowhere, e.g. a login). */
+    public double oldX = Double.NaN, oldZ = Double.NaN;
 
     /** His character: owned by the server, the client only asks for actions (World.onAct). */
     public com.towergame.server.game.Character ch = new com.towergame.server.game.Character();

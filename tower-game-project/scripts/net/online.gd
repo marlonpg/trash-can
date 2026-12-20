@@ -115,14 +115,17 @@ func enter_tower(floor_num: int) -> void:
 
 
 ## On a floor the server runs: a swing toward `aim`, the spin, a potion, taking the key.
-func attack(aim: Vector3) -> void:
+## Each carries where the hero stands, so the server swings from there (it checks it like a step).
+func attack(aim: Vector3, pos: Vector3, moving: bool) -> void:
 	if logged:
-		net.send({"type": "attack", "fx": snappedf(aim.x, 0.01), "fz": snappedf(aim.z, 0.01)})
+		net.send({"type": "attack", "fx": snappedf(aim.x, 0.01), "fz": snappedf(aim.z, 0.01),
+			"x": snappedf(pos.x, 0.01), "z": snappedf(pos.z, 0.01), "m": moving})
 
 
-func skill() -> void:
+func skill(pos: Vector3, facing: Vector3, moving: bool) -> void:
 	if logged:
-		net.send({"type": "skill"})
+		net.send({"type": "skill", "x": snappedf(pos.x, 0.01), "z": snappedf(pos.z, 0.01),
+			"fx": snappedf(facing.x, 0.01), "fz": snappedf(facing.z, 0.01), "m": moving})
 
 
 func potion() -> void:

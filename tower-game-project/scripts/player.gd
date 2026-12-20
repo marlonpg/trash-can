@@ -306,6 +306,10 @@ func _nearest_enemy(max_dist: float) -> Node3D:
 	return best
 
 
+## Swings that looked like a hit here (the online test compares them with the server's hits).
+var swings_landed := 0
+
+
 ## Basic attack: auto-aims, then hits every monster in a frontal cone.
 func attack() -> void:
 	if dead or _attack_timer > 0.0 or has_effect("stun"):
@@ -331,8 +335,9 @@ func attack() -> void:
 				_hit(e, damage())
 			hit_any = true
 	if net_attack.is_valid():
-		net_attack.call(fwd)
+		net_attack.call(fwd, global_position, move_input.length() > 0.1)
 	if hit_any:
+		swings_landed += 1
 		Juice.shake(0.12)
 		Juice.hitstop(0.025)  # a sliver of freeze: the blade "bites"
 	if hit_any and not net_attack.is_valid() and state.wear_weapon(WEAR_PER_HIT):  # (online: the server wears it)
@@ -376,7 +381,7 @@ func skill_spin() -> bool:
 				_hit(e, damage() * 1.8)
 			hits += 1
 	if net_skill.is_valid():
-		net_skill.call()
+		net_skill.call(global_position, facing(), move_input.length() > 0.1)
 	if hits > 0:
 		Juice.hitstop(minf(0.04 + 0.015 * hits, 0.09))  # the more you catch, the heavier it lands
 		Juice.shake(minf(0.3 + 0.08 * hits, 0.55))

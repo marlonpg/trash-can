@@ -400,6 +400,52 @@ class TowerFloorsTest {
         assertTrue(e.getMessage().startsWith("map 3"), e.getMessage());
     }
 
+    /** The player's screen shows monsters a little late: a swing at where it was 0.15 s ago counts; 0.5 s ago doesn't. */
+    @Test
+    void swingsAreLagCompensated() {
+        Rig r = new Rig(1, 5);
+        Monster ant = r.sim.mobs.values().stream().filter(m -> m != r.sim.guardian).findFirst().orElseThrow();
+        r.standBy(ant, 1.6);
+        r.sim.mobs.remove(r.sim.guardian.id);
+        r.hero.fx = Math.signum(ant.x - r.hero.x);
+        r.hero.fz = 0;
+        double hx = r.hero.x;
+        // it was right in front of him 0.15 s ago (what his screen shows); now it is 6 m behind him
+        ant.remember(r.sim.time);
+        r.sim.time += 0.15;
+        ant.x = hx - r.hero.fx * 6.0;
+        ant.remember(r.sim.time);
+        double hp = ant.hp;
+        r.sim.attack(r.hero, r.hero.fx, 0);
+        assertTrue(ant.hp < hp, "the swing meets it where his screen showed it");
+        // but not where it was half a second ago
+        r.sim.time += 0.5;
+        ant.remember(r.sim.time);
+        hp = ant.hp;
+        r.hero.nextAttack = 0;
+        r.sim.attack(r.hero, r.hero.fx, 0);
+        assertEquals(hp, ant.hp, 1e-9, "too old: no hit");
+    }
+
+    /** Bug: cooldowns in floor time came along from the floor before (whose clock was far ahead): no damage. */
+    @Test
+    void cooldownsFromTheFloorBeforeDontBlockSwings() {
+        Rig r = new Rig(2, 4);
+        Monster m = r.sim.mobs.values().stream().filter(x -> x != r.sim.guardian && !x.hidden).findFirst().orElseThrow();
+        r.standBy(m, 1.2);
+        r.hero.fx = Math.signum(m.x - r.hero.x);
+        r.hero.fz = 0;
+        r.hero.nextAttack = 300;  // five minutes spent on floor 1
+        r.hero.nextSkill = 300;
+        r.sim.arrive(r.hero);     // (World does this when he comes up the stairs)
+        double hp = m.hp;
+        r.sim.attack(r.hero, r.hero.fx, 0);
+        assertTrue(m.hp < hp, "his first swing on the new floor hits");
+        hp = m.hp;
+        r.sim.skill(r.hero);
+        assertTrue(m.hp < hp, "and so does his spin");
+    }
+
     @Test
     void terrainRoundTrip() {
         Terrain t = new Terrain(50, 40, 2);

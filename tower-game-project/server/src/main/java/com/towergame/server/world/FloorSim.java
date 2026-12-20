@@ -38,6 +38,8 @@ public final class FloorSim {
     static final double ATTACK_RANGE = 2.6, SKILL_RADIUS = 3.8, SKILL_COOLDOWN = 5.0, SKILL_MULT = 1.8;
     /** Network slack: positions on the two sides are ~0.1 s apart. */
     static final double REACH_SLACK = 0.5, COOLDOWN_SLACK = 0.8;
+    /** How far back a swing may meet a monster (s): the network plus the client's smoothing. */
+    static final double LAG_WINDOW = 0.3;
     static final double POTION_HEAL = 0.45;
     /** How close the hero must be to pick up the key / to use the stairs (m): maze cell centre, doorway. */
     static final double KEY_DIST = 3.0, DOOR_DIST = 6.0, STAIRS_DIST = 4.0;
@@ -349,6 +351,7 @@ public final class FloorSim {
             m.tick(this, dt, nearestHero(m));
         }
         separate();
+        for (Monster m : mobs.values()) m.remember(time);
         tickVines(dt);
         tickFires(dt);
         mobs.values().removeIf(m -> m.dead);
@@ -518,9 +521,26 @@ public final class FloorSim {
 
     // ------------------------------------------------------------------ the hero fights
 
+    /**
+     * He arrives on this floor. His cooldowns are counted in floor time, and every floor's clock
+     * starts at 0: the ones from the floor he left must go, or a long stay on floor 1 would block
+     * his swings, spin and potions on floor 2 for just as long (and his life bar updates).
+     */
+    void arrive(Hero h) {
+        h.nextAttack = 0;
+        h.nextSkill = 0;
+        h.nextPotion = 0;
+        h.hpSentAt = -1;
+        h.hpSent = -1;
+    }
+
     /** Basic attack (player.gd attack): every monster in a frontal cone. Client sends his aim. */
     void attack(Hero h, double fx, double fz) {
-        if (h.dead || h.effects.containsKey("stun") || time < h.nextAttack) return;
+        if (h.dead || h.effects.containsKey("stun")) return;
+        if (time < h.nextAttack) {
+            Log.debug("fight", String.format("%s swing refused: cooldown, %.3f s early", h.name, h.nextAttack - time));
+            return;
+        }
         h.nextAttack = time + h.stats.attackCooldown() * COOLDOWN_SLACK;
         double len = Math.hypot(fx, fz);
         if (Double.isFinite(len) && len > 0.01) {
@@ -529,17 +549,42 @@ public final class FloorSim {
         }
         boolean hit = false;
         for (Monster m : new ArrayList<>(mobs.values())) {
-            if (m.dead) continue;
-            double tx = m.x - h.x, tz = m.z - h.z;
-            double d = Math.hypot(tx, tz);
-            double reach = ATTACK_RANGE + m.radius() + REACH_SLACK;
-            boolean front = d < 0.8 + REACH_SLACK || (tx * h.fx + tz * h.fz) / d > 0.2;
-            if (d <= reach && front && canReach(h, m, d)) {
+            if (!m.dead && inReach(h, m, ATTACK_RANGE, true)) {
                 strike(h, m, h.stats.damage() * h.dmgBuff);
                 hit = true;
             }
         }
         if (hit) wear(h);
+        else logMiss(h);
+    }
+
+    /** A swing that met nothing while a monster was close: what the server saw (to find out why). */
+    private void logMiss(Hero h) {
+        if (!Log.debugOn()) return;
+        for (Monster m : mobs.values()) {
+            double tx = m.x - h.x, tz = m.z - h.z, d = Math.hypot(tx, tz);
+            if (m.dead || d > ATTACK_RANGE + m.radius() + REACH_SLACK + 6.0) continue;
+            Log.debug("fight", String.format("%s missed %s: %.2f m (reach %.2f), facing dot %.2f, los %b, hero (%.2f, %.2f) moving %b",
+                    h.name, m.type.id, d, ATTACK_RANGE + m.radius() + REACH_SLACK, d > 0 ? (tx * h.fx + tz * h.fz) / d : 1, map.los(h.x, h.z, m.x, m.z), h.x, h.z, h.moving));
+        }
+    }
+
+    /**
+     * Lag compensation: the player's screen shows monsters a little behind the server (the
+     * network and the smoothing), so a swing counts if it reaches the monster where it is now
+     * or where it was in the last LAG_WINDOW seconds, the way shooters do it. Never older.
+     */
+    private boolean inReach(Hero h, Monster m, double range, boolean cone) {
+        for (int k = -1; k < m.histN; k++) {
+            if (k >= 0 && time - m.histT[k] > LAG_WINDOW) continue;
+            double mx = k < 0 ? m.x : m.histX[k], mz = k < 0 ? m.z : m.histZ[k];
+            double tx = mx - h.x, tz = mz - h.z;
+            double d = Math.hypot(tx, tz);
+            if (d > range + m.radius() + REACH_SLACK) continue;
+            boolean front = !cone || d < 0.8 + REACH_SLACK || (tx * h.fx + tz * h.fz) / d > 0.2;
+            if (front && (d < 1.2 + REACH_SLACK || m.type.flying() || map.los(h.x, h.z, mx, mz))) return true;
+        }
+        return false;
     }
 
     /** Every swing that connects wears the weapon (player.gd wear_weapon); broken = half damage. */
@@ -557,18 +602,12 @@ public final class FloorSim {
         h.nextSkill = time + SKILL_COOLDOWN * 0.9;
         boolean hit = false;
         for (Monster m : new ArrayList<>(mobs.values())) {
-            if (m.dead) continue;
-            double d = Math.hypot(m.x - h.x, m.z - h.z);
-            if (d <= SKILL_RADIUS + m.radius() + REACH_SLACK && canReach(h, m, d)) {
+            if (!m.dead && inReach(h, m, SKILL_RADIUS, false)) {
                 strike(h, m, h.stats.damage() * h.dmgBuff * SKILL_MULT);
                 hit = true;
             }
         }
         if (hit) wear(h);
-    }
-
-    private boolean canReach(Hero h, Monster m, double d) {
-        return d < 1.2 + REACH_SLACK || m.type.flying() || map.los(h.x, h.z, m.x, m.z);
     }
 
     private void strike(Hero h, Monster m, double amount) {

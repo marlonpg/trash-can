@@ -37,6 +37,8 @@ public final class World {
     /** Extra speed allowed over Hero.SPEED (frame timing, network bunching). */
     private static final double SPEED_SLACK = 1.35;
     private static final double MAX_BUDGET = 3.0;
+    /** After a zone change, bad steps are dropped without a correction this long (ms). */
+    private static final long ZONE_GRACE_MS = 1500;
     private static final double OVERLAP_TOLERANCE = 0.2;
 
     private final ConcurrentLinkedQueue<Runnable> inbox = new ConcurrentLinkedQueue<>();
@@ -233,6 +235,7 @@ public final class World {
     private void enter(Hero h, Zone z) {
         exitZone(h);
         h.zone = z;
+        h.zoneChangedMs = System.currentTimeMillis();
         z.heroes.put(h.id, h);
         if (z.map != null) {
             double[] p = z.map.freeSpotNear(z.map.spawnX, z.map.spawnZ, h.id);
@@ -245,6 +248,8 @@ public final class World {
 
     private void exitZone(Hero h) {
         if (h.zone == null) return;
+        h.oldX = h.x;  // (steps still in flight from here are dropped quietly in the next zone)
+        h.oldZ = h.z;
         h.zone.heroes.remove(h.id);
         if (!h.zone.shared && h.zone.heroes.isEmpty()) zones.remove(h.zone.id);
         h.zone = null;
@@ -261,8 +266,15 @@ public final class World {
             case "act" -> onAct(h, msg);
             case "pick" -> onPick(h, msg);
             case "save" -> Log.debug("world", h.name + " sent a save; ignored (the server owns characters)");
-            case "attack" -> { if (h.zone.sim != null) h.zone.sim.attack(h, Msg.num(msg, "fx"), Msg.num(msg, "fz")); }
-            case "skill" -> { if (h.zone.sim != null) h.zone.sim.skill(h); }
+            case "attack" -> {
+                // the swing says where he stands: checked like any step (same budget), so it starts from there
+                if (msg.has("x") && msg.has("z")) onMove(h, msg);
+                if (h.zone.sim != null) h.zone.sim.attack(h, Msg.num(msg, "fx"), Msg.num(msg, "fz"));
+            }
+            case "skill" -> {
+                if (msg.has("x") && msg.has("z")) onMove(h, msg);
+                if (h.zone.sim != null) h.zone.sim.skill(h);
+            }
             case "potion" -> { if (h.zone.sim != null) h.zone.sim.potion(h); }
             case "key" -> { if (h.zone.sim != null) h.zone.sim.takeKey(h); }
             default -> Log.debug("world", "unknown message from " + h.name + ": " + msg);
@@ -285,10 +297,13 @@ public final class World {
         double dist = Math.hypot(x - h.x, z - h.z);
         boolean ok = dist <= h.moveBudget && !blocked(h.zone, x, z);
         if (!ok) {
+            // still in flight from where he was before the zone change (a phone on Wi-Fi): not a cheat, just old
+            if (now - h.zoneChangedMs < ZONE_GRACE_MS && Math.hypot(x - h.oldX, z - h.oldZ) < 4.0) return;
             if (now - h.lastCorrectionMs > 250) {  // one correction is enough until it arrives
                 h.lastCorrectionMs = now;
                 h.conn.send(Msg.obj("type", "correct", "x", h.x, "z", h.z));
-                Log.debug("world", h.name + " bad move: " + String.format("%.2f m, budget %.2f", dist, h.moveBudget));
+                Log.debug("world", h.name + " bad move: " + String.format("%.2f m, budget %.2f, to (%.1f, %.1f) from (%.1f, %.1f), zone %s %d ms ago, old (%.1f, %.1f)",
+                        dist, h.moveBudget, x, z, h.x, h.z, h.zone.id, now - h.zoneChangedMs, h.oldX, h.oldZ));
             }
             return;
         }
@@ -353,6 +368,7 @@ public final class World {
             h.ch.bestFloor = Math.max(h.ch.bestFloor, floor);
             h.charDirty = true;
             if (z.sim != null) {
+                z.sim.arrive(h);
                 z.sim.placeRemains(h);
                 double[] p = z.sim.arrival();
                 h.x = p[0];

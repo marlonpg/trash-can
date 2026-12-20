@@ -19,6 +19,10 @@ public final class Log {
         if (debug) t.printStackTrace();
     }
 
+    public static boolean debugOn() {
+        return debug;
+    }
+
     public static void debug(String tag, String msg) {
         if (debug) print("DEBUG", tag, msg);
     }

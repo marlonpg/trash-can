@@ -35,6 +35,8 @@ services:
       DATABASE_USER: tower
       DATABASE_PASSWORD: ${MYSQL_PASSWORD:-towerpass}
       TICK_RATE: 20
+      # 1 = debug log (bad moves, swings that miss): docker logs tower-server
+      TOWER_DEBUG: ${TOWER_DEBUG:-0}
       # the map editor (http://localhost:7780/admin/, user "admin"); off without a password
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-towermaps}
     ports:

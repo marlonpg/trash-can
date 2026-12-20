@@ -14,6 +14,11 @@ const HEARTBEAT_EVERY := 5.0
 const CONNECT_TIMEOUT := 6.0
 
 var rtt_ms := -1.0  # round trip, from ping/pong
+## Testing only: a fake network delay each way (ms), like a phone on Wi-Fi or 4G
+## (environment variable TOWER_FAKE_LAG_MS; 0 = off, which is always the case on a phone).
+var fake_lag_ms := maxi(0, int(OS.get_environment("TOWER_FAKE_LAG_MS")))
+var _out_queue: Array = []  # [due msec, bytes]
+var _in_queue: Array = []   # [due msec, message]
 
 var _peer: StreamPeerTCP
 var _buffer := PackedByteArray()
@@ -50,7 +55,11 @@ func close() -> void:
 func send(msg: Dictionary) -> void:
 	if _peer == null or _peer.get_status() != StreamPeerTCP.STATUS_CONNECTED:
 		return
-	_peer.put_data((JSON.stringify(msg) + "\n").to_utf8_buffer())
+	var bytes := (JSON.stringify(msg) + "\n").to_utf8_buffer()
+	if fake_lag_ms > 0:
+		_out_queue.append([Time.get_ticks_msec() + fake_lag_ms, bytes])
+		return
+	_peer.put_data(bytes)
 
 
 func poll(delta: float) -> void:
@@ -78,6 +87,14 @@ func poll(delta: float) -> void:
 	if _beat_t >= HEARTBEAT_EVERY:
 		_beat_t = 0.0
 		send({"type": "heartbeat"})
+	if fake_lag_ms > 0:
+		var now := Time.get_ticks_msec()
+		while not _out_queue.is_empty() and _out_queue[0][0] <= now:
+			_peer.put_data(_out_queue.pop_front()[1])
+		while not _in_queue.is_empty() and _in_queue[0][0] <= now and _peer != null:
+			_deliver(_in_queue.pop_front()[1])
+		if _peer == null:  # a handler closed the connection
+			return
 	var n := _peer.get_available_bytes()
 	if n <= 0:
 		return
@@ -96,12 +113,19 @@ func poll(delta: float) -> void:
 		var data = JSON.parse_string(line)
 		if typeof(data) != TYPE_DICTIONARY:
 			continue
-		if data.get("type") == "pong":
-			rtt_ms = Time.get_ticks_msec() - float(data.get("t", 0))
+		if fake_lag_ms > 0:
+			_in_queue.append([Time.get_ticks_msec() + fake_lag_ms, data])
 			continue
-		message.emit(data)
+		_deliver(data)
 		if _peer == null:  # a handler closed the connection
 			return
+
+
+func _deliver(data: Dictionary) -> void:
+	if data.get("type") == "pong":
+		rtt_ms = Time.get_ticks_msec() - float(data.get("t", 0))
+		return
+	message.emit(data)
 
 
 ## Connection lost, refused or timed out.

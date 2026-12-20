@@ -174,7 +174,8 @@ func _floor_one() -> void:
 func _admin(method: int, path: String, body := "") -> Dictionary:
 	var req := HTTPRequest.new()
 	get_root().add_child(req)
-	var admin_host := host.get_slice(":", 0) + ":7780"
+	var admin_port := OS.get_environment("TOWER_ADMIN_PORT")
+	var admin_host := host.get_slice(":", 0) + ":" + (admin_port if admin_port != "" else "7780")
 	var pw := OS.get_environment("ADMIN_PASSWORD")
 	var auth := "Authorization: Basic " + Marshalls.utf8_to_base64("admin:" + (pw if pw != "" else "towermaps"))
 	req.request("http://%s/admin/api/%s" % [admin_host, path], [auth, "Content-Type: application/json"], method, body)
@@ -236,6 +237,56 @@ func _walk_to(target: Callable, until: Callable, secs := 30.0) -> bool:
 	return until.call()
 
 
+## Swinging while running around a monster: the swings that look like hits on the phone must be
+## hits on the server too (it swings from where the phone says he stands, and meets the monster
+## where the screen showed it).
+func _fight_on_the_move() -> void:
+	var server_hits := [0]
+	var count_hits := func(list):  # one swing = one batch of events (a swing can hit several)
+		if list.any(func(ev): return ev.get("k", "") == "hit"):
+			server_hits[0] += 1
+	main.online.floor_events.connect(count_hits)
+	var corrections := [0]
+	var count_corr := func(_p): corrections[0] += 1
+	main.online.corrected.connect(count_corr)
+	main.player.hp = main.player.max_hp
+	var looked: int = main.player.swings_landed
+	var end := Time.get_ticks_msec() + 12000
+	var angle := 0.0
+	while Time.get_ticks_msec() < end and not main.player.dead:
+		var target = null
+		for e in main._net_mobs.values():
+			if is_instance_valid(e) and not e.dead and not e.hidden and e != main._guardian and (target == null
+					or e.global_position.distance_to(main.player.global_position) < target.global_position.distance_to(main.player.global_position)):
+				target = e
+		if target == null:
+			break
+		var to: Vector3 = target.global_position - main.player.global_position
+		to.y = 0
+		var dir: Vector3
+		if to.length() > 2.0:
+			main._forest.update_flow(target.global_position)
+			dir = main._forest.flow_dir(main.player.global_position)
+			if dir == Vector3.ZERO or main.FX.los(main.player, main.player.global_position, target.global_position):
+				dir = to.normalized()
+		else:  # circle around it, never standing still
+			angle += 0.05
+			dir = to.normalized().rotated(Vector3.UP, PI / 2.0 + 0.3 * sin(angle))
+		var mv := dir.rotated(Vector3.UP, -main.FX.CAM_YAW)
+		main.hud.touch.move_vector = Vector2(mv.x, mv.z)
+		main.hud.touch.attack_held = to.length() < 3.0
+		await physics_frame
+	main.hud.touch.move_vector = Vector2.ZERO
+	main.hud.touch.attack_held = false
+	await _frames(20)
+	main.online.floor_events.disconnect(count_hits)
+	main.online.corrected.disconnect(count_corr)
+	var landed: int = main.player.swings_landed - looked
+	print("    (on the move, %d ms lag each way: %d swings looked like hits, the server landed %d, %d corrections)" % [main.online.net.fake_lag_ms, landed, server_hits[0], corrections[0]])
+	check(landed >= 5, "swinging while running around monsters (%d swings landed)" % landed)
+	check(server_hits[0] >= landed * 0.85, "the server agrees with the swings that land on the move (%d of %d)" % [server_hits[0], landed])
+
+
 func _hand_made_floor() -> void:
 	# floor 1 as it is now (an edit someone saved is put back at the end, not lost)
 	var before := await _admin(HTTPClient.METHOD_GET, "floors/1")
@@ -275,6 +326,7 @@ func _hand_made_floor() -> void:
 	check(corrections[0] == 0, "the server agrees with every step on the painted floor (%d corrected)" % corrections[0])
 	check(await _until(func(): return main._net_mobs.size() > 30, 5.0), "floor 2 is the open forest with its spiders and corals (%d)" % main._net_mobs.size())
 	check(main._net_mobs.values().any(func(e): return e.hidden), "the corals lie hidden")
+	await _fight_on_the_move()
 	check(main._guardian != null and main._guardian.display_name.to_lower().contains("jararaca"), "the jararaca guards its key")
 	main.enter_camp()
 	if before["body"].get("custom", false):

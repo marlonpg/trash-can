@@ -113,6 +113,14 @@ STORAGE=memory java -jar target/tower-server.jar
   - Monster types and their numbers: `game/MonsterType.java` (mirror of `game_data.gd MONSTERS`).
   - The phone sends `attack` with its aim, `skill`, `potion` and `key`. The server checks cooldowns and reach, rolls crits, and owns the hero's life on the floor: monster hits with defense, venom, leech, thorns, regen, death.
   - The numbers come from the server's character (`HeroStats`, `Rules`: the formulas of `game_data.gd`, keep them in sync). XP, gold, potions and the weapon's wear change only on the server; in a fight it sends them as small `inv` updates.
+- **Lag** (the phone is ~50-150 ms from the server): the phone moves its own hero at once (the server checks
+  every step), and draws monsters slightly in the past, gliding between updates. So the server judges each
+  swing as the phone saw it: the swing carries where the hero stands (checked like any step), and it meets a
+  monster where it was in the last 0.3 s (`FloorSim.LAG_WINDOW`), never older. Floor cooldowns are reset
+  when the hero arrives on a floor (every floor's clock starts at 0). Steps still in flight from before a
+  zone change are dropped without a correction.
+  Testing: `TOWER_FAKE_LAG_MS=60` on the game adds a fake delay each way; `TOWER_DEBUG=1 docker compose up -d`
+  logs bad steps and every swing the server refused or missed (`docker logs tower-server`).
 - **Interest management**:
   - Each player is sent only the heroes in their own zone and within 45 m.
   - Name, level and gear are sent only when a hero comes into view or changes them.

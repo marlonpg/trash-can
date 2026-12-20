@@ -71,6 +71,18 @@ final class Monster {
     double grabTime, grabTick, grabTaken;
     /** Last time it moved or turned (sim seconds): it is sent to the client for a while after. */
     double changedAt = -1;
+    /** Where it was lately (FloorSim.LAG_WINDOW): the player's screen shows monsters a little late. */
+    static final int HISTORY = 8;
+    final double[] histX = new double[HISTORY], histZ = new double[HISTORY], histT = new double[HISTORY];
+    int histN, histI;
+
+    void remember(double time) {
+        histX[histI] = x;
+        histZ[histI] = z;
+        histT[histI] = time;
+        histI = (histI + 1) % HISTORY;
+        histN = Math.min(HISTORY, histN + 1);
+    }
 
     /** The attack being wound up (null = none). */
     Attack pending;
