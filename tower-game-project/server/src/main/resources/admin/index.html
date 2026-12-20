@@ -14,7 +14,7 @@
     <button data-tab="maps" class="tab on" title="The floors: maps, monster packs, chests, props, lights (the map editor)">Maps</button>
     <button data-tab="monsters" class="tab" title="Create and tune monsters: stats, attacks, venom, drops">Monsters</button>
     <button data-tab="items" class="tab" title="The item workshop: weapons, armor, jewelry; their art (AI, on this PC) and stats">Items</button>
-    <button class="tab" disabled title="Next: loot tables and a drop simulator">Loot</button>
+    <button data-tab="loot" class="tab" title="Loot tables, jewel drop rates, upgrade chances, and a drop simulator">Loot</button>
     <button class="tab" disabled title="Next: look up players, their bag and vault (support)">Players</button>
     <button class="tab" disabled title="Next: who is online, server health">Live</button>
   </nav>
@@ -134,9 +134,42 @@
 </main>
 </div>
 
+<!-- ============================================================ Loot -->
+<div id="tab-loot" class="page" hidden>
+<div class="bar">
+  <button id="lSave" class="primary" title="Check the rules, write them to the database: every kill, chest and upgrade uses them at once">Save to game</button>
+  <button id="lReset" title="Forget the studio's rules: back to the build's (data/loot.json)">Reset to the build's</button>
+  <span class="sep"></span>
+  <button id="lExport" title="Write the rules into data/loot.json for the next build (needs the local helper: backoffice/start.cmd)">Export for the build</button>
+  <button id="lDownload" title="Download the rules as loot.json">Download JSON</button>
+  <span id="lBadge" class="badge"></span>
+</div>
+<main>
+  <section id="lForm"></section>
+  <aside id="lSim">
+    <h3>Drop simulator</h3>
+    <div class="hint">Tries the rules on the left as they are now, saved or not: the game doesn't see them until you save.</div>
+    <div class="row"><label>Simulate</label><select id="lWhat">
+      <option value="monster">kills of a monster</option>
+      <option value="floor">whole climbs of a floor</option>
+      <option value="table">rolls of a loot table</option>
+    </select></div>
+    <div class="row"><label id="lIdLabel">Monster</label><select id="lId"></select></div>
+    <div class="row" id="lLevelRow"><label>Level</label><input id="lLevel" type="number" min="1" max="100" value="9"></div>
+    <div class="row"><label>How many</label><input id="lRuns" type="number" min="1" max="20000" value="1000"></div>
+    <div class="row"><label title="The hero's magic find (from gear)">Magic find</label><input id="lMf" type="number" min="0" max="1000" value="0"> <span class="hint">%</span></div>
+    <div class="row" id="lChampRow"><label></label><label><input id="lChamp" type="checkbox"> champions</label></div>
+    <div class="row"><label title="To turn counts into time">Kills / minute</label><input id="lPace" type="number" min="1" max="200" value="12"></div>
+    <button id="lRun" class="primary">Run</button>
+    <div id="lResult"></div>
+  </aside>
+</main>
+</div>
+
 <script src="editor.js"></script>
 <script src="studio.js"></script>
 <script src="monsters.js"></script>
 <script src="items.js"></script>
+<script src="loot.js"></script>
 </body>
 </html>

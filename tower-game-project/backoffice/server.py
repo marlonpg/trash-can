@@ -165,6 +165,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json({"job": jobs.submit(item_id, action, notes)}, 202)
             if api == ["game-data", "monsters"]:
                 return self._json(write_monsters(self._data()))
+            if api == ["game-data", "loot"]:
+                return self._json(write_loot(self._data()))
             if api == ["game-data", "items"]:
                 return self._json(store.write_export(self._data()))
             if api == ["jobs", "smoke"]:
@@ -197,6 +199,20 @@ def write_monsters(data: dict) -> dict:
         (store.PROJECT / rel).write_text(text, encoding="utf-8", newline="\n")
         written.append(rel)
     return {"ok": True, "count": len(monsters), "written": written}
+
+
+def write_loot(data: dict) -> dict:
+    """The Tower Studio's Loot tab, "Export for the build": the loot rules into data/loot.json and the server's
+    copy (they must stay equal; LootTest checks it). The server checked them before (Loot.check)."""
+    need = ("rarity", "gold", "tables", "champion", "jewels", "precious_jewels", "upgrades")
+    if not isinstance(data, dict) or any(k not in data for k in need):
+        raise ValueError("not loot rules: needs " + ", ".join(need))
+    text = json.dumps(data, indent="\t", ensure_ascii=False) + "\n"
+    written = []
+    for rel in ("data/loot.json", "server/src/main/resources/loot.json"):
+        (store.PROJECT / rel).write_text(text, encoding="utf-8", newline="\n")
+        written.append(rel)
+    return {"ok": True, "written": written}
 
 
 def main() -> None:

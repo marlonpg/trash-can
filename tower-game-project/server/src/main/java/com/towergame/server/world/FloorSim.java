@@ -917,11 +917,7 @@ public final class FloorSim {
         String table = m.type.loot;
         List<JsonObject> loot = new ArrayList<>(Items.rollLoot(m.level, rng, table, mf));
         loot.addAll(Items.namedDrops(m.type.drops(), m.level, rng, mf));
-        if (!m.champion.isEmpty()) {
-            loot.addAll(Items.rollLoot(m.level + 1, rng, "normal", mf + 50.0));
-            loot.addAll(Items.rollLoot(m.level + 1, rng, "normal", mf + 50.0));
-            if (rng.nextDouble() < 0.4) loot.add(Items.drop("jewel", "jewel", Items.rollJewel(m.level, rng, false)));
-        }
+        if (!m.champion.isEmpty()) loot.addAll(Items.championLoot(m.level, rng, mf));  // (Loot champion)
         scatter(loot, m.x, m.z);
         // Druaga-style secret: clear the whole floor and a chest appears far from you
         if (!secretFound && !def.last && mobs.values().stream().allMatch(o -> o.dead)) {
@@ -1002,10 +998,7 @@ public final class FloorSim {
                     return "Bag full (" + c.bagUsed() + "/" + Character.BAG_SIZE + ")";
             }
             case "chest" -> {
-                int ilvl = def.itemLevel() + 1;
-                List<JsonObject> loot = new ArrayList<>();
-                for (int i = 0; i < 3; i++) loot.addAll(Items.rollLoot(ilvl, rng, "normal", 0));
-                loot.add(Items.drop("jewel", "jewel", Items.rollJewel(ilvl, rng, false)));
+                List<JsonObject> loot = Items.rollLoot(def.itemLevel() + 1, rng, "chest", 0);  // (Loot "chest" table)
                 removeDrop(d);
                 scatter(loot, d.x(), d.z());
                 return "";

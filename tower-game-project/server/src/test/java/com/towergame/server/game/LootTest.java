@@ -1,0 +1,102 @@
+package com.towergame.server.game;
+
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+import java.util.Random;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/** The loot rules are data (data/loot.json) plus the Tower Studio's version (game_data "loot"). */
+class LootTest {
+    @AfterEach
+    void backToTheBuild() {
+        Loot.load(Map.of());
+    }
+
+    @Test
+    void theServerShipsTheGamesRules() throws Exception {
+        String game = Files.readString(Path.of("..", "data", "loot.json"));
+        String server = Files.readString(Path.of("src", "main", "resources", "loot.json"));
+        assertEquals(JsonParser.parseString(game), JsonParser.parseString(server),
+                "server/src/main/resources/loot.json must be a copy of data/loot.json (the studio's Export writes both)");
+        Loot.check(Loot.shipped());
+        assertNull(Loot.studio(), "nothing changed in the studio");
+        // the upgrade table as it always was
+        for (int p = 0; p < Items.MAX_PLUS; p++) {
+            Items.UpgradeRule r = Items.upgradeRule(p);
+            String jewel = p < 6 ? "lapis" : p < 9 ? "carnelian" : "obsidian";
+            double chance = p < 6 ? 1.0 : p < 9 ? 0.5 : 0.4 - 0.05 * (p - 9);
+            assertEquals(jewel, r.jewel());
+            assertEquals(chance, r.chance(), 1e-12);
+        }
+        assertNull(Items.upgradeRule(Items.MAX_PLUS));
+    }
+
+    @Test
+    void studioRulesApplyAtOnceAndBrokenOnesAreRefused() {
+        JsonObject d = Loot.shipped();
+        d.getAsJsonObject("jewels").getAsJsonObject("carnelian").addProperty("weight", 0.0);
+        d.getAsJsonObject("jewels").getAsJsonObject("obsidian").addProperty("weight", 0.0);
+        d.getAsJsonArray("upgrades").get(1).getAsJsonObject().addProperty("chance", 0.75);
+        assertNull(Loot.load(Map.of(Loot.DOC, d.toString())));
+        assertEquals(0.75, Items.upgradeRule(7).chance());
+        Random rng = new Random(3);
+        for (int i = 0; i < 2000; i++) {
+            String j = Items.rollJewel(20, rng, false);
+            assertNotEquals("carnelian", j);
+            assertNotEquals("obsidian", j);
+        }
+        assertNotNull(Loot.studio(), "the game gets them");
+        JsonObject bad = Loot.shipped();
+        bad.getAsJsonObject("precious_jewels").addProperty("obsidian", 0.9);
+        assertNotNull(Loot.load(Map.of(Loot.DOC, bad.toString())), "precious odds above 100% are refused");
+        assertEquals(0.5, Items.upgradeRule(7).chance(), "and the build's rules apply");
+    }
+
+    @Test
+    void definitionsTheGameCantUseAreRefused() {
+        record Bad(String path, String json) {}
+        for (Bad b : List.of(
+                new Bad("rarity", "{\"unique\":0.5,\"rare\":0.4,\"magic\":0.3}"),
+                new Bad("gold", "{\"base\":3,\"per_level\":2,\"min\":2,\"max\":1}"),
+                new Bad("champion", "{\"table\":\"nope\",\"times\":1,\"jewel\":0.1}"),
+                new Bad("upgrades", "[{\"from\":0,\"jewel\":\"lapis\",\"chance\":1.0,\"fail\":\"none\"},{\"from\":9,\"jewel\":\"obsidian\",\"chance\":0.4,\"step\":-0.1,\"fail\":\"destroy\"}]"),
+                new Bad("upgrades", "[{\"from\":0,\"jewel\":\"jade\",\"chance\":1.0,\"fail\":\"none\"}]"),
+                new Bad("upgrades", "[{\"from\":2,\"jewel\":\"lapis\",\"chance\":1.0,\"fail\":\"none\"}]"))) {
+            JsonObject d = Loot.shipped();
+            d.add(b.path(), JsonParser.parseString(b.json()));
+            assertThrows(IllegalArgumentException.class, () -> Loot.check(d), b.toString());
+        }
+        JsonObject over = Loot.shipped();
+        over.getAsJsonObject("tables").getAsJsonObject("normal").addProperty("item", 0.9);
+        assertThrows(IllegalArgumentException.class, () -> Loot.check(over), "a roll can't be above 100%");
+        JsonObject noChest = Loot.shipped();
+        noChest.getAsJsonObject("tables").remove("chest");
+        assertThrows(IllegalArgumentException.class, () -> Loot.check(noChest));
+    }
+
+    @Test
+    void rulesBeingTriedDontReachTheGame() throws Exception {
+        JsonObject d = Loot.shipped();
+        d.getAsJsonArray("upgrades").get(0).getAsJsonObject().addProperty("chance", 0.2);
+        Loot.Book trying = Loot.parse(d);
+        double inside = Loot.withBook(trying, () -> Items.upgradeRule(1).chance());
+        assertEquals(0.2, inside);
+        assertEquals(1.0, Items.upgradeRule(1).chance(), "outside, the live rules");
+        double[] other = new double[1];
+        Thread t = new Thread(() -> other[0] = Items.upgradeRule(1).chance());
+        Loot.withBook(trying, () -> {
+            t.start();
+            try { t.join(); } catch (InterruptedException e) { throw new RuntimeException(e); }
+            return null;
+        });
+        assertEquals(1.0, other[0], "another thread (the game loop) never sees them");
+    }
+}

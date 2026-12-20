@@ -147,3 +147,20 @@ pre.log { background: #0e0c09; border: 1px solid #2a231c; border-radius: 4px; pa
 .bar-row .bv { width: 44px; text-align: right; color: #b9a689; }
 dialog.smoke { background: #1b1713; color: #ddd2c2; border: 1px solid #4a3c2e; border-radius: 6px; width: 80vw; }
 dialog.smoke pre.log { max-height: 65vh; }
+
+/* ---- Loot tab */
+#lForm { flex: 1; overflow-y: auto; padding: 6px 12px; }
+#lForm fieldset { margin: 8px 0; }
+#lForm table.grid { border-collapse: collapse; }
+#lForm table.grid th { font-weight: normal; color: #a8916f; font-size: 12px; padding: 2px 5px; text-align: left; }
+#lForm table.grid td { padding: 2px 4px; border-top: 1px solid #2a231c; }
+#lForm table.grid input[type=number] { width: 62px; }
+#lForm table.grid td.out { color: #ffe2a8; text-align: right; }
+#lForm .desc { color: #9d8a70; font-size: 12px; margin: 2px 0 6px; }
+#lSim { width: 380px; border-left: 1px solid #3a2f25; border-right: 0; }
+#lSim .row > label:first-child { width: 104px; }
+#lSim .row input[type=number] { width: 80px; }
+#lResult table { width: 100%; border-collapse: collapse; margin-top: 6px; }
+#lResult td { padding: 2px 4px; border-bottom: 1px solid #2a231c; }
+#lResult td.n { text-align: right; color: #ffe2a8; }
+#lResult h4 { margin: 10px 0 2px; color: #e8b86a; font-weight: normal; }

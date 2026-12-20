@@ -1,0 +1,126 @@
+{
+	"rarity": {
+		"unique": 0.01,
+		"rare": 0.07,
+		"magic": 0.3
+	},
+	"gold": {
+		"base": 3.0,
+		"per_level": 2.0,
+		"min": 0.6,
+		"max": 1.4
+	},
+	"tables": {
+		"swarm": {
+			"rolls": 1,
+			"gold": 0.25,
+			"potion": 0.04,
+			"jewel": 0.03,
+			"item": 0.05
+		},
+		"normal": {
+			"rolls": 1,
+			"gold": 0.5,
+			"potion": 0.1,
+			"jewel": 0.1,
+			"item": 0.12
+		},
+		"elite": {
+			"rolls": 4,
+			"gold": 0.45,
+			"potion": 0.15,
+			"jewel": 0.15,
+			"item": 0.2,
+			"sure_item": true,
+			"sure_jewel": true,
+			"precious": true,
+			"ilvl_bonus": 1,
+			"mf": 100.0
+		},
+		"boss": {
+			"rolls": 6,
+			"gold": 0.45,
+			"potion": 0.1,
+			"jewel": 0.15,
+			"item": 0.3,
+			"sure_item": true,
+			"sure_jewel": true,
+			"precious": true,
+			"ilvl_bonus": 2,
+			"mf": 100.0
+		},
+		"chest": {
+			"rolls": 3,
+			"gold": 0.5,
+			"potion": 0.1,
+			"jewel": 0.1,
+			"item": 0.12,
+			"extra_jewel": true
+		}
+	},
+	"champion": {
+		"table": "normal",
+		"times": 2,
+		"level_bonus": 1,
+		"mf": 50.0,
+		"jewel": 0.4
+	},
+	"jewels": {
+		"lapis": {
+			"weight": 40.0
+		},
+		"carnelian": {
+			"weight": 20.0,
+			"min_level": 5
+		},
+		"obsidian": {
+			"weight": 3.0,
+			"min_level": 5
+		},
+		"jade": {
+			"weight": 22.0
+		},
+		"amber": {
+			"weight": 14.0
+		},
+		"pearl": {
+			"weight": 9.0,
+			"min_level": 2
+		},
+		"emerald": {
+			"weight": 5.0,
+			"min_level": 3
+		},
+		"garnet": {
+			"weight": 4.0,
+			"min_level": 3
+		}
+	},
+	"precious_jewels": {
+		"obsidian": 0.35,
+		"carnelian": 0.3,
+		"emerald": 0.2,
+		"garnet": 0.15
+	},
+	"upgrades": [
+		{
+			"from": 0,
+			"jewel": "lapis",
+			"chance": 1.0,
+			"fail": "none"
+		},
+		{
+			"from": 6,
+			"jewel": "carnelian",
+			"chance": 0.5,
+			"fail": "drop"
+		},
+		{
+			"from": 9,
+			"jewel": "obsidian",
+			"chance": 0.4,
+			"step": -0.05,
+			"fail": "destroy"
+		}
+	]
+}

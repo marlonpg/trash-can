@@ -39,7 +39,7 @@ public final class Items {
 
     public record Affix(String id, boolean prefix, int min, int max, int perFloor) {}
 
-    public record Jewel(String id, String name, boolean upgrade, double weight, int minLevel) {}
+    public record Jewel(String id, String name, boolean upgrade) {}  // (drop weights and levels: Loot)
 
     public static final Map<String, Slot> SLOTS = new LinkedHashMap<>();
     public static final Map<String, Affix> AFFIXES = new LinkedHashMap<>();
@@ -65,14 +65,14 @@ public final class Items {
         affix("thorns", false, 3, 7, 2);
         affix("regen", false, 1, 2, 1);
 
-        jewel("lapis", "Lapis of Dawn", true, 40, 1);
-        jewel("carnelian", "Carnelian of Fate", true, 20, 5);
-        jewel("obsidian", "Obsidian of the Abyss", true, 3, 5);
-        jewel("jade", "Jade of Awakening", false, 22, 1);
-        jewel("amber", "Amber of Change", false, 14, 1);
-        jewel("pearl", "Pearl of the River", false, 9, 2);
-        jewel("emerald", "Emerald of Ascension", false, 5, 3);
-        jewel("garnet", "Garnet of Life", false, 4, 3);
+        jewel("lapis", "Lapis of Dawn", true);
+        jewel("carnelian", "Carnelian of Fate", true);
+        jewel("obsidian", "Obsidian of the Abyss", true);
+        jewel("jade", "Jade of Awakening", false);
+        jewel("amber", "Amber of Change", false);
+        jewel("pearl", "Pearl of the River", false);
+        jewel("emerald", "Emerald of Ascension", false);
+        jewel("garnet", "Garnet of Life", false);
     }
 
     // ------------------------------------------------------------------ item bases: data + the studio's edits
@@ -229,7 +229,6 @@ public final class Items {
             throw new IllegalArgumentException("write its description (shown on the item card) before it goes into the game");
     }
 
-    public static final double UNIQUE_CHANCE = 0.01, RARE_CHANCE = 0.07, MAGIC_CHANCE = 0.3;
     public static final int MAX_PLUS = 15, MAX_LIFE_JEWELS = 3;
     public static final List<String> RARITIES = List.of("common", "magic", "rare", "unique");
     public static final Map<String, Double> RARITY_DAMAGE = Map.of("common", 1.0, "magic", 1.1, "rare", 1.2, "unique", 1.35);
@@ -248,8 +247,8 @@ public final class Items {
         AFFIXES.put(id, new Affix(id, prefix, min, max, perFloor));
     }
 
-    private static void jewel(String id, String name, boolean upgrade, double weight, int minLevel) {
-        JEWELS.put(id, new Jewel(id, name, upgrade, weight, minLevel));
+    private static void jewel(String id, String name, boolean upgrade) {
+        JEWELS.put(id, new Jewel(id, name, upgrade));
     }
 
     // ------------------------------------------------------------------ helpers
@@ -400,8 +399,9 @@ public final class Items {
     private static Quality rollQuality(String slot, int ilvl, Random rng, double magicFind, String forced) {
         double roll = rng.nextDouble();
         double mf = 1.0 + magicFind / 100.0;
-        double u = UNIQUE_CHANCE * mf;
-        double r = u + RARE_CHANCE * mf;
+        Loot.Book lb = Loot.book();
+        double u = lb.unique() * mf;
+        double r = u + lb.rare() * mf;
         switch (forced == null ? "" : forced) {  // a named drop with a set rarity (monster "drops")
             case "unique" -> roll = 0.0;
             case "rare" -> roll = u;
@@ -421,7 +421,7 @@ public final class Items {
             int pre = range(rng, 1, 2);
             ids.addAll(pickAffixes(true, pre, rng));
             ids.addAll(pickAffixes(false, range(rng, 3, 4) - pre, rng));
-        } else if (roll < r + MAGIC_CHANCE * mf) {
+        } else if (roll < r + lb.magic() * mf) {
             rarity = "magic";
             double r2 = rng.nextDouble();
             List<String> pre = r2 < 0.7 ? pickAffixes(true, 1, rng) : List.of();
@@ -530,29 +530,14 @@ public final class Items {
     /** jewel, chance, fail ("none" | "drop" | "destroy"). Null at +15. The jewel is the whole price (no gold). */
     public record UpgradeRule(String jewel, double chance, String fail) {}
 
+    /** The upgrade table: Loot (data/loot.json or the studio's). */
     public static UpgradeRule upgradeRule(int plus) {
-        if (plus >= MAX_PLUS) return null;
-        if (plus < 6) return new UpgradeRule("lapis", 1.0, "none");
-        if (plus < 9) return new UpgradeRule("carnelian", 0.5, "drop");
-        return new UpgradeRule("obsidian", 0.4 - 0.05 * (plus - 9), "destroy");
+        return Loot.book().upgradeRule(plus);
     }
 
-    public static String rollJewel(int level, Random rng, boolean boss) {
-        if (boss) {
-            double r = rng.nextDouble();
-            if (r < 0.35) return "obsidian";
-            return r < 0.65 ? "carnelian" : (r < 0.85 ? "emerald" : "garnet");
-        }
-        double total = 0;
-        for (Jewel j : JEWELS.values()) if (level >= j.minLevel()) total += j.weight();
-        double pick = rng.nextDouble() * total;
-        for (Jewel j : JEWELS.values()) {
-            if (level >= j.minLevel()) {
-                pick -= j.weight();
-                if (pick < 0) return j.id();
-            }
-        }
-        return "lapis";
+    /** A jewel for a kill of `level`: weighted (Loot jewels), or the precious odds (bosses, elites). */
+    public static String rollJewel(int level, Random rng, boolean precious) {
+        return Loot.book().rollJewel(level, rng, precious);
     }
 
     private static List<String> affixIds(JsonObject item, boolean prefix) {
@@ -686,22 +671,20 @@ public final class Items {
 
     // ------------------------------------------------------------------ loot
 
-    /** rolls, chances of gold / potion / jewel / item, a sure item and jewel, item level bonus, magic find. */
-    record LootTable(int rolls, double gold, double potion, double jewel, double item, boolean sure, int ilvlBonus, double mf) {}
-
-    static final Map<String, LootTable> LOOT_TABLES = Map.of(
-            "swarm", new LootTable(1, 0.25, 0.04, 0.03, 0.05, false, 0, 0),
-            "normal", new LootTable(1, 0.5, 0.1, 0.1, 0.12, false, 0, 0),
-            "elite", new LootTable(4, 0.45, 0.15, 0.15, 0.2, true, 1, 100),
-            "boss", new LootTable(6, 0.45, 0.1, 0.15, 0.3, true, 2, 100));
-
     public static int goldAmount(int level, Random rng) {
-        return Math.max(1, (int) Math.round((0.6 + rng.nextDouble() * 0.8) * (3.0 + 2.0 * level)));
+        return Loot.book().goldAmount(level, rng);
     }
 
-    /** What a killed monster of `level` drops: {type: gold|potion|jewel|item, amount|jewel|item}. */
+    /** What a killed monster of `level` drops (Loot tables): {type: gold|potion|jewel|item, amount|jewel|item}. */
     public static List<JsonObject> rollLoot(int level, Random rng, String table, double magicFind) {
-        LootTable t = LOOT_TABLES.getOrDefault(table, LOOT_TABLES.get("normal"));
+        return rollLoot(Loot.book(), level, rng, table, magicFind);
+    }
+
+    /** The same with given rules (the studio's simulator tries rules before they are saved). */
+    public static List<JsonObject> rollLoot(Loot.Book book, int level, Random rng, String table, double magicFind) {
+        Loot.Book live = Loot.book();
+        if (book != live) return withBook(book, () -> rollLoot(book, level, rng, table, magicFind));
+        Loot.Table t = book.table(table);
         int ilvl = level + t.ilvlBonus();
         double mf = magicFind + t.mf();
         List<JsonObject> drops = new ArrayList<>();
@@ -710,7 +693,7 @@ public final class Items {
             double r = rng.nextDouble();
             double edge = t.gold();
             if (r < edge) {
-                drops.add(drop("gold", "amount", goldAmount(level, rng)));
+                drops.add(drop("gold", "amount", book.goldAmount(level, rng)));
                 continue;
             }
             edge += t.potion();
@@ -720,7 +703,7 @@ public final class Items {
             }
             edge += t.jewel();
             if (r < edge) {
-                drops.add(drop("jewel", "jewel", rollJewel(level, rng, t.sure())));
+                drops.add(drop("jewel", "jewel", book.rollJewel(level, rng, t.precious())));
                 continue;
             }
             edge += t.item();
@@ -729,9 +712,24 @@ public final class Items {
                 gotItem = true;
             }
         }
-        if (t.sure() && !gotItem) drops.add(itemDrop(randomItem(ilvl, rng, mf)));
-        if (t.sure()) drops.add(drop("jewel", "jewel", rollJewel(level, rng, true)));
+        if (t.sureItem() && !gotItem) drops.add(itemDrop(randomItem(ilvl, rng, mf)));
+        if (t.sureJewel()) drops.add(drop("jewel", "jewel", book.rollJewel(level, rng, t.precious())));
+        if (t.extraJewel()) drops.add(drop("jewel", "jewel", book.rollJewel(level, rng, t.precious())));
         return drops;
+    }
+
+    /** A champion's extras: more rolls of a table, a level up, more magic find, maybe a jewel (game_data.gd champion_loot). */
+    public static List<JsonObject> championLoot(int level, Random rng, double magicFind) {
+        Loot.Champion c = Loot.book().champion();
+        List<JsonObject> out = new ArrayList<>();
+        for (int i = 0; i < c.times(); i++) out.addAll(rollLoot(level + c.levelBonus(), rng, c.table(), magicFind + c.mf()));
+        if (rng.nextDouble() < c.jewel()) out.add(drop("jewel", "jewel", rollJewel(level, rng, false)));
+        return out;
+    }
+
+    /** Runs with other loot rules for the rarity rolls too (the simulator; one at a time). */
+    static <T> T withBook(Loot.Book book, java.util.function.Supplier<T> f) {
+        return Loot.withBook(book, f);
     }
 
     public static JsonObject drop(String type, String key, Object value) {

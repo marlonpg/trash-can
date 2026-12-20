@@ -42,6 +42,8 @@ public final class TowerServer {
         Log.info("world", "camp walk map: " + camp.shapeCount() + " colliders");
         world = new World(store, camp);
         var docs = store.loadDocs();
+        String lootProblem = com.towergame.server.game.Loot.load(docs);
+        if (lootProblem != null) Log.warn("world", "studio loot rules refused (the build's apply): " + lootProblem);
         for (String p : com.towergame.server.game.Items.load(docs)) Log.warn("world", "studio item skipped: " + p);
         Log.info("world", "items: " + com.towergame.server.game.Items.BASES.size());
         for (String p : com.towergame.server.game.MonsterType.load(docs)) Log.warn("world", "studio monster skipped: " + p);

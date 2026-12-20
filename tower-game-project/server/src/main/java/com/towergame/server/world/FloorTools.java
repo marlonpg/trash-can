@@ -3,6 +3,8 @@ package com.towergame.server.world;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Random;
 
 /**
@@ -117,6 +119,24 @@ public final class FloorTools {
         }
         if (out.isEmpty()) throw new IllegalArgumentException("no working map in 300 rolls: try wider paths or fewer islands");
         return out;
+    }
+
+    /** A monster of a climb, for the loot simulator. */
+    public record CensusMob(String type, int level, boolean champion) {}
+
+    /**
+     * One climb of a floor, for the loot simulator: every monster at its level (champions marked), the chests,
+     * and whether clearing it all brings the secret chest (not on the last floor). Summons are not counted.
+     */
+    public record Census(List<CensusMob> mobs, int chests, boolean secretChest, int itemLevel) {}
+
+    public static Census census(FloorDef def, long seed) {
+        FloorDef d = def.pick(new Random(seed));
+        FloorSim s = sim(d, seed);
+        List<CensusMob> mobs = new ArrayList<>();
+        for (Monster m : s.mobs.values()) mobs.add(new CensusMob(m.type.id, m.level, !m.champion.isEmpty()));
+        int chests = (int) s.drops.values().stream().filter(x -> x.type().equals("chest")).count();
+        return new Census(mobs, chests, !d.last, d.itemLevel());
     }
 
     private static FloorSim sim(FloorDef def, long seed) {

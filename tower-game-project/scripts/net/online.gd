@@ -185,6 +185,7 @@ func _on_message(m: Dictionary) -> void:
 			hero_id = int(m["id"])
 			hero_name = str(m["name"])
 			GameData.learn_items(m.get("items"))  # studio items (before the save, which may hold some)
+			GameData.learn_loot(m.get("loot"))  # the server's loot rules (upgrade chances)
 			floor_names = m.get("floors", [])
 			logged = true
 			_last_sent = {}
@@ -219,6 +220,7 @@ func _on_message(m: Dictionary) -> void:
 			floor_events.emit(m.get("e", []))
 		"char":
 			GameData.learn_items(m.get("items"))
+			GameData.learn_loot(m.get("loot"))
 			var res = m.get("res", {})
 			char_changed.emit(m.get("save", {}), m.get("stock", []), res if res is Dictionary else {})
 		"inv":

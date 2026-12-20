@@ -63,4 +63,5 @@ Jobs run one at a time (they share Blender). Sets and slots come from `scripts/g
 `POST /api/items/<id>/{concept|model|preview}` (body `{"item": {...}, "notes": "..."}`) ·
 `POST /api/items/<id>/sync` (body `{"item": {...}}`) · `POST /api/items/<id>/concept-upload` (PNG body) ·
 `GET /api/jobs?item=<id>` · `GET /api/jobs/<n>/log` · `POST /api/jobs/<n>/cancel` · `POST /api/jobs/smoke` ·
-`POST /api/game-data/items` (body: the studio's `items/export`) · `POST /api/game-data/monsters` (body `{"monsters": [...]}`)
+`POST /api/game-data/items` (body: the studio's `items/export`) · `POST /api/game-data/monsters` (body `{"monsters": [...]}`) ·
+`POST /api/game-data/loot` (body: the studio's `loot/export`)

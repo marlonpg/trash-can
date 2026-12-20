@@ -108,7 +108,8 @@ to be harder than your level: clear the earlier floors again, or find better gea
 
 ## Loot
 
-Each kill rolls its loot table once per "roll". A roll gives one of: gold, a potion, a jewel, an item, or nothing.
+All of this is data: `data/loot.json`, tuned in the Tower Studio's Loot tab (with a drop simulator); the numbers
+below are the shipped ones. Each kill rolls its loot table once per "roll". A roll gives one of: gold, a potion, a jewel, an item, or nothing.
 On top of that, a monster may have **named drops** (`drops` in `data/monsters.json`, set in the Tower Studio): an item
 of one base with its own chance per kill, at the monster's level, of a set rarity or rolled with magic find
 (`GameData.named_drops`, `Items.namedDrops`). The shipped monsters have none yet.
@@ -120,7 +121,8 @@ of one base with its own chance per kill, at the monster's level, of a set rarit
 | elite | 4 | 45% | 15% | 15% | 20% | always 1 item and 1 good jewel; item level +1; +100% magic find |
 | boss | 6 | 45% | 10% | 15% | 30% | always 1 item and 1 good jewel; item level +2; +100% magic find |
 
-Champions add two "normal" rolls with +50% magic find, plus a 40% chance of a jewel.
+Champions add two "normal" rolls one level higher with +50% magic find, plus a 40% chance of a jewel.
+Chests (the `chest` table): 3 rolls like "normal", one level above the floor, and always a jewel.
 
 **Gold per pile:** 0.6–1.4 × (3 + 2 × monster level).
 

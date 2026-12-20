@@ -607,5 +607,3 @@ $("iSmoke").onclick = async () => {
 };
 
 window.addEventListener("beforeunload", (e) => { if (iDirty) { e.preventDefault(); e.returnValue = ""; } });
-
-routeFromHash();

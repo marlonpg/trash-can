@@ -1206,6 +1206,21 @@ func test_balance() -> void:
 		and GameData.named_drops({"drops": [{"item": "studio_test_bow", "chance": 1.0}]}, 4, drng).is_empty(),
 		"a retired item no longer drops")
 	GameData.ITEM_BASES.erase("studio_test_bow")
+	# loot rules are data (data/loot.json, the studio's Loot tab)
+	check(GameData.LOOT_TABLES.has("chest") and GameData.LOOT["upgrades"].size() >= 3 and GameData.upgrade_rule(10)["jewel"] == "obsidian"
+		and absf(GameData.upgrade_rule(10)["chance"] - 0.35) < 1e-9 and GameData.LOOT_TABLES["boss"]["rolls"] is int,
+		"data/loot.json loads: tables (with the chest's), jewel weights, upgrades (+10 -> +11 with Obsidian, 35%)")
+	var lrng := RandomNumberGenerator.new()
+	lrng.seed = 11
+	var chest: Array = GameData.roll_loot(5, lrng, "chest")
+	check(chest.filter(func(x): return x["type"] == "jewel").size() >= 1, "a chest always holds a jewel")
+	var had_loot: Dictionary = GameData.LOOT.duplicate(true)
+	var studio_loot: Dictionary = had_loot.duplicate(true)
+	studio_loot["upgrades"][1]["chance"] = 0.8
+	GameData.learn_loot(JSON.parse_string(JSON.stringify(studio_loot)))
+	check(absf(GameData.upgrade_rule(7)["chance"] - 0.8) < 1e-9 and GameData.LOOT_TABLES["normal"]["rolls"] is int,
+		"online, the game learns the server's loot rules (the upgrade chances it shows)")
+	GameData.learn_loot(had_loot)
 	var had_ant: Dictionary = GameData.ENEMIES["ant"]
 	GameData.learn_monster("studio_test_mob", {"name": "Studio mob", "model": "ant", "color": "#ff0000", "bands": ["#00ff00"], "hp_mult": 2.0})
 	check(GameData.monster("studio_test_mob", 3)["hp"] > GameData.monster("ant", 3)["hp"] and GameData.ENEMIES["studio_test_mob"]["color"] == Color(1, 0, 0),

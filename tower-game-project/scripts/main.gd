@@ -1966,12 +1966,8 @@ func _on_enemy_died(e) -> void:
 		_spawn_pickup("key", {}, e.global_position)
 		hud.toast("%s falls... it was guarding the KEY!" % e.display_name, Color(1, 0.85, 0.3), 3.0)
 	if e.champion != "" and not net_floor:
-		# champions: extra loot and a good chance of a jewel
-		var extra := GameData.roll_loot(e.level + 1, rng, "normal", mf + 50.0)
-		extra.append_array(GameData.roll_loot(e.level + 1, rng, "normal", mf + 50.0))
-		if rng.randf() < 0.4:
-			extra.append({"type": "jewel", "jewel": GameData.roll_jewel(e.level, rng)})
-		_spawn_loot(extra, e.global_position)
+		# champions: extra loot and a good chance of a jewel (LOOT["champion"])
+		_spawn_loot(GameData.champion_loot(e.level, rng, mf), e.global_position)
 		if e.champion == "ardente" and not net_floor:  # (online: not run by the server yet)
 			_spawn_fire(e.global_position)
 	_refresh_inventory()  # durability changes with every hit
@@ -2050,12 +2046,7 @@ func _on_pickup_collected(p) -> void:
 				_spawn_pickup("corpse", {"wait": true}, p.global_position)
 			hud.toast(msg, Color(0.6, 0.85, 1.0), 3.5)
 		"chest":
-			var drops: Array = []
-			var ilvl := floor_item_level(floor_num) + 1
-			for i in 3:
-				drops.append_array(GameData.roll_loot(ilvl, rng))
-			drops.append({"type": "jewel", "jewel": GameData.roll_jewel(ilvl, rng)})
-			_spawn_loot(drops, p.global_position)
+			_spawn_loot(GameData.roll_loot(floor_item_level(floor_num) + 1, rng, "chest"), p.global_position)
 	state.notify()
 
 

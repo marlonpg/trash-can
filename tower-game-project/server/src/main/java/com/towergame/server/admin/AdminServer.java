@@ -48,6 +48,7 @@ public final class AdminServer {
     private final String password;
     private final MonsterTools monsters;
     private final ItemTools items;
+    private final LootTools loot;
     private HttpServer http;
 
     public AdminServer(World world, CharacterStore store, String password) {
@@ -56,6 +57,7 @@ public final class AdminServer {
         this.password = password;
         this.monsters = new MonsterTools(world, store);
         this.items = new ItemTools(world, store);
+        this.loot = new LootTools(world, store);
     }
 
     public int start(int port) throws IOException {
@@ -118,6 +120,17 @@ public final class AdminServer {
             } else if (route.equals("seeds") && method.equals("POST")) {
                 JsonObject b = body(ex);
                 out = FloorTools.goodSeeds((int) b.get("n").getAsDouble(), b.getAsJsonObject("def"), (int) b.get("count").getAsDouble());
+            } else if (route.equals("loot")) {
+                out = switch (method) {
+                    case "GET" -> loot.get();
+                    case "PUT" -> loot.save(body(ex));
+                    case "DELETE" -> loot.reset();
+                    default -> throw new IllegalArgumentException("method");
+                };
+            } else if (route.equals("loot/export") && method.equals("GET")) {
+                out = com.towergame.server.game.Loot.book().json();
+            } else if (route.equals("loot/simulate") && method.equals("POST")) {
+                out = loot.simulate(body(ex));
             } else if (route.equals("monsters") && method.equals("GET")) {
                 out = monsters.list();
             } else if (route.equals("monsters/export") && method.equals("GET")) {
@@ -242,6 +255,8 @@ public final class AdminServer {
     /** The studio's data, in order: items, then monsters (their drops name items), then floors (they name monsters). */
     static void reloadData(World world, CharacterStore store) throws CharacterStore.StoreException {
         var docs = store.loadDocs();
+        String lp = com.towergame.server.game.Loot.load(docs);
+        if (lp != null) Log.warn("admin", "studio loot rules refused: " + lp);
         for (String p : Items.load(docs)) Log.warn("admin", "studio item skipped: " + p);
         for (String p : MonsterType.load(docs)) Log.warn("admin", "studio monster skipped: " + p);
         world.setFloors(FloorBook.from(docs));

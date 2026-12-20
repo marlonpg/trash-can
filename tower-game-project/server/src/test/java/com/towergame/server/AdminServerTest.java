@@ -283,4 +283,62 @@ class AdminServerTest {
             com.towergame.server.game.MonsterType.load(java.util.Map.of());
         }
     }
+
+    /** The Loot tab: the rules, the simulator (on rules not saved yet), saving live and back to the build's. */
+    @Test
+    void lootRulesAreTunedAndSimulated() throws Exception {
+        try {
+            JsonObject r = ok("GET", "api/loot", null);
+            JsonObject def = r.getAsJsonObject("def");
+            assertFalse(r.get("custom").getAsBoolean());
+            assertTrue(r.getAsJsonObject("jewels").has("obsidian"));
+
+            JsonObject sim = new JsonObject();
+            sim.addProperty("what", "monster");
+            sim.addProperty("id", "jararaca");
+            sim.addProperty("level", 9);
+            sim.addProperty("runs", 300);
+            JsonObject res = ok("POST", "api/loot/simulate", sim.toString());
+            assertEquals(300, res.get("runs").getAsInt());
+            assertTrue(res.get("items").getAsInt() >= 300, "a boss always drops an item: " + res);
+            assertTrue(res.getAsJsonObject("jewels").get("obsidian").getAsInt() > 30, "bosses drop precious jewels: " + res);
+
+            // try rules without saving: no jewels at all from normal monsters
+            JsonObject dry = def.deepCopy();
+            dry.getAsJsonObject("tables").getAsJsonObject("swarm").addProperty("jewel", 0.0);
+            sim.add("def", dry);
+            sim.addProperty("id", "ant");
+            sim.addProperty("level", 2);
+            sim.addProperty("runs", 2000);
+            JsonObject none = ok("POST", "api/loot/simulate", sim.toString());
+            int jewels = 0;
+            for (var e : none.getAsJsonObject("jewels").entrySet()) jewels += e.getValue().getAsInt();
+            assertEquals(0, jewels, none.toString());
+            assertEquals(1.0, com.towergame.server.game.Items.upgradeRule(1).chance(), "the live rules didn't change");
+
+            JsonObject floor = new JsonObject();
+            floor.addProperty("what", "floor");
+            floor.addProperty("id", 1);
+            floor.addProperty("runs", 3);
+            JsonObject climbs = ok("POST", "api/loot/simulate", floor.toString());
+            assertTrue(climbs.get("kills").getAsInt() >= 3 * 50, "54 ants and Tityus a climb: " + climbs.get("kills"));
+            assertTrue(climbs.get("chests").getAsInt() >= 3, "the secret chest of each full clear");
+
+            // save: live at once; broken: refused; reset: the build's
+            JsonObject better = def.deepCopy();
+            better.getAsJsonArray("upgrades").get(1).getAsJsonObject().addProperty("chance", 0.6);
+            ok("PUT", "api/loot", better.toString());
+            assertEquals(0.6, com.towergame.server.game.Items.upgradeRule(6).chance(), 1e-9);
+            JsonObject bad = def.deepCopy();
+            bad.getAsJsonObject("precious_jewels").addProperty("obsidian", 0.9);
+            HttpResponse<String> refused = call("PUT", "api/loot", bad.toString(), AUTH);
+            assertEquals(400, refused.statusCode());
+            assertTrue(refused.body().contains("100%"), refused.body());
+            assertTrue(ok("GET", "api/loot", null).get("custom").getAsBoolean());
+            ok("DELETE", "api/loot", null);
+            assertEquals(0.5, com.towergame.server.game.Items.upgradeRule(6).chance(), 1e-9);
+        } finally {
+            call("DELETE", "api/loot", null, AUTH);
+        }
+    }
 }

@@ -175,10 +175,44 @@ const RARITY_COLORS := {
 	"unique": Color(0.92, 0.5, 0.18),
 }
 const RARITY_NAMES := {"common": "Common", "magic": "Magic", "rare": "Rare", "unique": "Unique"}
-## Chance of each rarity per item drop (before magic find, which multiplies all three).
-const UNIQUE_CHANCE := 0.01
-const RARE_CHANCE := 0.07
-const MAGIC_CHANCE := 0.3
+## Loot is data: data/loot.json (= server/src/main/resources/loot.json), edited in the Tower Studio's
+## Loot tab; online the server sends its version (learn_loot). Holds the rarity chances per item drop
+## (before magic find, which multiplies all three), the gold per pile, the loot tables, the champion
+## extras, the jewel weights and the precious-jewel odds, and the upgrade table. See BALANCE.md.
+const LOOT_JSON := "res://data/loot.json"
+static var LOOT: Dictionary = _load_loot()
+static var LOOT_TABLES: Dictionary = LOOT["tables"]
+
+
+static func _load_loot() -> Dictionary:
+	var res: JSON = load(LOOT_JSON)
+	return _int_fields(res.data.duplicate(true))
+
+
+## JSON numbers are floats: the counts become ints again.
+static func _int_fields(d: Dictionary) -> Dictionary:
+	for t in d.get("tables", {}).values():
+		t["rolls"] = int(t.get("rolls", 1))
+		if t.has("ilvl_bonus"):
+			t["ilvl_bonus"] = int(t["ilvl_bonus"])
+	for j in d.get("jewels", {}).values():
+		if j.has("min_level"):
+			j["min_level"] = int(j["min_level"])
+	for u in d.get("upgrades", []):
+		u["from"] = int(u["from"])
+	var c: Dictionary = d.get("champion", {})
+	for k in ["times", "level_bonus"]:
+		if c.has(k):
+			c[k] = int(c[k])
+	return d
+
+
+## Online: the server's loot rules (changed in the studio since this build), so the upgrade chances
+## the game shows are the ones the server uses. (The server rolls the loot.)
+static func learn_loot(d) -> void:
+	if d is Dictionary and d.has("tables"):
+		LOOT = _int_fields(d.duplicate(true))
+		LOOT_TABLES = LOOT["tables"]
 ## Weapon damage and armor bonus per rarity.
 const RARITY_DAMAGE := {"common": 1.0, "magic": 1.1, "rare": 1.2, "unique": 1.35}
 const RARITY_ARMOR := {"common": 0.0, "magic": 1.0, "rare": 2.0, "unique": 3.5}
@@ -251,24 +285,24 @@ static func is_jewelry(item: Dictionary) -> bool:
 ## currency of the global market. Two families:
 ##   upgrade (Mu Online Bless/Soul): the blacksmith uses them for +1..+15 (upgrade_rule)
 ##   craft (Path of Exile orbs + Mu's Jewel of Life): used on an item from the inventory (craft())
-## "weight": how often it drops (roll_jewel); "min_level": monster level needed.
+## How often each drops ("weight") and the monster level needed ("min_level"): LOOT["jewels"].
 const JEWELS := {
 	"lapis": {"name": "Lapis of Dawn", "short": "Lapis", "color": Color(0.25, 0.45, 1.0), "kind": "upgrade",
-		"desc": "Upgrades an item from +0 to +6 at Arumã (always works).", "weight": 40.0},
+		"desc": "Upgrades an item from +0 to +6 at Arumã (always works)."},
 	"carnelian": {"name": "Carnelian of Fate", "short": "Carnelian", "color": Color(1.0, 0.35, 0.1), "kind": "upgrade",
-		"desc": "Upgrades +6 to +9 at Arumã (50%; a failure drops a level).", "weight": 20.0, "min_level": 5},
+		"desc": "Upgrades +6 to +9 at Arumã (50%; a failure drops a level)."},
 	"obsidian": {"name": "Obsidian of the Abyss", "short": "Obsidian", "color": Color(0.6, 0.2, 1.0), "kind": "upgrade",
-		"desc": "Upgrades +9 to +15 at Arumã (40%..15%; a failure destroys the item).", "weight": 3.0, "min_level": 5},
+		"desc": "Upgrades +9 to +15 at Arumã (40%..15%; a failure destroys the item)."},
 	"jade": {"name": "Jade of Awakening", "short": "Jade", "color": Color(0.2, 0.9, 0.45), "kind": "craft",
-		"desc": "Adds an affix: plain becomes magic, magic up to 2, rare up to 4.", "weight": 22.0},
+		"desc": "Adds an affix: plain becomes magic, magic up to 2, rare up to 4."},
 	"amber": {"name": "Amber of Change", "short": "Amber", "color": Color(1.0, 0.6, 0.1), "kind": "craft",
-		"desc": "Rerolls every affix of a magic or rare item (same number).", "weight": 14.0},
+		"desc": "Rerolls every affix of a magic or rare item (same number)."},
 	"pearl": {"name": "Pearl of the River", "short": "Pearl", "color": Color(0.85, 0.9, 1.0), "kind": "craft",
-		"desc": "Rerolls the values of an item's affixes.", "weight": 9.0, "min_level": 2},
+		"desc": "Rerolls the values of an item's affixes."},
 	"emerald": {"name": "Emerald of Ascension", "short": "Emerald", "color": Color(0.1, 1.0, 0.75), "kind": "craft",
-		"desc": "Turns a magic item rare and adds an affix.", "weight": 5.0, "min_level": 3},
+		"desc": "Turns a magic item rare and adds an affix."},
 	"garnet": {"name": "Garnet of Life", "short": "Garnet", "color": Color(1.0, 0.15, 0.3), "kind": "craft",
-		"desc": "Strengthens one affix by a step (3 times per item).", "weight": 4.0, "min_level": 3},
+		"desc": "Strengthens one affix by a step (3 times per item)."},
 }
 const MAX_LIFE_JEWELS := 3
 const MAX_AFFIXES := {"magic": 2, "rare": 4, "unique": 5}
@@ -525,8 +559,9 @@ static func random_item(ilvl: int, rng: RandomNumberGenerator, magic_find := 0.0
 static func _roll_quality(slot: String, base_name: String, ilvl: int, rng: RandomNumberGenerator, magic_find: float, forced := "") -> Dictionary:
 	var roll := rng.randf()
 	var mf := 1.0 + magic_find / 100.0
-	var u := UNIQUE_CHANCE * mf
-	var r := u + RARE_CHANCE * mf
+	var rar: Dictionary = LOOT["rarity"]
+	var u: float = rar["unique"] * mf
+	var r: float = u + rar["rare"] * mf
 	match forced:  # a named drop with a set rarity (monster "drops")
 		"unique": roll = 0.0
 		"rare": roll = u
@@ -545,7 +580,7 @@ static func _roll_quality(slot: String, base_name: String, ilvl: int, rng: Rando
 		var n_pre := rng.randi_range(1, 2)
 		ids = _pick_affixes("prefix", n_pre, rng)
 		ids.append_array(_pick_affixes("suffix", rng.randi_range(3, 4) - n_pre, rng))
-	elif roll < r + MAGIC_CHANCE * mf:
+	elif roll < r + rar["magic"] * mf:
 		rarity = "magic"
 		var r2 := rng.randf()
 		var pre: Array = _pick_affixes("prefix", 1, rng) if r2 < 0.7 else []
@@ -627,36 +662,46 @@ static func item_value(w: Dictionary) -> int:
 	return int(power * (1.0 + 0.5 * w["plus"]) * RARITY_VALUE[w["rarity"]] * affix_bonus)
 
 
-## Upgrade table, Mu Online style:
+## Upgrade table (LOOT["upgrades"]), Mu Online style; as shipped:
 ##   +0..+5  -> +1 with Lapis of Dawn        100% success
 ##   +6..+8  -> +1 with Carnelian of Fate     50%, failure drops one level
 ##   +9..+14 -> +1 with Obsidian of the Abyss 40%..15%, failure DESTROYS the weapon
+## Each rule covers its "from" up to the next one; chance + step x (plus - from).
 static func upgrade_rule(plus: int) -> Dictionary:
 	if plus >= MAX_PLUS:
 		return {}
-	if plus < 6:
-		return {"jewel": "lapis", "chance": 1.0, "fail": "none"}
-	if plus < 9:
-		return {"jewel": "carnelian", "chance": 0.5, "fail": "drop"}
-	return {"jewel": "obsidian", "chance": 0.4 - 0.05 * (plus - 9), "fail": "destroy"}
+	var rule: Dictionary = {}
+	for u in LOOT["upgrades"]:
+		if plus >= int(u["from"]):
+			rule = u
+	if rule.is_empty():
+		return {}
+	return {"jewel": rule["jewel"], "chance": float(rule["chance"]) + float(rule.get("step", 0.0)) * (plus - int(rule["from"])),
+		"fail": rule["fail"]}
 
 
-## Jewels by monster level, weighted by JEWELS "weight" among those whose "min_level" is met.
-## Bosses (is_boss) drop the precious ones: Obsidian 35%, else Carnelian, Emerald or Garnet.
+## Jewels by monster level, weighted by LOOT["jewels"] "weight" among those whose "min_level" is met.
+## Bosses and elites (precious) drop the precious ones: LOOT["precious_jewels"] (Obsidian 35%...).
 static func roll_jewel(level: int, rng: RandomNumberGenerator, is_boss := false) -> String:
 	if is_boss:
 		var r := rng.randf()
-		if r < 0.35:
-			return "obsidian"
-		return "carnelian" if r < 0.65 else ("emerald" if r < 0.85 else "garnet")
+		var edge := 0.0
+		var last := ""
+		for id in LOOT["precious_jewels"]:
+			edge += float(LOOT["precious_jewels"][id])
+			last = id
+			if r < edge:
+				return id
+		return last
+	var jw: Dictionary = LOOT["jewels"]
 	var total := 0.0
-	for id in JEWELS:
-		if level >= JEWELS[id].get("min_level", 1):
-			total += JEWELS[id]["weight"]
+	for id in jw:
+		if level >= jw[id].get("min_level", 1):
+			total += jw[id]["weight"]
 	var pick := rng.randf() * total
-	for id in JEWELS:
-		if level >= JEWELS[id].get("min_level", 1):
-			pick -= JEWELS[id]["weight"]
+	for id in jw:
+		if level >= jw[id].get("min_level", 1):
+			pick -= jw[id]["weight"]
 			if pick < 0.0:
 				return id
 	return "lapis"
@@ -772,16 +817,9 @@ static func craft(item: Dictionary, jewel: String, rng: RandomNumberGenerator) -
 	return ""
 
 
-## What a dead monster drops. Each roll picks ONE of gold/potion/jewel/item (or nothing),
-## with these chances. ilvl_bonus raises the item level, mf adds magic find.
-const LOOT_TABLES := {
-	"swarm": {"rolls": 1, "gold": 0.25, "potion": 0.04, "jewel": 0.03, "item": 0.05},
-	"normal": {"rolls": 1, "gold": 0.5, "potion": 0.1, "jewel": 0.1, "item": 0.12},
-	"elite": {"rolls": 4, "gold": 0.45, "potion": 0.15, "jewel": 0.15, "item": 0.2,
-		"sure_item": true, "sure_jewel": true, "ilvl_bonus": 1, "mf": 100.0},
-	"boss": {"rolls": 6, "gold": 0.45, "potion": 0.1, "jewel": 0.15, "item": 0.3,
-		"sure_item": true, "sure_jewel": true, "ilvl_bonus": 2, "mf": 100.0},
-}
+## What a dead monster drops: LOOT_TABLES (data/loot.json). Each roll picks ONE of gold/potion/jewel/item
+## (or nothing) with the table's chances. sure_item / sure_jewel: always one; precious: its jewels use the
+## precious odds; ilvl_bonus raises the item level, mf adds magic find; extra_jewel: one more (chests).
 
 
 ## A monster's named drops ("drops" in data/monsters.json), on top of its loot table: each entry
@@ -805,15 +843,27 @@ static func item_of_base(base: String, ilvl: int, rng: RandomNumberGenerator, ma
 	return random_armor(slot, ilvl, rng, magic_find, base, rarity)
 
 
-## Gold per pile: 0.6..1.4 x (3 + 2 x monster level).
+## Gold per pile: min..max x (base + per_level x monster level); as shipped 0.6..1.4 x (3 + 2 x level).
 static func gold_amount(level: int, rng: RandomNumberGenerator) -> int:
-	return maxi(1, roundi(rng.randf_range(0.6, 1.4) * (3.0 + 2.0 * level)))
+	var g: Dictionary = LOOT["gold"]
+	return maxi(1, roundi(rng.randf_range(g["min"], g["max"]) * (g["base"] + g["per_level"] * level)))
+
+
+## A champion's extras on top of its loot: more rolls of a table, a level up, more magic find, maybe a jewel.
+static func champion_loot(level: int, rng: RandomNumberGenerator, magic_find := 0.0) -> Array:
+	var c: Dictionary = LOOT["champion"]
+	var out: Array = []
+	for i in int(c.get("times", 0)):
+		out.append_array(roll_loot(level + int(c.get("level_bonus", 0)), rng, c.get("table", "normal"), magic_find + float(c.get("mf", 0.0))))
+	if rng.randf() < float(c.get("jewel", 0.0)):
+		out.append({"type": "jewel", "jewel": roll_jewel(level, rng)})
+	return out
 
 
 ## Rolls loot for a killed monster of `level`. Returns an array of {type, ...} drops.
 static func roll_loot(level: int, rng: RandomNumberGenerator, table := "normal", magic_find := 0.0) -> Array:
-	var t: Dictionary = LOOT_TABLES[table]
-	var big: bool = t.get("sure_jewel", false)
+	var t: Dictionary = LOOT_TABLES.get(table, LOOT_TABLES["normal"])
+	var big: bool = t.get("precious", false)
 	var ilvl: int = level + int(t.get("ilvl_bonus", 0))
 	var mf: float = magic_find + float(t.get("mf", 0.0))
 	var drops: Array = []
@@ -838,6 +888,8 @@ static func roll_loot(level: int, rng: RandomNumberGenerator, table := "normal",
 			got_item = true
 	if t.get("sure_item", false) and not got_item:
 		drops.append({"type": "item", "item": random_item(ilvl, rng, mf)})
-	if big:
-		drops.append({"type": "jewel", "jewel": roll_jewel(level, rng, true)})
+	if t.get("sure_jewel", false):
+		drops.append({"type": "jewel", "jewel": roll_jewel(level, rng, big)})
+	if t.get("extra_jewel", false):
+		drops.append({"type": "jewel", "jewel": roll_jewel(level, rng, big)})
 	return drops

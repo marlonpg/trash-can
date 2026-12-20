@@ -132,6 +132,7 @@ public final class World {
         m.add("stock", stock);
         if (result != null) m.add("res", result);
         if (Items.STUDIO.size() > 0) m.add("items", Items.STUDIO);  // studio items the build may not know
+        if (com.towergame.server.game.Loot.studio() != null) m.add("loot", com.towergame.server.game.Loot.studio());  // (upgrade chances)
         h.conn.send(m.toString());
     }
 
@@ -212,6 +213,7 @@ public final class World {
         welcome.addProperty("id", h.id);
         welcome.addProperty("name", h.name);
         welcome.add("items", Items.STUDIO);  // items made or changed in the studio since this build (before the save)
+        welcome.add("loot", com.towergame.server.game.Loot.book().json());  // the loot rules the server uses (upgrade chances shown)
         welcome.add("save", h.ch.toJson());
         com.google.gson.JsonArray names = new com.google.gson.JsonArray();
         for (var e : floors.all().entrySet()) names.add(e.getValue().name);
