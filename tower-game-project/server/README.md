@@ -41,13 +41,18 @@ set your own in a `.env` next to `docker-compose.yml`). The port is published on
   things: start (stairs down), stairs up, boss spot, monster packs (which animal, how many, level, spread,
   champion chance, a champion leader, a ring of guards), chests, the altar, props (any model of
   `assets/models/props`), lights, story spots (a message the first time you walk in), totems.
+- **Fixed maps** (tabs "Maps: 1 … 10"): each floor ships with 10 checked seeds and every climb picks one of
+  them. A seed map is rebuilt the same every time from the floor's settings; **Make hand-made** on a tab
+  turns just that map into a painted one. **Generate 10** rolls 10 new checked seeds, **+ Seed** adds one,
+  **New seed** on a tab swaps its seed, **Duplicate** / **Remove** manage the list (up to 20). With no fixed
+  maps, every climb rolls a new random map (checked, and rolled again if broken).
 - **Save to game** checks the floor (it must build; the boss and the stairs must be walkable from the
-  start) and writes it to the database. **New climbs use it at once**: no build, no restart. **Reset to
+  start, with the hero's body against the real colliders) and writes it to the database. **New climbs use it at once**: no build, no restart. **Reset to
   default** deletes the edit. **Export / Import** move a floor as a JSON file; the raw JSON is editable too.
 - New monster types, behaviours, props or object types still need a new build of the game and the server.
 
 API (JSON, the same password): `GET meta`, `GET floors`, `GET|PUT|DELETE floors/{n}`, `POST preview {n, def, seed}`,
-`POST bake {n, def, seed}` under `/admin/api/`. Writes from another site are refused (Origin check).
+`POST bake {n, def, seed}`, `POST seeds {n, def, count}` under `/admin/api/`. Writes from another site are refused (Origin check).
 
 Without Docker (Java 25 only, accounts kept in memory):
 

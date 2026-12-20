@@ -7,6 +7,7 @@ import com.towergame.server.game.Items;
 import com.towergame.server.game.MonsterType;
 import com.towergame.server.game.MonsterType.Effect;
 import com.towergame.server.game.Rules;
+import com.towergame.server.util.Log;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -109,13 +110,30 @@ public final class FloorSim {
         this(FloorBook.defaults().get(floor), zone, seed);
     }
 
+    /**
+     * A generated floor is checked before anyone climbs it: the boss and the stairs must be
+     * walkable from the start (with the hero's body). A bad roll is thrown away and rolled again.
+     */
+    static FloorPlan buildPlan(FloorDef def, Random rng) {
+        FloorPlan p = null;
+        for (int attempt = 0; attempt < 12; attempt++) {
+            p = FloorPlan.build(def, rng);
+            String problem = FloorBook.problems(p);
+            if (problem == null) return p;
+            Log.warn("floors", "floor " + def.n + ": rolled again (" + problem + ")");
+            if (def.kind.equals("painted")) break;  // the same every time
+        }
+        return p;
+    }
+
     FloorSim(FloorDef def, Zone zone, long seed) {
         this.floor = def.n;
         this.def = def;
         this.zone = zone;
         this.seed = seed;
         this.rng = new Random(seed);
-        this.plan = FloorPlan.build(def, rng);
+        // a fixed map is the same every time (checked when it was saved); else a checked random roll
+        this.plan = def.seed != null ? FloorPlan.build(def, new Random(def.seed)) : buildPlan(def, rng);
         this.maze = plan.maze;
         this.map = plan.map;
         for (FloorPlan.Area a : plan.areas) maxDist = Math.max(maxDist, a.dist());
@@ -270,6 +288,7 @@ public final class FloorSim {
     JsonObject layout(Hero h) {
         JsonObject o = plan.toJson();
         o.addProperty("n", floor);
+        o.addProperty("variant", def.variant + 1);  // which of the floor's maps (0: a random one)
         o.addProperty("name", def.name);
         o.addProperty("intro", def.intro);
         o.add("theme", def.theme);

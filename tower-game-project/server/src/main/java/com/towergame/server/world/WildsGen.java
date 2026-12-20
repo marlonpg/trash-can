@@ -22,6 +22,9 @@ final class WildsGen {
     record Glade(double x, double z, double r) {}
 
     final List<Glade> glades = new ArrayList<>();
+    /** wilds_generator.gd MIN_PATH: the narrowest a path gets (half width, m). */
+    static final double MIN_PATH = 1.1;
+
     /** Path centre lines (x, z pairs) and their half widths. */
     final List<double[]> paths = new ArrayList<>();
     final List<Double> widths = new ArrayList<>();
@@ -160,7 +163,8 @@ final class WildsGen {
         for (int i = 0; i < paths.size(); i++) {
             double[] pts = paths.get(i);
             for (int k = 0; k < pts.length / 2; k++) {
-                double w = widths.get(i) * (0.85 + 0.3 * Math.sin(k * 0.7 + i));
+                // never narrower than MIN_PATH: the forest edge pokes ~0.45 m in from each side, the hero is 0.9 m wide
+                double w = Math.max(MIN_PATH, widths.get(i) * (0.85 + 0.3 * Math.sin(k * 0.7 + i)));
                 terrain.disc(pts[k * 2], pts[k * 2 + 1], w, Terrain.GROUND, -1);
             }
         }

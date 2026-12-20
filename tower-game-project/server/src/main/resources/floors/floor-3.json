@@ -144,5 +144,37 @@
    ],
    "text": "A dugout canoe, holed and half sunk. Its owner never made it out of the water."
   }
+ ],
+ "variants": [
+  {
+   "seed": 793803425
+  },
+  {
+   "seed": 919967588
+  },
+  {
+   "seed": 208889781
+  },
+  {
+   "seed": 993049373
+  },
+  {
+   "seed": 323941580
+  },
+  {
+   "seed": 369878444
+  },
+  {
+   "seed": 146389352
+  },
+  {
+   "seed": 312484752
+  },
+  {
+   "seed": 710977034
+  },
+  {
+   "seed": 728736981
+  }
  ]
 }

@@ -117,6 +117,20 @@ class AdminServerTest {
     }
 
     @Test
+    void theEditorGetsCheckedSeeds() throws Exception {
+        JsonObject req = new JsonObject();
+        req.addProperty("n", 3);
+        req.add("def", FloorBook.defaultJson(3));
+        req.addProperty("count", 4);
+        HttpResponse<String> r = call("POST", "api/seeds", req.toString(), AUTH);
+        assertEquals(200, r.statusCode(), r.body());
+        var seeds = JsonParser.parseString(r.body()).getAsJsonArray();
+        assertEquals(4, seeds.size());
+        req.add("def", FloorBook.defaultJson(5));  // a hand-made floor has no generator
+        assertEquals(400, call("POST", "api/seeds", req.toString(), AUTH).statusCode());
+    }
+
+    @Test
     void everyDefaultFloorBakesIntoAPlayableHandMadeMap() throws Exception {
         for (int n = 1; n <= FloorBook.FLOORS; n++) {
             JsonObject req = new JsonObject();

@@ -41,10 +41,27 @@ public final class FloorDef {
     public final boolean altar;
     public final List<JsonObject> landmarks = new ArrayList<>();
     public final List<JsonObject> objects = new ArrayList<>();
+    /**
+     * The floor's fixed maps ("variants"): each climb picks one. A variant is a checked seed of
+     * the generator ({"seed": N}: the same map every time) or a hand-made map ({"map", "objects"}).
+     * Name, monsters, boss and look are the floor's. No variants: a new random map every climb.
+     */
+    public final List<FloorDef> variants = new ArrayList<>();
+    /** A variant's generator seed (null: random, or a hand-made map). */
+    public final Long seed;
+    /** Which variant this is (-1: the floor itself). */
+    public final int variant;
+    public static final int MAX_VARIANTS = 20;
 
     public FloorDef(int n, JsonObject json) {
+        this(n, json, -1);
+    }
+
+    private FloorDef(int n, JsonObject json, int variant) {
         this.n = n;
         this.json = json;
+        this.variant = variant;
+        seed = json.has("seed") && !json.get("seed").isJsonNull() ? json.get("seed").getAsLong() : null;
         name = str(json, "name", "Floor " + n);
         intro = str(json, "intro", "");
         JsonArray lv = arr(json, "levels");
@@ -93,6 +110,35 @@ public final class FloorDef {
                 if (!m.isEmpty()) monster(m);
             }
         }
+        JsonArray vs = variant < 0 ? arr(json, "variants") : null;
+        if (vs != null) {
+            if (vs.size() > MAX_VARIANTS) throw new IllegalArgumentException("at most " + MAX_VARIANTS + " maps per floor");
+            for (int i = 0; i < vs.size(); i++) variants.add(new FloorDef(n, variantJson(json, vs.get(i).getAsJsonObject(), i), i));
+        }
+    }
+
+    /** The floor with one of its maps in place of its own. */
+    static JsonObject variantJson(JsonObject floor, JsonObject v, int i) {
+        JsonObject m = floor.deepCopy();
+        m.remove("variants");
+        m.remove("seed");
+        if (v.has("map")) {
+            m.add("map", v.getAsJsonObject("map"));
+            m.add("objects", v.has("objects") ? v.getAsJsonArray("objects") : new JsonArray());
+            m.add("landmarks", new JsonArray());
+        } else if (v.has("seed")) {
+            if (str(obj(floor, "map"), "kind", "maze").equals("painted"))
+                throw new IllegalArgumentException("map " + (i + 1) + ": a seed needs a generated map (maze or wilds) in the floor settings");
+            m.add("seed", v.get("seed"));
+        } else {
+            throw new IllegalArgumentException("map " + (i + 1) + " has neither a seed nor a hand-made map");
+        }
+        return m;
+    }
+
+    /** The map for a climb: one of the fixed maps, or the floor itself (random every time). */
+    public FloorDef pick(java.util.Random rng) {
+        return variants.isEmpty() ? this : variants.get(rng.nextInt(variants.size()));
     }
 
     /** Item level of chests and of the trader's goods when this is the best floor reached. */

@@ -110,6 +110,9 @@ public final class AdminServer {
             } else if (route.equals("preview") && method.equals("POST")) {
                 JsonObject b = body(ex);
                 out = FloorTools.preview((int) b.get("n").getAsDouble(), b.getAsJsonObject("def"), b.get("seed").getAsLong());
+            } else if (route.equals("seeds") && method.equals("POST")) {
+                JsonObject b = body(ex);
+                out = FloorTools.goodSeeds((int) b.get("n").getAsDouble(), b.getAsJsonObject("def"), (int) b.get("count").getAsDouble());
             } else if (route.equals("bake") && method.equals("POST")) {
                 JsonObject b = body(ex);
                 out = FloorTools.bake((int) b.get("n").getAsDouble(), b.getAsJsonObject("def"), b.get("seed").getAsLong());

@@ -88,12 +88,32 @@ public final class FloorBook {
     public static FloorDef check(int n, JsonObject json) {
         if (n < 1 || n > FLOORS) throw new IllegalArgumentException("floors are 1.." + FLOORS);
         FloorDef def = new FloorDef(n, json);
-        int tries = def.kind.equals("painted") ? 1 : 3;
-        for (int i = 0; i < tries; i++) {
-            FloorPlan p = FloorPlan.build(def, new Random(1000 + i));
-            String problem = problems(p);
-            if (problem != null) throw new IllegalArgumentException(problem);
+        if (!def.variants.isEmpty()) {
+            // every fixed map must work: the boss and the stairs walkable from the start
+            for (FloorDef v : def.variants) {
+                String problem = problems(FloorPlan.build(v, new Random(v.seed != null ? v.seed : 1000)));
+                if (problem != null)
+                    throw new IllegalArgumentException("map " + (v.variant + 1) + (v.seed != null ? " (seed " + v.seed + ")" : "") + ": " + problem);
+            }
+            return def;
         }
+        if (def.kind.equals("painted")) {
+            String problem = problems(FloorPlan.build(def, new Random(1000)));
+            if (problem != null) throw new IllegalArgumentException(problem);
+            return def;
+        }
+        // generated: a bad roll is rolled again at the climb, but settings that roll badly too often are refused
+        int tries = 8, bad = 0;
+        String last = null;
+        for (int i = 0; i < tries; i++) {
+            String problem = problems(FloorPlan.build(def, new Random(1000 + i)));
+            if (problem != null) {
+                bad++;
+                last = problem;
+            }
+        }
+        if (bad * 4 > tries)
+            throw new IllegalArgumentException(bad + " of " + tries + " test rolls were broken: " + last + ". Try wider paths or fewer islands.");
         return def;
     }
 
@@ -101,25 +121,19 @@ public final class FloorBook {
     static String problems(FloorPlan p) {
         if (p.terrain == null) return null;
         double[] a = p.arrivalPoint();
-        int[] walk = p.walkDistance(a[0], a[1]);
+        if (p.map.blocked(a[0], a[1], WalkMap.HERO_RADIUS, 0.05) || !Terrain.walkable(p.terrain.atWorld(a[0], a[1])))
+            return "the start is inside the forest";
+        // with the real colliders and the hero's body: a path he fits through, not just painted ground
+        boolean[] reach = p.heroReach(a[0], a[1]);
         JsonObject boss = p.def.find("boss");
         double[] keyAt = boss != null ? new double[] {FloorDef.num(boss, "x", 0), FloorDef.num(boss, "z", 0)}
                 : new double[] {p.areas.get(p.key).x(), p.areas.get(p.key).z()};
-        if (!reach(p, walk, keyAt[0], keyAt[1])) return "the boss can't be reached from the start (forest in the way?)";
-        if (!reach(p, walk, p.stairs.x() + p.stairs.fx() * 1.5, p.stairs.z() + p.stairs.fz() * 1.5))
-            return "the stairs can't be reached from the start";
-        if (p.map.blocked(a[0], a[1], WalkMap.HERO_RADIUS, 0.05)) return "the start is inside the forest";
+        keyAt = p.map.freeSpot(keyAt[0], keyAt[1], WalkMap.HERO_RADIUS + 0.3);  // where the guardian really stands
+        if (!p.reaches(reach, keyAt[0], keyAt[1], 2.0)) return "the boss can't be reached from the start (forest in the way, or a path too narrow)";
+        // FloorSim.atDoor: the stairs work from 4 m
+        if (!p.reaches(reach, p.stairs.x(), p.stairs.z(), 3.5))
+            return "the stairs can't be reached from the start (forest in the way, or a path too narrow)";
         return null;
-    }
-
-    private static boolean reach(FloorPlan p, int[] walk, double x, double z) {
-        // any walkable pixel within 2 m that the start reaches
-        Terrain t = p.terrain;
-        int cx = (int) (x * t.ppm), cy = (int) (z * t.ppm), r = (int) (2 * t.ppm);
-        for (int y = cy - r; y <= cy + r; y++)
-            for (int xx = cx - r; xx <= cx + r; xx++)
-                if (xx >= 0 && y >= 0 && xx < t.w && y < t.h && walk[y * t.w + xx] >= 0) return true;
-        return false;
     }
 
     /** For the log at start. */

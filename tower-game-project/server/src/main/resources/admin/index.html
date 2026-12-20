@@ -12,9 +12,9 @@
   <select id="floor" title="Which floor of the tower"></select>
   <span id="badge" class="badge"></span>
   <span class="sep"></span>
-  <button id="btnPreview" title="Build the floor again with a new random seed (what a player could get)">New seed</button>
-  <button id="btnBake" title="Turn this generated floor into a hand-made map you can paint">Make hand-made</button>
-  <button id="btnNew" title="Start an empty hand-made map">New blank map</button>
+  <button id="btnPreview" title="Another seed for this map (checked), or another roll of the random packs">New seed</button>
+  <button id="btnBake" title="Turn this map into a hand-made one you can paint">Make hand-made</button>
+  <button id="btnNew" title="Replace this map with an empty hand-made one (or add one)">New blank map</button>
   <span class="sep"></span>
   <button id="btnSave" class="primary" title="Check the floor, write it to the database, use it for every new climb">Save to game</button>
   <button id="btnReset" title="Forget the edits: back to the floor that ships with the game">Reset to default</button>
@@ -33,6 +33,7 @@
     </details>
   </aside>
   <section id="center">
+    <div id="maps"></div>
     <div id="tools">
       <span id="paintTools">
         <button data-tool="select" class="tool on" title="Select and drag things (Del removes)">Select</button>

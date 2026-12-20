@@ -344,6 +344,62 @@ class TowerFloorsTest {
         assertTrue(msPerTick < 5.0, "a tick took " + msPerTick + " ms");
     }
 
+    /** Every map the generator rolls (with no fixed maps) can be walked: the hero fits to the boss and the stairs. */
+    @Test
+    void randomRollsAreAlwaysWalkable() {
+        for (int n = 2; n <= 4; n++) {
+            FloorDef def = FloorBook.defaults().get(n);
+            for (long seed = 1; seed <= 40; seed++)
+                assertNull(FloorBook.problems(FloorPlan.build(def, new Random(seed * 7919))), "floor " + n + " seed " + seed);
+        }
+    }
+
+    @Test
+    void floorsShipTenCheckedMapsAndClimbsPickOne() {
+        for (int n = 1; n <= 4; n++) {
+            FloorDef def = FloorBook.defaults().get(n);
+            assertEquals(10, def.variants.size(), "floor " + n);
+            for (FloorDef v : def.variants) assertNotNull(v.seed);
+        }
+        FloorDef two = FloorBook.defaults().get(2);
+        FloorDef v = two.variants.get(3);
+        // a fixed seed is the same map on every climb, whatever the climb's own seed
+        FloorSim a = new Rig(v, 1).sim, b = new Rig(v, 99).sim;
+        assertEquals(a.plan.terrain.encode(), b.plan.terrain.encode());
+        assertEquals(4, a.layout(new Rig(v, 1).hero).get("variant").getAsInt());
+        java.util.Set<Integer> picked = new java.util.HashSet<>();
+        Random r = new Random(5);
+        for (int i = 0; i < 200; i++) picked.add(two.pick(r).variant);
+        assertEquals(10, picked.size(), "all ten maps come up");
+    }
+
+    @Test
+    void aFloorCanMixSeedsAndHandMadeMaps() {
+        JsonObject floor = FloorBook.defaultJson(2);
+        JsonObject hand = painted(false);
+        JsonArray vs = new JsonArray();
+        JsonObject s = new JsonObject();
+        s.addProperty("seed", floor.getAsJsonArray("variants").get(0).getAsJsonObject().get("seed").getAsLong());
+        vs.add(s);
+        JsonObject h = new JsonObject();
+        h.add("map", hand.get("map"));
+        h.add("objects", hand.get("objects"));
+        vs.add(h);
+        floor.add("variants", vs);
+        FloorDef def = FloorBook.check(2, floor);
+        assertEquals(2, def.variants.size());
+        FloorSim sim = new Rig(def.variants.get(1), 3).sim;
+        assertEquals("mask", sim.plan.kind);
+        assertEquals(40, sim.plan.width, 0.01, "the hand-made one is the drawn 40 x 30 m map");
+        assertEquals("jararaca", sim.guardian.type.id, "with the floor's boss");
+        // a broken map is refused by its number
+        JsonObject bad = h.deepCopy();
+        bad.add("map", painted(true).get("map"));
+        vs.add(bad);
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> FloorBook.check(2, floor));
+        assertTrue(e.getMessage().startsWith("map 3"), e.getMessage());
+    }
+
     @Test
     void terrainRoundTrip() {
         Terrain t = new Terrain(50, 40, 2);

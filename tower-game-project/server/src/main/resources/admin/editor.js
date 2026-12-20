@@ -30,7 +30,8 @@ let preview = null;       // what the server built (grid, monsters, chests, prob
 let grid = null;          // painted maps: Uint8Array of codes, w x h pixels
 let gw = 0, gh = 0, ppm = 2;
 let tool = "select";
-let selected = -1;        // index in def.objects
+let selected = -1;        // index in H().objects
+let cur = -1;             // which map: -1 the floor's own (a random roll), else def.variants[cur]
 let dirty = false;
 let view = {x: 0, z: 0, s: 8};   // metres at the canvas top-left, pixels per metre
 const canvas = $("map");
@@ -76,20 +77,112 @@ async function openFloor(n) {
   dirty = false;
 }
 
-function setDef(d, isCustom = custom) {
+function setDef(d, isCustom = custom, which = null) {
   def = d;
   custom = isCustom;
   def.objects = def.objects || [];
-  selected = -1;
-  if (def.map.kind === "painted") decodeGrid();
-  else grid = null;
-  $("badge").textContent = (def.map.kind === "painted" ? "hand-made" : "generated: " + def.map.kind) + (custom ? " · edited" : " · default");
-  $("badge").className = "badge" + (custom ? " custom" : "");
   buildSettings();
+  showMap(which ?? (def.variants && def.variants.length ? 0 : -1));
+}
+
+// ------------------------------------------------------------------ the floor's maps
+
+/** The map shown: a fixed map of the floor (a seed or hand-made), or the floor's own. */
+function V() { return cur >= 0 && def.variants ? def.variants[cur] : null; }
+/** What owns the map and objects being edited: a hand-made fixed map, else the floor. */
+function H() { const v = V(); return v && v.map ? v : def; }
+function storeGrid() { if (grid) H().map.grid = encodeGrid(); }
+
+/** The floor as the server builds it with the shown map. */
+function mergedDef() {
+  storeGrid();
+  const d = JSON.parse(JSON.stringify(def));
+  delete d.variants;
+  delete d.seed;
+  const v = V();
+  if (v && v.map) { d.map = v.map; d.objects = v.objects || []; d.landmarks = []; }
+  else if (v) d.seed = v.seed;
+  return d;
+}
+
+function showMap(i) {
+  storeGrid();
+  cur = i;
+  selected = -1;
+  const h = H();
+  h.objects = h.objects || [];
+  if (h.map.kind === "painted") decodeGrid();
+  else grid = null;
+  const v = V();
+  $("badge").textContent = (v && !v.map ? "seed " + v.seed : h.map.kind === "painted" ? "hand-made" : "random " + h.map.kind) + (custom ? " · edited" : " · default");
+  $("badge").className = "badge" + (custom ? " custom" : "");
+  buildMaps();
   buildProps();
   syncRaw();
   updateTools();
+  fitNext = true;
   refreshPreview();
+}
+
+function buildMaps() {
+  const box = $("maps");
+  box.innerHTML = "";
+  const vs = def.variants || [];
+  const generated = def.map.kind !== "painted";
+  box.append(el("b", {}, "Maps: "));
+  vs.forEach((v, i) => box.append(el("button", {class: "maptab" + (i === cur ? " on" : ""), title: v.map ? "hand-made map" : "seed " + v.seed,
+    onclick: () => showMap(i)}, (i + 1) + (v.map ? " ✎" : ""))));
+  if (generated)
+    box.append(el("button", {class: "maptab" + (cur === -1 ? " on" : ""), title: "A new random map from the settings (what climbs get when the floor has no fixed maps)",
+      onclick: () => showMap(-1)}, "Random"));
+  box.append(el("span", {class: "sep"}));
+  if (generated) {
+    box.append(el("button", {title: "Replace the maps with 10 new seeds the server checked (boss and stairs reachable)", onclick: generateMaps}, "Generate 10"));
+    box.append(el("button", {title: "Add one more checked seed", onclick: () => addSeeds(1)}, "+ Seed"));
+  }
+  if (cur >= 0 || !generated) box.append(el("button", {title: "Copy this map as a new one (to make a version of it)", onclick: duplicateMap}, "Duplicate"));
+  if (cur >= 0) box.append(el("button", {title: "Take this map out of the floor", onclick: removeMap}, "Remove"));
+  box.append(el("span", {class: "hint"}, vs.length
+    ? ` Each climb picks one of these ${vs.length} maps.` + (generated ? " Seeds follow the settings on the left." : "")
+    : " No fixed maps: every climb is a new random map."));
+}
+
+async function addSeeds(count, replace = false) {
+  try {
+    const seeds = await api("seeds", {method: "POST", body: JSON.stringify({n: floorN, def, count})});
+    def.variants = replace ? [] : def.variants || [];
+    for (const s of seeds) def.variants.push({seed: s});
+    dirty = true;
+    showMap(replace ? 0 : def.variants.length - 1);
+    status(seeds.length + " checked map(s) added. Save to game to use them.");
+  } catch (e) { status(e.message, true); }
+}
+
+function generateMaps() {
+  const hand = (def.variants || []).filter((v) => v.map).length;
+  if (def.variants && def.variants.length && !confirm("Replace the " + def.variants.length + " maps of this floor with 10 new seeds?" +
+      (hand ? ` (${hand} hand-made map(s) will be lost)` : ""))) return;
+  addSeeds(10, true);
+}
+
+function duplicateMap() {
+  storeGrid();
+  const v = V();
+  const copy = v ? JSON.parse(JSON.stringify(v)) : {map: JSON.parse(JSON.stringify(def.map)), objects: JSON.parse(JSON.stringify(def.objects || []))};
+  if (!def.variants || !def.variants.length) def.variants = v ? [] : [JSON.parse(JSON.stringify(copy))];
+  def.variants.push(copy);
+  if (def.variants.length > 20) { def.variants.pop(); return status("At most 20 maps per floor", true); }
+  dirty = true;
+  showMap(def.variants.length - 1);
+}
+
+function removeMap() {
+  if (cur < 0 || !confirm("Remove map " + (cur + 1) + " from this floor?")) return;
+  grid = null;
+  def.variants.splice(cur, 1);
+  if (!def.variants.length) delete def.variants;
+  dirty = true;
+  showMap(def.variants ? Math.min(cur, def.variants.length - 1) : -1);
 }
 
 let previewTimer = 0, previewRun = 0, fitNext = false;
@@ -98,8 +191,7 @@ function refreshPreview(delay = 0) {
   previewTimer = setTimeout(async () => {
     const run = ++previewRun;
     try {
-      if (grid) def.map.grid = encodeGrid();
-      const p = await api("preview", {method: "POST", body: JSON.stringify({n: floorN, def, seed})});
+      const p = await api("preview", {method: "POST", body: JSON.stringify({n: floorN, def: mergedDef(), seed})});
       if (run !== previewRun) return;
       preview = p;
       if (!grid) rasterGround(p.grid, Math.round(p.w * p.ppm), Math.round(p.h * p.ppm), p.ppm);
@@ -111,7 +203,9 @@ function refreshPreview(delay = 0) {
         box.textContent = "Problem: " + p.problem;
       } else {
         box.className = "ok";
-        box.textContent = `OK — ${mobs} monsters, ${chests} chests` + (grid ? "" : ` (seed ${seed}: each climb is different)`);
+        const v = V();
+        box.textContent = `OK — ${mobs} monsters, ${chests} chests` + (v ? ` · map ${cur + 1} of ${def.variants.length}` + (v.map ? "" : ` (seed ${v.seed})`)
+            : grid ? "" : ` · a random roll (seed ${seed})`) + " · monsters in random packs move around on every climb";
       }
     } catch (e) {
       if (run !== previewRun) return;
@@ -126,11 +220,12 @@ function refreshPreview(delay = 0) {
 // ------------------------------------------------------------------ the ground
 
 function decodeGrid() {
-  ppm = def.map.ppm || 2;
-  gw = Math.round(def.map.w * ppm);
-  gh = Math.round(def.map.h * ppm);
+  const map = H().map;
+  ppm = map.ppm || 2;
+  gw = Math.round(map.w * ppm);
+  gh = Math.round(map.h * ppm);
   grid = new Uint8Array(gw * gh);
-  const s = def.map.grid || "";
+  const s = map.grid || "";
   let pos = 0;
   for (const m of s.matchAll(/([FGWT])(\d+)/g)) {
     const c = CODES.indexOf(m[1]), n = +m[2];
@@ -196,8 +291,8 @@ function paint(mx, mz, code) {
 // ------------------------------------------------------------------ drawing
 
 function fit() {
-  const w = def.map.kind === "painted" ? def.map.w : preview ? preview.w : 60;
-  const h = def.map.kind === "painted" ? def.map.h : preview ? preview.h : 60;
+  const w = grid ? H().map.w : preview ? preview.w : 60;
+  const h = grid ? H().map.h : preview ? preview.h : 60;
   resize();
   view.s = Math.min(canvas.width / (w + 4), canvas.height / (h + 4));
   view.x = -(canvas.width / view.s - w) / 2;
@@ -244,7 +339,7 @@ function draw() {
     for (const c of preview.chests) square(c[0], c[1], 0.5, "#d8a03a");
   }
   // generated floors: the objects the server placed (landmarks, the altar), not editable
-  const objs = grid ? def.objects : preview ? preview.objects : [];
+  const objs = grid ? H().objects : preview ? preview.objects : [];
   objs.forEach((o, i) => drawObject(o, grid && i === selected));
   if (preview && !grid) {
     drawObject({t: "start", x: preview.arrival[0], z: preview.arrival[1]}, false);
@@ -327,7 +422,7 @@ function toWorld(e) {
 
 function pick(p) {
   let best = -1, bestD = 1.2;
-  def.objects.forEach((o, i) => {
+  H().objects.forEach((o, i) => {
     const d = Math.hypot(o.x - p.x, o.z - p.z);
     if (d < bestD) { bestD = d; best = i; }
   });
@@ -342,7 +437,7 @@ canvas.addEventListener("mousedown", (e) => {
   if (tool === "select") {
     selected = pick(p);
     buildProps();
-    if (selected >= 0) drag = {obj: selected, dx: def.objects[selected].x - p.x, dz: def.objects[selected].z - p.z};
+    if (selected >= 0) drag = {obj: selected, dx: H().objects[selected].x - p.x, dz: H().objects[selected].z - p.z};
     draw();
   } else if (tool === "place") {
     placeObject($("placeType").value, p);
@@ -360,9 +455,9 @@ window.addEventListener("mousemove", (e) => {
     view.x = drag.vx - (e.clientX - drag.cx) / view.s;
     view.z = drag.vz - (e.clientY - drag.cy) / view.s;
   } else if (drag && drag.obj !== undefined) {
-    const o = def.objects[drag.obj];
-    o.x = round2(clamp(p.x + drag.dx, 0, def.map.w));
-    o.z = round2(clamp(p.z + drag.dz, 0, def.map.h));
+    const o = H().objects[drag.obj];
+    o.x = round2(clamp(p.x + drag.dx, 0, H().map.w));
+    o.z = round2(clamp(p.z + drag.dz, 0, H().map.h));
     drag.moved = true;
     dirty = true;
   } else if (drag && drag.paint !== undefined) {
@@ -401,9 +496,10 @@ function placeObject(type, p) {
   if (type === "light") Object.assign(o, {color: [1, 0.7, 0.4], range: 7, energy: 1.3});
   if (type === "text") Object.assign(o, {text: "Something happened here...", r: 4});
   if (type === "altar") o.id = "";
-  if (t.unique) def.objects = def.objects.filter((x) => x.t !== type);
-  def.objects.push(o);
-  selected = def.objects.length - 1;
+  const h = H();
+  if (t.unique) h.objects = h.objects.filter((x) => x.t !== type);
+  h.objects.push(o);
+  selected = h.objects.length - 1;
   dirty = true;
   setTool("select");
   buildProps();
@@ -418,7 +514,7 @@ function firstPoolMob() {
 
 function deleteSelected() {
   if (selected < 0) return;
-  def.objects.splice(selected, 1);
+  H().objects.splice(selected, 1);
   selected = -1;
   dirty = true;
   buildProps();
@@ -479,7 +575,7 @@ function buildSettings() {
   box.append(row("Levels", el("span", {}, numInput(() => def.levels[0], (v) => def.levels[0] = v, 1, 100, 1), " to ",
       numInput(() => def.levels[1], (v) => def.levels[1] = v, 1, 100, 1)), "Monster levels, from the start to the far end; loot level = the max"));
 
-  const map = el("fieldset", {}, el("legend", {}, "Map: " + def.map.kind));
+  const map = el("fieldset", {}, el("legend", {}, (def.map.kind === "painted" ? "Map: " : "Map generator: ") + def.map.kind));
   if (def.map.kind === "painted") {
     map.append(row("Size", el("span", {}, `${def.map.w} × ${def.map.h} m`)));
     map.append(el("p", {class: "hint"}, "Paint the ground with the brushes; place the start, stairs and boss."));
@@ -555,14 +651,14 @@ function buildProps() {
   const box = $("props");
   box.innerHTML = "";
   if (!grid) {
-    box.append(el("p", {class: "hint"}, "Generated floors have no fixed places. Use “Make hand-made” to place things by hand."));
+    box.append(el("p", {class: "hint"}, "Seed maps are drawn by the generator. Use “Make hand-made” on this map to place things by hand."));
     return;
   }
-  if (selected < 0 || !def.objects[selected]) {
+  if (selected < 0 || !H().objects[selected]) {
     box.append(el("p", {class: "hint"}, "Click something on the map (Select tool)."));
     return;
   }
-  const o = def.objects[selected];
+  const o = H().objects[selected];
   const t = OBJECT_TYPES[o.t];
   box.append(el("div", {style: "color:#e8b86a;margin-bottom:4px"}, t ? t.label : o.t));
   const upd = () => { dirty = true; syncRaw(); refreshPreview(400); draw(); };
@@ -608,6 +704,9 @@ function updateTools() {
   const painted = !!grid;
   $("paintTools").style.display = painted ? "" : "none";
   $("procNote").style.display = painted ? "none" : "";
+  $("procNote").innerHTML = V()
+    ? "Seed map: the same layout on every climb (it follows the settings on the left). <b>Make hand-made</b> to paint it or place things."
+    : "Random roll: a new layout on every climb. <b>Make hand-made</b> to keep this one and paint it.";
   $("btnBake").disabled = painted;
   $("btnPreview").textContent = painted ? "Re-roll packs" : "New seed";
 }
@@ -618,22 +717,41 @@ function setTool(t) {
 }
 
 function syncRaw() {
-  const d = JSON.parse(JSON.stringify(def));
-  if (grid) d.map.grid = encodeGrid();
-  $("raw").value = JSON.stringify(d, null, 1);
+  storeGrid();
+  $("raw").value = JSON.stringify(def, null, 1);
 }
 
 // ------------------------------------------------------------------ buttons
 
 $("floor").addEventListener("change", (e) => openFloor(+e.target.value).catch((err) => status(err.message, true)));
-$("btnPreview").onclick = () => { seed = 1 + Math.floor(Math.random() * 1e9); refreshPreview(); };
+$("btnPreview").onclick = async () => {
+  const v = V();
+  if (v && !v.map) {   // a fixed seed: swap it for another checked one
+    try {
+      const s = await api("seeds", {method: "POST", body: JSON.stringify({n: floorN, def, count: 1})});
+      v.seed = s[0];
+      dirty = true;
+      showMap(cur);
+    } catch (e) { status(e.message, true); }
+    return;
+  }
+  seed = 1 + Math.floor(Math.random() * 1e9);
+  refreshPreview();
+};
 $("btnBake").onclick = async () => {
-  if (!confirm("Turn this floor into a hand-made map? It will always be this layout (seed " + seed + ") — monsters in the random packs still vary.")) return;
+  const v = V();
+  if (!confirm((v ? "Turn map " + (cur + 1) : "Turn this random roll") + " into a hand-made map you can paint? Monsters in the random packs still vary.")) return;
   try {
-    const d = await api("bake", {method: "POST", body: JSON.stringify({n: floorN, def, seed})});
-    setDef(d);
+    const d = await api("bake", {method: "POST", body: JSON.stringify({n: floorN, def: mergedDef(), seed})});
+    if (v) {
+      def.variants[cur] = {map: d.map, objects: d.objects};
+    } else {
+      def.variants = def.variants || [];
+      def.variants.push({map: d.map, objects: d.objects});
+      cur = def.variants.length - 1;
+    }
     dirty = true;
-    fit();
+    showMap(cur);
     status("Hand-made now: paint it, then Save to game.");
   } catch (e) { status(e.message, true); }
 };
@@ -643,25 +761,25 @@ $("btnNew").onclick = () => {
   const m = size.match(/(\d+)\s*[x×*, ]\s*(\d+)/);
   if (!m) return status("Write it like 48x48", true);
   const w = clamp(+m[1], 16, 200), h = clamp(+m[2], 16, 200);
-  const d = JSON.parse(JSON.stringify(def));
   const p = 2, cols = w * p, rows = h * p;
   const g = new Uint8Array(cols * rows);           // forest, with an open clearing in the middle
   for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++)
     if (x > 8 && y > 8 && x < cols - 9 && y < rows - 9) g[y * cols + x] = 1;
-  d.map = {kind: "painted", w, h, ppm: p, grid: ""};
-  d.landmarks = [];
-  d.objects = [{t: "start", x: w / 2, z: h - 6}, {t: "stairs", x: w / 2, z: 6}];
-  if (!d.last) d.objects.push({t: "boss", x: w / 2, z: 10});
+  const blank = {map: {kind: "painted", w, h, ppm: p, grid: ""}, objects: [{t: "start", x: w / 2, z: h - 6}, {t: "stairs", x: w / 2, z: 6}]};
+  if (!def.last) blank.objects.push({t: "boss", x: w / 2, z: 10});
   grid = g; gw = cols; gh = rows; ppm = p;
-  d.map.grid = encodeGrid();
-  setDef(d);
+  blank.map.grid = encodeGrid();
+  grid = null;
+  def.variants = def.variants || [];
+  if (V()) def.variants[cur] = blank;
+  else { def.variants.push(blank); cur = def.variants.length - 1; }
   dirty = true;
-  fit();
+  showMap(cur);
   status("New map: paint the forest and ground, place things, then Save to game.");
 };
 $("btnSave").onclick = async () => {
   try {
-    if (grid) def.map.grid = encodeGrid();
+    storeGrid();
     const r = await api("floors/" + floorN, {method: "PUT", body: JSON.stringify(def)});
     dirty = false;
     custom = true;

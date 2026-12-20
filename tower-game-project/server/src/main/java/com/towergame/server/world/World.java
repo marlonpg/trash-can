@@ -346,6 +346,7 @@ public final class World {
             Zone z = new Zone(id, null, false);
             z.floor = floor;
             FloorDef def = floors.get(floor);
+            if (def != null) def = def.pick(java.util.concurrent.ThreadLocalRandom.current());
             if (def != null) z.sim = new FloorSim(def, z, System.nanoTime() ^ (h.accountId * 31L + floor));
             zones.put(id, z);
             enter(h, z);

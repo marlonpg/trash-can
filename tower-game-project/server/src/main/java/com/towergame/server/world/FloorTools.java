@@ -73,6 +73,8 @@ public final class FloorTools {
         FloorPlan p = sim.plan;
         Terrain t = raster(p);
         JsonObject out = json.deepCopy();
+        out.remove("seed");
+        out.remove("variants");
         JsonObject map = new JsonObject();
         map.addProperty("kind", "painted");
         map.addProperty("w", (int) Math.ceil(p.width));
@@ -94,6 +96,26 @@ public final class FloorTools {
             objects.add(o.deepCopy());
         }
         out.add("objects", objects);
+        return out;
+    }
+
+    /**
+     * `count` seeds of a generated floor that are checked (the boss and the stairs walkable from
+     * the start), to be its fixed maps.
+     */
+    public static JsonArray goodSeeds(int n, JsonObject json, int count) {
+        JsonObject base = json.deepCopy();
+        base.remove("variants");
+        base.remove("seed");
+        FloorDef def = new FloorDef(n, base);
+        if (def.kind.equals("painted")) throw new IllegalArgumentException("seeds need a generated map (maze or wilds) in the floor settings");
+        JsonArray out = new JsonArray();
+        java.util.Random pickSeeds = new java.util.Random();
+        for (int tries = 0; out.size() < Math.clamp(count, 1, FloorDef.MAX_VARIANTS) && tries < 300; tries++) {
+            long s = pickSeeds.nextInt(1_000_000_000);
+            if (FloorBook.problems(FloorPlan.build(def, new Random(s))) == null) out.add(s);
+        }
+        if (out.isEmpty()) throw new IllegalArgumentException("no working map in 300 rolls: try wider paths or fewer islands");
         return out;
     }
 

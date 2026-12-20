@@ -21,7 +21,9 @@
   run by the server (`FloorSim`, `FloorPlan`, `Maze`/`WildsGen`/`Terrain`, `Monster`; the game shows them via `net_*`).
   **Floors are data**: `FloorDef` JSON in MySQL `game_data` (defaults `server/src/main/resources/floors/`), edited in the
   map editor (`admin/AdminServer.java` + `resources/admin/`, http://localhost:7780/admin/). Keep new floor features
-  data-driven (fields in `FloorDef`, editor support) rather than hard-coded per floor.
+  data-driven (fields in `FloorDef`, editor support) rather than hard-coded per floor. Each floor has fixed maps
+  (`variants`: checked seeds or hand-made maps; climbs pick one). Every map must pass `FloorBook.problems` (hero-size
+  reachability against the real colliders); `WildsGen` mirrors `wilds_generator.gd` (incl. `MIN_PATH`): keep in sync.
   **Server authority is the priority (anti-cheat)**: the server owns the character (`game/Character.java` =
   `game_state.gd`, `game/Items.java` = the item parts of `game_data.gd`), rolls the loot and checks pickups;
   the client only sends actions (`act`, `pick`) and never its save. Any new feature that changes the character

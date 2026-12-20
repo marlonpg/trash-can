@@ -21,6 +21,7 @@ extends RefCounted
 const FloorGenerator := preload("res://scripts/floor_generator.gd")
 const WALK_PPM := 2.0
 const MARGIN := 7.0  # forest all around the edge of the map
+const MIN_PATH := 1.1  # the narrowest a path gets (half width, m); WildsGen.MIN_PATH on the server
 
 var _rng: RandomNumberGenerator
 
@@ -141,7 +142,8 @@ func generate(params: Dictionary, rng: RandomNumberGenerator) -> Dictionary:
 	for pidx in paths.size():
 		var pts: Array = paths[pidx]
 		for k in pts.size():
-			var w: float = widths[pidx] * (0.85 + 0.3 * sin(k * 0.7 + pidx))
+			# never narrower than MIN_PATH: the forest edge pokes ~0.45 m in from each side, the hero is 0.9 m wide
+			var w: float = maxf(MIN_PATH, widths[pidx] * (0.85 + 0.3 * sin(k * 0.7 + pidx)))
 			_disc(walk, pts[k], w)
 
 	var cells: Array = []

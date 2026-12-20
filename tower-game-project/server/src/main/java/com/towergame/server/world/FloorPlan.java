@@ -28,7 +28,7 @@ public final class FloorPlan {
     public record Spot(double x, double z, double fx, double fz) {}
 
     /** forest.gd: the blocking ring sits this far outside the walkable ground; collider radius and spacing. */
-    static final double EDGE_IN = 0.5, EDGE_OUT = 1.15, COLLIDER_R = 0.75, COLLIDER_GAP = 0.6;
+    static final double EDGE_IN = 0.55, EDGE_OUT = 1.15, COLLIDER_R = 0.75, COLLIDER_GAP = 0.6;
     /** Collider kinds (besides Maze's): the forest edge of a mask map (no dressing), a totem. */
     public static final int EDGE = 5, TOTEM = 6;
     /** main.gd ARRIVAL_STEP: the hero stands on the steps, in front of the doorway. */
@@ -277,6 +277,52 @@ public final class FloorPlan {
     }
 
     /** Where the hero arrives: on the steps of the stairs he came up by. */
+    /**
+     * Where the hero can really walk from (x, z): a 0.25 m grid of the spots his body (with the
+     * forest edge colliders, islands and totems) fits in, flooded from there.
+     */
+    boolean[] heroReach(double x, double z) {
+        int w = (int) Math.ceil(width / REACH_STEP), h = (int) Math.ceil(height / REACH_STEP);
+        byte[] state = new byte[w * h];  // 0 not looked at, 1 he stands here, 2 blocked
+        boolean[] reach = new boolean[w * h];
+        int sx = Math.clamp((int) (x / REACH_STEP), 0, w - 1), sz = Math.clamp((int) (z / REACH_STEP), 0, h - 1);
+        ArrayDeque<Integer> q = new ArrayDeque<>();
+        state[sz * w + sx] = 1;
+        reach[sz * w + sx] = true;
+        q.add(sz * w + sx);
+        int[][] steps = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+        while (!q.isEmpty()) {
+            int i = q.poll();
+            for (int[] s : steps) {
+                int nx = i % w + s[0], nz = i / w + s[1];
+                if (nx < 0 || nz < 0 || nx >= w || nz >= h) continue;
+                int j = nz * w + nx;
+                if (state[j] != 0) continue;
+                double cx = (nx + 0.5) * REACH_STEP, cz = (nz + 0.5) * REACH_STEP;
+                if (map.blocked(cx, cz, WalkMap.HERO_RADIUS, 0.0) || !Terrain.walkable(terrain.atWorld(cx, cz))) {
+                    state[j] = 2;
+                } else {
+                    state[j] = 1;
+                    reach[j] = true;
+                    q.add(j);
+                }
+            }
+        }
+        return reach;
+    }
+
+    /** Any cell he can stand in within `r` of (x, z)? */
+    boolean reaches(boolean[] reach, double x, double z, double r) {
+        int w = (int) Math.ceil(width / REACH_STEP), h = (int) Math.ceil(height / REACH_STEP);
+        for (int cz = (int) ((z - r) / REACH_STEP); cz <= (int) ((z + r) / REACH_STEP); cz++)
+            for (int cx = (int) ((x - r) / REACH_STEP); cx <= (int) ((x + r) / REACH_STEP); cx++)
+                if (cx >= 0 && cz >= 0 && cx < w && cz < h && reach[cz * w + cx]
+                        && Math.hypot((cx + 0.5) * REACH_STEP - x, (cz + 0.5) * REACH_STEP - z) <= r) return true;
+        return false;
+    }
+
+    static final double REACH_STEP = 0.25;
+
     double[] arrivalPoint() {
         if (arrival == null) return new double[] {areas.get(start).x(), areas.get(start).z()};
         double[] p = map.freeSpot(arrival.x() + arrival.fx() * ARRIVAL_STEP, arrival.z() + arrival.fz() * ARRIVAL_STEP, 0.4);

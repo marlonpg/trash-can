@@ -150,7 +150,8 @@ and runs the shared camp, where every player sees the others. Each climb of the 
 - **Floors are data**: a **map editor** (http://localhost:7780/admin/, user `admin`, password
   `towermaps` unless `ADMIN_PASSWORD` is set) shows each floor as the server builds it and edits it:
   size, generator settings, monsters and where they live, the boss, chests, props, lights, story
-  spots, colours; or paint a hand-made map. **Save** writes it to the database and new climbs use it
+  spots, colours; or paint a hand-made map. Each floor has up to 20 fixed maps (10 checked seeds ship
+  with the game; each climb picks one), each viewable and editable on its own tab. **Save** writes it to the database and new climbs use it
   at once (no build, no restart). New monster kinds or models still need a build.
 - **The server has the authority** (against hacks and cheats): it owns the character, so the phone
   can't edit gold, levels or items. The phone asks for actions (equip, buy, sell, upgrade, use a

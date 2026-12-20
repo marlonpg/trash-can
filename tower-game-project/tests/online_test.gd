@@ -10,7 +10,7 @@
 ## Floors are data: through the map editor's API (port 7780, password ADMIN_PASSWORD, default
 ## "towermaps") floor 1 is swapped for a small hand-made map; the hero kills its guardian, takes
 ## the key up the stairs to floor 2 (the open forest, built from the server's terrain), and
-## floor 1 is put back to its default at the end.
+## floor 1 is put back as it was (the default, or the edit saved before) at the end.
 extends SceneTree
 
 const Online := preload("res://scripts/net/online.gd")
@@ -237,6 +237,8 @@ func _walk_to(target: Callable, until: Callable, secs := 30.0) -> bool:
 
 
 func _hand_made_floor() -> void:
+	# floor 1 as it is now (an edit someone saved is put back at the end, not lost)
+	var before := await _admin(HTTPClient.METHOD_GET, "floors/1")
 	var put := await _admin(HTTPClient.METHOD_PUT, "floors/1", JSON.stringify(_small_map()))
 	check(put["code"] == 200, "the map editor's API saves a hand-made floor 1 (%s)" % str(put["body"]))
 	if put["code"] != 200:
@@ -275,8 +277,12 @@ func _hand_made_floor() -> void:
 	check(main._net_mobs.values().any(func(e): return e.hidden), "the corals lie hidden")
 	check(main._guardian != null and main._guardian.display_name.to_lower().contains("jararaca"), "the jararaca guards its key")
 	main.enter_camp()
-	var reset := await _admin(HTTPClient.METHOD_DELETE, "floors/1")
-	check(reset["code"] == 200 and not reset["body"].get("custom", true), "floor 1 goes back to its default")
+	if before["body"].get("custom", false):
+		var back := await _admin(HTTPClient.METHOD_PUT, "floors/1", JSON.stringify(before["body"]["def"]))
+		check(back["code"] == 200, "floor 1 goes back to the edit that was saved before (%s)" % str(back["body"]))
+	else:
+		var reset := await _admin(HTTPClient.METHOD_DELETE, "floors/1")
+		check(reset["code"] == 200 and not reset["body"].get("custom", true), "floor 1 goes back to its default")
 
 
 func _run() -> void:
