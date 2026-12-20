@@ -45,12 +45,14 @@ public final class AdminServer {
     private final World world;
     private final CharacterStore store;
     private final String password;
+    private final MonsterTools monsters;
     private HttpServer http;
 
     public AdminServer(World world, CharacterStore store, String password) {
         this.world = world;
         this.store = store;
         this.password = password;
+        this.monsters = new MonsterTools(world, store);
     }
 
     public int start(int port) throws IOException {
@@ -113,6 +115,21 @@ public final class AdminServer {
             } else if (route.equals("seeds") && method.equals("POST")) {
                 JsonObject b = body(ex);
                 out = FloorTools.goodSeeds((int) b.get("n").getAsDouble(), b.getAsJsonObject("def"), (int) b.get("count").getAsDouble());
+            } else if (route.equals("monsters") && method.equals("GET")) {
+                out = monsters.list();
+            } else if (route.equals("monsters/export") && method.equals("GET")) {
+                out = MonsterTools.export();
+            } else if (route.equals("monsters/preview") && method.equals("POST")) {
+                JsonObject b = body(ex);
+                out = MonsterTools.preview(b.getAsJsonObject("def"), (int) b.get("level").getAsDouble());
+            } else if (parts[0].equals("monsters") && parts.length == 2) {
+                String id = parts[1];
+                out = switch (method) {
+                    case "GET" -> monsters.get(id);
+                    case "PUT" -> monsters.save(id, body(ex));
+                    case "DELETE" -> monsters.remove(id);
+                    default -> throw new IllegalArgumentException("method");
+                };
             } else if (route.equals("bake") && method.equals("POST")) {
                 JsonObject b = body(ex);
                 out = FloorTools.bake((int) b.get("n").getAsDouble(), b.getAsJsonObject("def"), b.get("seed").getAsLong());
@@ -148,6 +165,7 @@ public final class AdminServer {
             mobs.add(m);
         }
         o.add("monsters", mobs);
+        o.add("studio", MonsterTools.meta());
         o.add("props", array(PROPS));
         o.add("altars", array(ALTARS));
         o.add("motes", array(MOTES));

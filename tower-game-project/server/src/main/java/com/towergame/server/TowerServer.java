@@ -41,7 +41,10 @@ public final class TowerServer {
         WalkMap camp = WalkMap.load("/maps/camp.json");
         Log.info("world", "camp walk map: " + camp.shapeCount() + " colliders");
         world = new World(store, camp);
-        world.setFloors(FloorBook.from(store.loadDocs()));
+        var docs = store.loadDocs();
+        for (String p : com.towergame.server.game.MonsterType.load(docs)) Log.warn("world", "studio monster skipped: " + p);
+        Log.info("world", "monsters: " + com.towergame.server.game.MonsterType.ALL.size());
+        world.setFloors(FloorBook.from(docs));  // (after the monsters: floors name them)
         Log.info("world", "floors: " + world.floors().summary());
         net = new NetworkServer(cfg, world, store);
         port = net.start();

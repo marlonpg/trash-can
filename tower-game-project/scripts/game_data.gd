@@ -11,97 +11,49 @@ extends RefCounted
 ##   blood: color of the blood / hemolymph on hits (default dark red); insect: crunchy hit sound
 ## Fauna of the Brazilian Amazon, one map per floor (see BALANCE.md and the design doc).
 ## Venom only where the real animal has it: never on the sucuri, piranha, jacaré or onça.
-const ENEMIES := {
-	# --- Floor 1: Chão da floresta
-	"ant": {
-		"blood": Color(0.5, 0.58, 0.16), "insect": true, "name": "Formiga-bala", "hp_mult": 0.35, "dmg_mult": 0.6, "xp_mult": 0.6,
-		"speed": 4.3, "attack_range": 1.1, "attack_cooldown": 1.0, "aggro_range": 8.0,
-		"color": Color(0.2, 0.06, 0.03), "size": 0.85, "behavior": "melee", "loot": "swarm",
-		"model": "ant", "height": 0.9, "windup": {"melee": 0.45}, "alarm": true,
-		# poneratoxin: the most painful sting known; a short, burning poison
-		"on_hit": {"poison": {"dps": 0.25, "time": 3.0}},
-	},
-	"tityus": {
-		"blood": Color(0.5, 0.58, 0.16), "insect": true, "name": "Escorpião-preto (Tityus obscurus)", "hp_mult": 4.5, "dmg_mult": 1.3, "rank": "boss", "loot": "boss",
-		"speed": 3.2, "attack_range": 2.2, "attack_cooldown": 1.2, "aggro_range": 11.0,
-		"color": Color(0.05, 0.05, 0.06), "size": 1.3, "behavior": "scorpion",
-		"model": "scorpion", "height": 1.4, "counter": true,
-		# neurotoxic venom: a strong poison from the sting (also its defensive counter-sting)
-		"sting_effects": {"poison": {"dps": 0.3, "time": 5.0}},
-	},
-	# --- Floor 2: Floresta fechada
-	"armadeira": {
-		"blood": Color(0.5, 0.58, 0.16), "insect": true, "name": "Aranha-armadeira", "hp_mult": 0.7, "dmg_mult": 0.9, "xp_mult": 0.9,
-		"speed": 6.0, "attack_range": 1.3, "attack_cooldown": 1.0, "aggro_range": 10.0,
-		"color": Color(0.22, 0.15, 0.09), "size": 0.85, "behavior": "pouncer", "shape": "spider", "model": "armadeira",
-		"pounce_range": [2.5, 6.5], "height": 0.8,
-		"on_hit": {"poison": {"dps": 0.3, "time": 4.0}},
-	},
-	"coral": {
-		"name": "Coral-verdadeira", "hp_mult": 0.8, "dmg_mult": 1.1, "xp_mult": 1.1,
-		"speed": 2.6, "attack_range": 1.3, "attack_cooldown": 1.4, "aggro_range": 7.0,
-		"color": Color(0.7, 0.08, 0.05), "size": 0.9, "behavior": "melee", "shape": "snake", "model": "coral",
-		"bands": [Color(0.7, 0.08, 0.05), Color(0.03, 0.03, 0.03), Color(0.85, 0.75, 0.3), Color(0.03, 0.03, 0.03)],
-		"camouflage": true, "reveal": 3.5, "counter": true, "height": 0.6,
-		# neurotoxin: numbness (slow) plus poison
-		"on_hit": {"slow": {"mult": 0.55, "time": 2.5}, "poison": {"dps": 0.2, "time": 3.0}},
-	},
-	"jararaca": {
-		"name": "Jararaca-da-Amazônia", "hp_mult": 4.5, "dmg_mult": 1.3, "rank": "boss", "loot": "boss",
-		"speed": 3.6, "attack_range": 1.8, "attack_cooldown": 1.3, "aggro_range": 12.0,
-		"color": Color(0.32, 0.27, 0.15), "size": 1.6, "behavior": "ambusher", "shape": "snake", "model": "jararaca",
-		"camouflage": true, "reveal": 4.5, "height": 0.8,
-		# hemotoxic venom: bleeding
-		"on_hit": {"bleed": {"dps": 0.35, "time": 5.0}},
-	},
-	# --- Floor 3: Floresta alagada (they live in the water)
-	"piranha": {
-		"name": "Piranha-vermelha", "hp_mult": 0.4, "dmg_mult": 0.5, "xp_mult": 0.6,
-		"speed": 5.5, "attack_range": 1.0, "attack_cooldown": 0.55, "aggro_range": 7.0,
-		"color": Color(0.35, 0.36, 0.38), "size": 0.7, "behavior": "pouncer", "shape": "fish", "model": "piranha",
-		"pounce_range": [1.6, 4.0], "windup": {"melee": 0.3, "pounce": 0.4}, "loot": "swarm",
-		"water": true, "leash": 3.2, "height": 0.8,
-	},
-	"poraque": {
-		"name": "Poraquê", "hp_mult": 1.3, "dmg_mult": 1.1, "xp_mult": 1.3,
-		"speed": 2.5, "attack_range": 2.6, "attack_cooldown": 3.0, "aggro_range": 8.0,
-		"color": Color(0.18, 0.2, 0.12), "size": 1.0, "behavior": "eel", "shape": "eel", "model": "poraque",
-		"water": true, "leash": 3.2, "height": 0.7,
-	},
-	"sucuri": {
-		"name": "Sucuri-verde", "hp_mult": 5.0, "dmg_mult": 1.2, "rank": "boss", "loot": "boss",
-		"speed": 3.0, "attack_range": 2.2, "attack_cooldown": 1.6, "aggro_range": 12.0,
-		"color": Color(0.16, 0.24, 0.1), "size": 2.0, "behavior": "constrictor", "shape": "snake", "model": "sucuri",
-		"turn": 0.12, "height": 0.9,
-	},
-	# --- Floor 4: Domínio dos gigantes
-	"abelha": {
-		"blood": Color(0.5, 0.58, 0.16), "insect": true, "name": "Abelha-africanizada", "hp_mult": 0.22, "dmg_mult": 0.35, "xp_mult": 0.4,
-		"speed": 6.5, "attack_range": 1.0, "attack_cooldown": 0.9, "aggro_range": 9.0,
-		"color": Color(0.75, 0.55, 0.1), "size": 0.75, "behavior": "melee", "shape": "bee", "model": "abelha",
-		"windup": {"melee": 0.3}, "loot": "swarm", "flying": true, "alarm": true, "height": 1.6,
-		# melittin: every sting adds to the poison (a swarm is deadly)
-		"on_hit": {"poison": {"dps": 0.25, "time": 4.0, "stack": true}},
-	},
-	"jacare": {
-		"name": "Jacaré-açu", "hp_mult": 3.5, "dmg_mult": 1.4, "rank": "elite", "loot": "elite",
-		"speed": 3.4, "attack_range": 2.2, "attack_cooldown": 1.5, "aggro_range": 10.0,
-		"color": Color(0.08, 0.09, 0.07), "size": 1.6, "behavior": "croc", "shape": "croc", "model": "jacare",
-		"turn": 0.06, "pounce_range": [3.5, 8.0], "height": 0.8,
-	},
-	"onca": {
-		"name": "Onça-pintada", "hp_mult": 5.0, "dmg_mult": 1.4, "rank": "boss", "loot": "boss",
-		"speed": 5.6, "attack_range": 1.9, "attack_cooldown": 1.1, "aggro_range": 14.0,
-		"color": Color(0.62, 0.42, 0.14), "size": 1.3, "behavior": "stalker", "shape": "cat", "model": "onca",
-		"windup": {"pounce": 0.7}, "height": 1.3,
-	},
-	# --- Floor 5
-	"curupira": {
-		"blood": Color(0.15, 0.45, 0.12), "name": "Curupira, Guardião da Selva", "hp_mult": 6.0, "dmg_mult": 0.8, "rank": "boss", "loot": "boss",
-		"speed": 4.2, "attack_range": 2.2, "attack_cooldown": 1.2, "aggro_range": 40.0,
-		"color": Color(0.2, 0.3, 0.2), "size": 1.4, "behavior": "boss", "model": "curupira", "height": 1.9,
-	},
-}
+##
+## Monsters are data: data/monsters.json, edited in the Tower Studio (Monsters tab of the admin,
+## http://localhost:7780/admin/) and exported into the build. The server ships a copy
+## (server/src/main/resources/monsters.json) and keeps the studio's edits in MySQL. Fields besides the
+## ones above: behavior (the AI preset: melee, pouncer, scorpion, ambusher, eel, constrictor, croc,
+## stalker, boss), speed, attack_range, attack_cooldown, aggro_range, size, windup {melee, pounce},
+## pounce_range [min, max], turn, leash, reveal, camouflage, counter, alarm, water, flying, shape,
+## bands, on_hit / sting_effects {poison|bleed: {dps, time, stack}, slow: {mult, time}, stun: {time}},
+## drops: [{item: <ITEM_BASES id>, chance: 0..1, rarity: ""|common|magic|rare|unique}] (named drops,
+## on top of the loot table).
+const MONSTERS_JSON := "res://data/monsters.json"
+static var ENEMIES: Dictionary = _load_monsters()
+
+
+static func _load_monsters() -> Dictionary:
+	var out := {}
+	var res: JSON = load(MONSTERS_JSON)
+	for entry in res.data["monsters"]:
+		var d: Dictionary = entry.duplicate(true)
+		var id: String = d["id"]
+		d.erase("id")
+		out[id] = monster_def_from_json(d)
+	return out
+
+
+## A monster definition as JSON (data/monsters.json, or sent by the server) -> the game's form (Colors).
+static func monster_def_from_json(d: Dictionary) -> Dictionary:
+	for k in ["color", "blood"]:
+		if d.get(k) is String:
+			d[k] = Color.html(d[k])
+	if d.get("bands") is Array:
+		var bands: Array = []
+		for c in d["bands"]:
+			bands.append(Color.html(c) if c is String else c)
+		d["bands"] = bands
+	return d
+
+
+## Online: a monster made or changed in the studio after this build. The server sends its definition
+## with the floor (it uses one of the models the build already has), and it wins over the build's.
+static func learn_monster(id: String, d: Dictionary) -> void:
+	ENEMIES[id] = monster_def_from_json(d.duplicate(true))
+
 
 # ------------------------------------------------------------------ balance (see BALANCE.md)
 
@@ -557,11 +509,16 @@ static func random_item(ilvl: int, rng: RandomNumberGenerator, magic_find := 0.0
 
 ## Rolls rarity, affixes and name. Magic: 1-2 affixes (named after them).
 ## Rare: 3-4 affixes and a rare name. `magic_find` (percent) raises magic/rare chances.
-static func _roll_quality(slot: String, base_name: String, ilvl: int, rng: RandomNumberGenerator, magic_find: float) -> Dictionary:
+static func _roll_quality(slot: String, base_name: String, ilvl: int, rng: RandomNumberGenerator, magic_find: float, forced := "") -> Dictionary:
 	var roll := rng.randf()
 	var mf := 1.0 + magic_find / 100.0
 	var u := UNIQUE_CHANCE * mf
 	var r := u + RARE_CHANCE * mf
+	match forced:  # a named drop with a set rarity (monster "drops")
+		"unique": roll = 0.0
+		"rare": roll = u
+		"magic": roll = r
+		"common": roll = 2.0
 	if SLOTS[slot].get("jewelry", false) and roll >= r:
 		roll = r + 0.001  # jewelry is never plain: at least magic
 	var rarity := "common"
@@ -588,10 +545,11 @@ static func _roll_quality(slot: String, base_name: String, ilvl: int, rng: Rando
 
 
 ## Weapon damage = (5 + 1.6 x item level + 0..2) x base multiplier x rarity (magic +10%, rare +20%).
-static func random_weapon(ilvl: int, rng: RandomNumberGenerator, magic_find := 0.0) -> Dictionary:
-	var bases := bases_for("weapon", ilvl)
-	var base: String = bases[rng.randi() % bases.size()]
-	var q := _roll_quality("weapon", ITEM_BASES[base]["name"], ilvl, rng, magic_find)
+static func random_weapon(ilvl: int, rng: RandomNumberGenerator, magic_find := 0.0, base := "", rarity := "") -> Dictionary:
+	if base == "":
+		var bases := bases_for("weapon", ilvl)
+		base = bases[rng.randi() % bases.size()]
+	var q := _roll_quality("weapon", ITEM_BASES[base]["name"], ilvl, rng, magic_find, rarity)
 	var dmg: float = (5.0 + 1.6 * ilvl + rng.randf_range(0.0, 2.0)) * ITEM_BASES[base]["damage"]
 	dmg *= RARITY_DAMAGE[q["rarity"]]
 	var w := make_weapon(q["name"], dmg, q["rarity"], q["affixes"], base)
@@ -601,10 +559,11 @@ static func random_weapon(ilvl: int, rng: RandomNumberGenerator, magic_find := 0
 
 ## Armor = (base armor + 1.2 x item level + 0..1.5 (+1 magic, +2 rare)) x the slot's multiplier
 ## (body armor 1.2, helmet 1, pants 0.6, boots 0.45, gloves 0.4). Jewelry has none.
-static func random_armor(slot: String, ilvl: int, rng: RandomNumberGenerator, magic_find := 0.0) -> Dictionary:
-	var bases := bases_for(slot, ilvl)
-	var base: String = bases[rng.randi() % bases.size()]
-	var q := _roll_quality(slot, ITEM_BASES[base]["name"], ilvl, rng, magic_find)
+static func random_armor(slot: String, ilvl: int, rng: RandomNumberGenerator, magic_find := 0.0, base := "", rarity := "") -> Dictionary:
+	if base == "":
+		var bases := bases_for(slot, ilvl)
+		base = bases[rng.randi() % bases.size()]
+	var q := _roll_quality(slot, ITEM_BASES[base]["name"], ilvl, rng, magic_find, rarity)
 	var armor := 0.0
 	if not SLOTS[slot].get("jewelry", false):
 		armor = ITEM_BASES[base]["armor"] + 1.2 * ilvl + rng.randf_range(0.0, 1.5)
@@ -810,6 +769,26 @@ const LOOT_TABLES := {
 	"boss": {"rolls": 6, "gold": 0.45, "potion": 0.1, "jewel": 0.15, "item": 0.3,
 		"sure_item": true, "sure_jewel": true, "ilvl_bonus": 2, "mf": 100.0},
 }
+
+
+## A monster's named drops ("drops" in data/monsters.json), on top of its loot table: each entry
+## drops an item of that base with its chance, of its rarity if set (else rolled as usual).
+## The item level is the monster's (a base's min_level doesn't stop a named drop).
+static func named_drops(def: Dictionary, level: int, rng: RandomNumberGenerator, magic_find := 0.0) -> Array:
+	var out: Array = []
+	for d in def.get("drops", []):
+		if not ITEM_BASES.has(d.get("item", "")) or rng.randf() >= float(d.get("chance", 0.0)):
+			continue
+		out.append({"type": "item", "item": item_of_base(d["item"], level, rng, magic_find, d.get("rarity", ""))})
+	return out
+
+
+## An item of one base (rarity "" = rolled with magic find).
+static func item_of_base(base: String, ilvl: int, rng: RandomNumberGenerator, magic_find := 0.0, rarity := "") -> Dictionary:
+	var slot: String = ITEM_BASES[base]["slot"]
+	if slot == "weapon":
+		return random_weapon(ilvl, rng, magic_find, base, rarity)
+	return random_armor(slot, ilvl, rng, magic_find, base, rarity)
 
 
 ## Gold per pile: 0.6..1.4 x (3 + 2 x monster level).

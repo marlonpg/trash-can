@@ -71,7 +71,7 @@ async function openFloor(n) {
   }
   const r = await api("floors/" + n);
   floorN = n;
-  history.replaceState(null, "", "#" + n);
+  if (!$("tab-maps").hidden) history.replaceState(null, "", "#" + n);
   fitNext = true;
   setDef(r.def, r.custom);
   dirty = false;
@@ -483,6 +483,7 @@ canvas.addEventListener("wheel", (e) => {
   draw();
 }, {passive: false});
 window.addEventListener("keydown", (e) => {
+  if ($("tab-maps").hidden) return;  // (another studio tab is open)
   if ((e.key === "Delete" || e.key === "Backspace") && selected >= 0 && document.activeElement === document.body) deleteSelected();
 });
 window.addEventListener("resize", () => { resize(); draw(); });
@@ -824,6 +825,14 @@ $("brush").oninput = (e) => { $("brushV").textContent = e.target.value + " m"; }
 $("showMobs").onchange = draw;
 $("showAreas").onchange = draw;
 
+/** The Monsters tab may have added or renamed monsters: offer them here too (packs, pools, bosses). */
+async function reloadMeta() {
+  meta = await api("meta");
+  if (def) { buildSettings(); buildProps(); }
+  resize();
+  draw();
+}
+
 function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
 function round2(v) { return Math.round(v * 100) / 100; }
 
@@ -833,7 +842,7 @@ function round2(v) { return Math.round(v * 100) / 100; }
     for (const [k, t] of Object.entries(OBJECT_TYPES)) $("placeType").append(el("option", {value: k}, t.label));
     $("placeType").value = "pack";
     buildLegend();
-    const first = clamp(+location.hash.slice(1) || 1, 1, meta.floors);
+    const first = clamp(parseInt(location.hash.slice(1)) || 1, 1, meta.floors);
     await loadFloors(first);
     await openFloor(first);
   } catch (e) { status(e.message, true); }

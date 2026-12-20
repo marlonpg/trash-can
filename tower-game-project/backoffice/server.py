@@ -41,6 +41,11 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        origin = self.headers.get("Origin")
+        if origin and urlparse(origin).hostname in ("127.0.0.1", "localhost"):
+            # the Tower Studio (the game server's admin page, another local port) loads models and exports data here
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Vary", "Origin")
         for k, v in (extra or {}).items():
             self.send_header(k, v)
         self.end_headers()
@@ -155,6 +160,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(store.publish(item_id))
                 if action == "unpublish":
                     return self._json(store.unpublish(item_id))
+            if api == ["game-data", "monsters"]:
+                return self._json(write_monsters(self._data()))
             if api == ["jobs", "smoke"]:
                 return self._json({"job": jobs.submit(None, "smoke")}, 202)
             if len(api) == 3 and api[0] == "jobs" and api[2] == "cancel":
@@ -189,6 +196,27 @@ class Handler(BaseHTTPRequestHandler):
             return self._error(404, "no such endpoint")
         except ValueError as e:
             return self._error(400, str(e))
+
+
+def write_monsters(data: dict) -> dict:
+    """The Tower Studio's "Export for the build": every monster into data/monsters.json (what the game
+    loads) and the server's copy (they must stay equal; CharacterTest checks it)."""
+    monsters = data.get("monsters")
+    if not isinstance(monsters, list) or not monsters:
+        raise ValueError("no monsters in it")
+    ids = set()
+    for m in monsters:
+        if not isinstance(m, dict) or not isinstance(m.get("id"), str) or not m.get("name"):
+            raise ValueError("every monster needs an id and a name")
+        if m["id"] in ids:
+            raise ValueError("twice the same id: " + m["id"])
+        ids.add(m["id"])
+    text = json.dumps({"monsters": monsters}, indent="\t", ensure_ascii=False) + "\n"
+    written = []
+    for rel in ("data/monsters.json", "server/src/main/resources/monsters.json"):
+        (store.PROJECT / rel).write_text(text, encoding="utf-8", newline="\n")
+        written.append(rel)
+    return {"ok": True, "count": len(monsters), "written": written}
 
 
 def main() -> None:

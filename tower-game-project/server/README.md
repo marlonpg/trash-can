@@ -20,6 +20,33 @@ In the game, the title screen asks for **Server**, **Name** and **Password**:
 - The Android export needs **Internet** permission. `export_presets.cfg` is local and gitignored, so check
   Project → Export → Android → Permissions.
 
+## The Tower Studio (floors and monsters are data)
+
+**http://localhost:7780/admin/** is the Tower Studio, one page with tabs: **Maps** (the map editor below) and
+**Monsters**; Items, Loot, Players and Live come next. Everything saved there goes to MySQL `game_data` and
+the server uses it at once: no restart, no new build.
+
+### Monsters tab
+
+Monsters are data: `data/monsters.json` (what the game loads, `GameData.ENEMIES`) and the server's copy
+`src/main/resources/monsters.json` (they must be equal: `MonsterTypeTest`). The studio's edits are documents
+`monster/<id>` (the whole definition) applied over them by `MonsterType.load`.
+
+- Pick a monster, or **+ New monster** / **Duplicate** (a copy you then change). Fields: name, rank, loot table, model
+  (one the build has), size, colors; strength (HP, damage and XP multipliers, speed, aggro); the attack (behaviour preset:
+  melee, pouncer, scorpion, ambusher, eel, constrictor, croc, stalker, boss; reach, cooldown, wind-ups, pounce
+  distances, turn); traits (camouflage, counter, alarm, water, flying); venom and effects of its hits (poison, bleed,
+  slow, stun) and of a scorpion's sting; **named drops** (any item of `data/items.json`, a chance per kill, a set
+  rarity or rolled), on top of the loot table.
+- The preview: its 3D model (served by the local helper, `backoffice/start.cmd`), its reach seen from above (bite cone,
+  pounce band, reveal and aggro rings, a hero for scale) and its numbers at a level against an average hero of that level.
+- **Save to game**: checked (`MonsterType.check`), stored, used by new spawns. New monsters appear in the Maps tab
+  (packs, spawn pools, guardian, elite). A studio-made monster on a floor can't be removed. **Reset / remove**: a
+  built-in monster goes back to the build's version, a new one is removed.
+- The game learns studio-made or changed monsters from the floor (`defs`), so they show on the phone before the next
+  build (on a model the build has). **Export for the build** writes `data/monsters.json` and the server's copy through
+  the local helper; then smoke test, commit, build. A new 3D model or a new behaviour still needs code and a build.
+
 ## The map editor (floors are data)
 
 The tower's floors are **data**, not code: each one is a JSON document (`FloorDef`) in the MySQL table
@@ -65,7 +92,7 @@ STORAGE=memory java -jar target/tower-server.jar
 
 | Test | Command | What it covers |
 |---|---|---|
-| Java | `./mvnw test` | `ServerTest` starts a real server with in-memory storage and connects raw clients: register and login, hashed passwords, two players seeing each other, a teleport corrected, the gate, duplicate logins, old clients, and the cheats: a client `save` with level 99 and a fortune is ignored, actions are checked and kept, impossible stored characters are cleaned. `FloorSimTest` runs floor 1 without a network: the maze is connected and its stairs far away, 54 ants and Tityus, telegraphed bites and venom, kills and XP, attack range and cooldown, the key and the stairs, death and the corpse, loot rolled by the server and picked up only next to it, the secret chest, potions from the belt, weapon wear, and the cost of a tick with the whole floor hunting. `CharacterTest`: the item and character rules (random items, shop, bag, upgrades, crafting, XP, vault) and that `items.json` matches the game's. `TowerFloorsTest`: every default floor builds and is walkable on many seeds; the open forest floors have their animals, water and landmarks; the coral hides and numbs, the poraquê stuns, the sucuri grabs and lets go, bees stack venom, the onça roars, the Curupira whistles vines, calls animals and falls (the tower is won); altars, Ardente fire, water slows; a hand-made map is built as drawn and a broken one is refused; database floors replace the defaults. `AdminServerTest`: the map editor's API (password, other sites refused, preview, bake, save, live reload, reset) |
+| Java | `./mvnw test` | `ServerTest` starts a real server with in-memory storage and connects raw clients: register and login, hashed passwords, two players seeing each other, a teleport corrected, the gate, duplicate logins, old clients, and the cheats: a client `save` with level 99 and a fortune is ignored, actions are checked and kept, impossible stored characters are cleaned. `FloorSimTest` runs floor 1 without a network: the maze is connected and its stairs far away, 54 ants and Tityus, telegraphed bites and venom, kills and XP, attack range and cooldown, the key and the stairs, death and the corpse, loot rolled by the server and picked up only next to it, the secret chest, potions from the belt, weapon wear, and the cost of a tick with the whole floor hunting. `CharacterTest`: the item and character rules (random items, shop, bag, upgrades, crafting, XP, vault) and that `items.json` matches the game's. `TowerFloorsTest`: every default floor builds and is walkable on many seeds; the open forest floors have their animals, water and landmarks; the coral hides and numbs, the poraquê stuns, the sucuri grabs and lets go, bees stack venom, the onça roars, the Curupira whistles vines, calls animals and falls (the tower is won); altars, Ardente fire, water slows; a hand-made map is built as drawn and a broken one is refused; database floors replace the defaults. `AdminServerTest`: the map editor's API (password, other sites refused, preview, bake, save, live reload, reset) and the Monsters tab (a new monster with a named drop, offered to the maps, placed on floor 1 and protected while used, preview numbers, broken ones refused, a built-in one edited and reset). `MonsterTypeTest`: `monsters.json` matches the game's, studio edits apply and roll back, bad definitions are refused, named drops roll their item |
 | End to end | `godot --headless --path .. -s res://tests/online_test.gd -- 127.0.0.1:7777` | The real game against the running server. Needs `docker compose up`. Includes floor 1: the server's layout and monsters, walking through its forest with no corrections, killing ants, being bitten, a potion taken from the belt by the server, loot rolled by the server and picked up through it, the locked stairs, the trader's goods from the server, and gold edited on the phone (plus a forged `save`) not surviving. Then, through the map editor's API, floor 1 becomes a hand-made clearing: the hero climbs it, kills its guardian, takes the key up the painted stairs to floor 2 (the open forest, its hidden corals), and floor 1 is reset |
 
 `tests/online_shot.gd` saves screenshots of the title screen, two players in the camp, and floor 1 online.

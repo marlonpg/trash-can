@@ -24,6 +24,11 @@
   data-driven (fields in `FloorDef`, editor support) rather than hard-coded per floor. Each floor has fixed maps
   (`variants`: checked seeds or hand-made maps; climbs pick one). Every map must pass `FloorBook.problems` (hero-size
   reachability against the real colliders); `WildsGen` mirrors `wilds_generator.gd` (incl. `MIN_PATH`): keep in sync.
+  **Monsters are data** too: `data/monsters.json` (= `server/src/main/resources/monsters.json`, must stay equal), edited in
+  the Tower Studio's Monsters tab (`admin/MonsterTools.java`, `resources/admin/monsters.js`; edits in `game_data`
+  `monster/<id>`, exported to the file for builds via the local helper `backoffice/server.py`). Add new monster
+  features as fields (`MonsterType` + `GameData` + studio form), not per-monster code. The studio's tabs: Maps,
+  Monsters; next Items (move the item workshop in), Loot (tables + simulator), Players (support), Live (dashboard).
   **Server authority is the priority (anti-cheat)**: the server owns the character (`game/Character.java` =
   `game_state.gd`, `game/Items.java` = the item parts of `game_data.gd`), rolls the loot and checks pickups;
   the client only sends actions (`act`, `pick`) and never its save. Any new feature that changes the character

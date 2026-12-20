@@ -577,6 +577,9 @@ func _set_net_floor(on: bool) -> void:
 
 ## [id, type, level, champion, x, z, hp, max hp] for every monster of the server's floor.
 func _spawn_net_mobs(layout: Dictionary) -> void:
+	var defs: Dictionary = layout.get("defs", {})  # monsters made or changed in the studio since this build
+	for id in defs:
+		GameData.learn_monster(id, defs[id])
 	var guardian_id := int(layout.get("guardian", -1))
 	var elite_id := int(layout.get("elite", -1))
 	for m in layout.get("mobs", []):
@@ -1949,7 +1952,9 @@ func _on_enemy_died(e) -> void:
 	var is_boss: bool = e.behavior == "boss"
 	var mf := float(player.stat("mf"))
 	if not net_floor:  # (online: the server rolls the loot and sends it as "drop")
-		_spawn_loot(GameData.roll_loot(e.level, rng, e.def.get("loot", "normal"), mf), e.global_position)
+		var loot := GameData.roll_loot(e.level, rng, e.def.get("loot", "normal"), mf)
+		loot.append_array(GameData.named_drops(e.def, e.level, rng, mf))
+		_spawn_loot(loot, e.global_position)
 	if e == _boss_bar_for:
 		_boss_bar_for = null
 		hud.hide_boss()

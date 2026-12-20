@@ -59,3 +59,8 @@ Jobs run one at a time (they share Blender). Sets and slots come from `scripts/g
 `POST /api/items/<id>/{concept|model|preview}` (body `{"notes": "..."}`) ·
 `POST /api/items/<id>/concept-upload` (PNG body) · `POST /api/items/<id>/{publish|unpublish}` ·
 `GET /api/jobs?item=<id>` · `GET /api/jobs/<n>/log` · `POST /api/jobs/<n>/cancel` · `POST /api/jobs/smoke`
+
+**Local helper of the Tower Studio** (the game server's admin page, http://localhost:7780/admin/): while this
+app runs, the studio shows 3D models from `/game/models/...` (CORS is allowed for localhost pages only) and its
+"Export for the build" calls `POST /api/game-data/monsters` (body `{"monsters": [...]}`), which writes
+`data/monsters.json` and `server/src/main/resources/monsters.json`.

@@ -258,11 +258,18 @@ public final class Items {
 
     private record Quality(String rarity, JsonArray affixes) {}
 
-    private static Quality rollQuality(String slot, int ilvl, Random rng, double magicFind) {
+    private static Quality rollQuality(String slot, int ilvl, Random rng, double magicFind, String forced) {
         double roll = rng.nextDouble();
         double mf = 1.0 + magicFind / 100.0;
         double u = UNIQUE_CHANCE * mf;
         double r = u + RARE_CHANCE * mf;
+        switch (forced == null ? "" : forced) {  // a named drop with a set rarity (monster "drops")
+            case "unique" -> roll = 0.0;
+            case "rare" -> roll = u;
+            case "magic" -> roll = r;
+            case "common" -> roll = 2.0;
+            default -> { }
+        }
         if (SLOTS.get(slot).jewelry() && roll >= r) roll = r + 0.001;  // jewelry is at least magic
         String rarity = "common";
         List<String> ids = new ArrayList<>();
@@ -289,9 +296,15 @@ public final class Items {
     }
 
     public static JsonObject randomWeapon(int ilvl, Random rng, double magicFind) {
-        List<String> bases = basesFor("weapon", ilvl);
-        String base = bases.get(rng.nextInt(bases.size()));
-        Quality q = rollQuality("weapon", ilvl, rng, magicFind);
+        return randomWeapon(ilvl, rng, magicFind, null, "");
+    }
+
+    static JsonObject randomWeapon(int ilvl, Random rng, double magicFind, String base, String rarity) {
+        if (base == null) {
+            List<String> bases = basesFor("weapon", ilvl);
+            base = bases.get(rng.nextInt(bases.size()));
+        }
+        Quality q = rollQuality("weapon", ilvl, rng, magicFind, rarity);
         double dmg = (5.0 + 1.6 * ilvl + rng.nextDouble() * 2.0) * BASES.get(base).damage();
         dmg *= RARITY_DAMAGE.get(q.rarity());
         JsonObject w = makeWeapon(BASES.get(base).name(), dmg, q.rarity(), q.affixes(), base);
@@ -300,9 +313,15 @@ public final class Items {
     }
 
     public static JsonObject randomArmor(String slot, int ilvl, Random rng, double magicFind) {
-        List<String> bases = basesFor(slot, ilvl);
-        String base = bases.get(rng.nextInt(bases.size()));
-        Quality q = rollQuality(slot, ilvl, rng, magicFind);
+        return randomArmor(slot, ilvl, rng, magicFind, null, "");
+    }
+
+    static JsonObject randomArmor(String slot, int ilvl, Random rng, double magicFind, String base, String rarity) {
+        if (base == null) {
+            List<String> bases = basesFor(slot, ilvl);
+            base = bases.get(rng.nextInt(bases.size()));
+        }
+        Quality q = rollQuality(slot, ilvl, rng, magicFind, rarity);
         double armor = 0;
         Slot s = SLOTS.get(slot);
         if (!s.jewelry()) {
@@ -313,6 +332,23 @@ public final class Items {
         JsonObject item = makeArmor(base, BASES.get(base).name(), armor, q.rarity(), q.affixes());
         item.addProperty("ilvl", ilvl);
         return item;
+    }
+
+    /** An item of one base (rarity "" = rolled with magic find): game_data.gd item_of_base. */
+    public static JsonObject itemOfBase(String base, int ilvl, Random rng, double magicFind, String rarity) {
+        String slot = BASES.get(base).slot();
+        return slot.equals("weapon") ? randomWeapon(ilvl, rng, magicFind, base, rarity)
+                : randomArmor(slot, ilvl, rng, magicFind, base, rarity);
+    }
+
+    /** A monster's named drops, on top of its loot table: game_data.gd named_drops. */
+    public static List<JsonObject> namedDrops(List<MonsterType.Drop> drops, int level, Random rng, double magicFind) {
+        List<JsonObject> out = new ArrayList<>();
+        for (MonsterType.Drop d : drops) {
+            if (!BASES.containsKey(d.item()) || rng.nextDouble() >= d.chance()) continue;
+            out.add(itemDrop(itemOfBase(d.item(), level, rng, magicFind, d.rarity())));
+        }
+        return out;
     }
 
     // ------------------------------------------------------------------ what items are worth

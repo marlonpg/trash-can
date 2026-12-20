@@ -1177,6 +1177,30 @@ func test_balance() -> void:
 	for id in ["sucuri", "piranha", "jacare", "onca"]:
 		var hit: Dictionary = GameData.ENEMIES[id].get("on_hit", {})
 		check(not hit.has("poison") and not hit.has("bleed"), "%s has no venom (biology)" % id)
+	# monsters are data (data/monsters.json, edited in the Tower Studio)
+	var bad_mobs := []
+	for id in GameData.ENEMIES:
+		var d: Dictionary = GameData.ENEMIES[id]
+		var model: String = d.get("model", "")
+		if d.get("name", "") == "" or not (d.get("color", Color.BLACK) is Color) \
+				or (model != "" and not ResourceLoader.exists("res://assets/models/monsters/%s.glb" % model)):
+			bad_mobs.append(id)
+		for dr in d.get("drops", []):
+			if not GameData.ITEM_BASES.has(dr.get("item", "")):
+				bad_mobs.append("%s drops %s" % [id, dr.get("item", "")])
+	check(GameData.ENEMIES.size() >= 12 and bad_mobs.is_empty() and GameData.ENEMIES["coral"]["bands"][0] is Color,
+		"data/monsters.json loads %d monsters, each with a name, colors and an existing model %s" % [GameData.ENEMIES.size(), bad_mobs])
+	var drng := RandomNumberGenerator.new()
+	drng.seed = 3
+	var named: Array = GameData.named_drops({"drops": [{"item": "facao", "chance": 1.0, "rarity": "rare"}, {"item": "facao", "chance": 0.0001}]}, 9, drng)
+	check(named.size() == 1 and named[0]["item"]["base"] == "facao" and named[0]["item"]["rarity"] == "rare" and named[0]["item"]["ilvl"] == 9,
+		"a monster's named drop: that item, of its rarity, at its level")
+	var had_ant: Dictionary = GameData.ENEMIES["ant"]
+	GameData.learn_monster("studio_test_mob", {"name": "Studio mob", "model": "ant", "color": "#ff0000", "bands": ["#00ff00"], "hp_mult": 2.0})
+	check(GameData.monster("studio_test_mob", 3)["hp"] > GameData.monster("ant", 3)["hp"] and GameData.ENEMIES["studio_test_mob"]["color"] == Color(1, 0, 0),
+		"online, a monster made in the studio after the build is learned from the server")
+	GameData.ENEMIES.erase("studio_test_mob")
+	GameData.ENEMIES["ant"] = had_ant
 	check(GameData.xp_level_factor(6, 1) == 1.0 and GameData.xp_level_factor(20, 1) == 0.05 and absf(GameData.xp_level_factor(7, 1) - 0.81) < 0.001,
 		"XP penalty for monsters far below your level")
 	var rng := RandomNumberGenerator.new()

@@ -144,4 +144,63 @@ class AdminServerTest {
             assertFalse(prev.has("problem"), "floor " + n + ": " + prev);
         }
     }
+
+    /** The Monsters tab: a new monster is saved, shows up for the Maps tab, can be placed on a floor, and is protected while used. */
+    @Test
+    void monstersAreMadeInTheStudioAndUsedOnFloors() throws Exception {
+        try {
+            assertEquals(12, JsonParser.parseString(call("GET", "api/monsters", null, AUTH).body()).getAsJsonArray().size());
+            JsonObject ant = ok("GET", "api/monsters/ant", null).getAsJsonObject("def");
+            assertEquals("Formiga-bala", ant.get("name").getAsString());
+
+            JsonObject queen = ant.deepCopy();
+            queen.addProperty("name", "Rainha-bala");
+            queen.addProperty("rank", "elite");
+            queen.add("drops", JsonParser.parseString("[{\"item\":\"facao\",\"chance\":0.5,\"rarity\":\"rare\"}]"));
+            JsonObject saved = ok("PUT", "api/monsters/ant_queen", queen.toString());
+            assertFalse(saved.get("builtIn").getAsBoolean());
+            assertTrue(ok("GET", "api/meta", null).getAsJsonArray("monsters").toString().contains("ant_queen"), "the Maps tab offers it");
+            assertTrue(ok("GET", "api/meta", null).getAsJsonObject("studio").getAsJsonArray("items").toString().contains("facao"),
+                    "the drops offer the items");
+
+            JsonObject pv = new JsonObject();
+            pv.add("def", queen);
+            pv.addProperty("level", 10);
+            JsonObject numbers = ok("POST", "api/monsters/preview", pv.toString());
+            assertTrue(numbers.get("hp").getAsDouble() > 0 && numbers.get("swingsToKill").getAsInt() > 0, numbers.toString());
+            assertEquals("rare", numbers.getAsJsonArray("dropSample").get(0).getAsJsonObject().get("rarity").getAsString());
+
+            // a broken one is refused, with the reason
+            JsonObject bad = queen.deepCopy();
+            bad.addProperty("behavior", "teleporter");
+            HttpResponse<String> r = call("PUT", "api/monsters/ant_queen", bad.toString(), AUTH);
+            assertEquals(400, r.statusCode());
+            assertTrue(r.body().contains("behavior"), r.body());
+            assertEquals(400, call("PUT", "api/monsters/export", queen.toString(), AUTH).statusCode(), "a reserved id");
+
+            // on floor 1 next to the ants; while it's there it can't be removed
+            JsonObject f1 = ok("GET", "api/floors/1", null).getAsJsonObject("def");
+            f1.getAsJsonObject("spawns").getAsJsonObject("pool").addProperty("ant_queen", 0.2);
+            ok("PUT", "api/floors/1", f1.toString());
+            assertTrue(ok("GET", "api/monsters/ant_queen", null).getAsJsonArray("usedBy").toString().contains("1"));
+            assertEquals(400, call("DELETE", "api/monsters/ant_queen", null, AUTH).statusCode(), "floor 1 uses it");
+            assertEquals(13, ok("GET", "api/monsters/export", null).getAsJsonArray("monsters").size());
+
+            ok("DELETE", "api/floors/1", null);
+            assertTrue(ok("DELETE", "api/monsters/ant_queen", null).get("removed").getAsBoolean());
+            assertEquals(400, call("GET", "api/monsters/ant_queen", null, AUTH).statusCode(), "it is gone");
+
+            // a built-in one: edited, then back to the build's version
+            JsonObject tougher = ant.deepCopy();
+            tougher.addProperty("hp_mult", 0.6);
+            ok("PUT", "api/monsters/ant", tougher.toString());
+            assertEquals(0.6, com.towergame.server.game.MonsterType.ALL.get("ant").hpMult, "the server uses it at once");
+            assertFalse(ok("DELETE", "api/monsters/ant", null).get("removed").getAsBoolean());
+            assertEquals(0.35, com.towergame.server.game.MonsterType.ALL.get("ant").hpMult);
+        } finally {
+            call("DELETE", "api/floors/1", null, AUTH);
+            call("DELETE", "api/monsters/ant", null, AUTH);
+            com.towergame.server.game.MonsterType.load(java.util.Map.of());
+        }
+    }
 }

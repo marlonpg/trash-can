@@ -300,6 +300,7 @@ public final class FloorSim {
         o.add("levels", lv);
         o.addProperty("last", def.last);
         o.addProperty("seed", seed);
+        o.add("defs", com.towergame.server.game.MonsterType.STUDIO);
         JsonArray list = new JsonArray();
         for (Monster m : mobs.values()) if (!m.dead) list.add(mobInfo(m));
         o.add("mobs", list);
@@ -914,6 +915,7 @@ public final class FloorSim {
         double mf = h != null ? h.ch.worn("mf") : 0;
         String table = m.type.loot;
         List<JsonObject> loot = new ArrayList<>(Items.rollLoot(m.level, rng, table, mf));
+        loot.addAll(Items.namedDrops(m.type.drops(), m.level, rng, mf));
         if (!m.champion.isEmpty()) {
             loot.addAll(Items.rollLoot(m.level + 1, rng, "normal", mf + 50.0));
             loot.addAll(Items.rollLoot(m.level + 1, rng, "normal", mf + 50.0));

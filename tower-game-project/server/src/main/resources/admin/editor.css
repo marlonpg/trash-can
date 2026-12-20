@@ -2,6 +2,12 @@
 body { margin: 0; font: 13px/1.4 system-ui, sans-serif; background: #15120f; color: #ddd2c2; height: 100vh; display: flex; flex-direction: column; }
 header { display: flex; gap: 6px; align-items: center; padding: 6px 10px; background: #221c16; border-bottom: 1px solid #3a2f25; flex-wrap: wrap; }
 header b { color: #e8b86a; margin-right: 6px; }
+.bar { display: flex; gap: 6px; align-items: center; padding: 5px 10px; background: #1d1812; border-bottom: 1px solid #3a2f25; flex-wrap: wrap; }
+.page { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.page[hidden] { display: none; }
+nav#tabs { display: flex; gap: 2px; }
+button.tab { border-radius: 4px 4px 0 0; border-bottom-color: transparent; padding: 4px 14px; }
+button.tab.on { background: #5b4424; border-color: #d0a050; color: #ffe2a8; }
 main { flex: 1; display: flex; min-height: 0; }
 aside { width: 310px; overflow-y: auto; padding: 8px 10px; background: #1b1713; border-right: 1px solid #3a2f25; }
 aside#right { border-right: 0; border-left: 1px solid #3a2f25; width: 250px; }
@@ -46,3 +52,29 @@ aside { overflow-x: hidden; }
 #maps b { color: #e8b86a; }
 button.maptab { min-width: 34px; }
 button.maptab.on { background: #5b4424; border-color: #d0a050; }
+
+/* ---- Monsters tab */
+#mList { width: 250px; }
+#mList .mitem { display: flex; justify-content: space-between; gap: 6px; padding: 4px 6px; border-radius: 4px; cursor: pointer; }
+#mList .mitem:hover { background: #2a221b; }
+#mList .mitem.on { background: #4a3720; }
+#mList .mitem small { color: #8d7c66; }
+#mList .tag { font-size: 10px; padding: 0 5px; border-radius: 7px; background: #3a3025; color: #d8c4a0; margin-left: 3px; }
+#mList .tag.new { background: #2d5a2d; }
+#mList .tag.edited { background: #6b4a1c; }
+#mForm { flex: 1; overflow-y: auto; padding: 6px 12px; display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 0 12px; align-content: start; }
+#mForm fieldset { margin: 6px 0; }
+#mForm .row > label:first-child { width: 118px; }
+#mForm .wide { grid-column: 1 / -1; }
+#mForm .list-row { display: flex; gap: 5px; align-items: center; margin: 3px 0; }
+#mForm .list-row select { flex: 1; min-width: 0; }
+#mForm .list-row input[type=number] { width: 64px; }
+#mForm .desc { color: #9d8a70; font-size: 12px; margin: 2px 0 6px; }
+#mPreview { width: 330px; border-left: 1px solid #3a2f25; border-right: 0; }
+#mModel model-viewer { width: 100%; height: 220px; background: radial-gradient(#2a241c, #100d0a); border-radius: 6px; }
+#mModel .hint { padding: 8px; }
+#mRange { width: 300px; height: 300px; background: #0e0c09; border-radius: 6px; display: block; }
+#mNumbers table { width: 100%; border-collapse: collapse; }
+#mNumbers td { padding: 2px 4px; border-bottom: 1px solid #2a231c; }
+#mNumbers td:last-child { text-align: right; color: #ffe2a8; }
+.rar-common { color: #ddd; } .rar-magic { color: #6fa0ff; } .rar-rare { color: #ffd84a; } .rar-unique { color: #d08a3a; }

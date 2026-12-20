@@ -109,6 +109,9 @@ to be harder than your level: clear the earlier floors again, or find better gea
 ## Loot
 
 Each kill rolls its loot table once per "roll". A roll gives one of: gold, a potion, a jewel, an item, or nothing.
+On top of that, a monster may have **named drops** (`drops` in `data/monsters.json`, set in the Tower Studio): an item
+of one base with its own chance per kill, at the monster's level, of a set rarity or rolled with magic find
+(`GameData.named_drops`, `Items.namedDrops`). The shipped monsters have none yet.
 
 | Table | Rolls | Gold | Potion | Jewel | Item | Extras |
 |---|---|---|---|---|---|---|
