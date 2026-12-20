@@ -52,7 +52,7 @@ public record HeroStats(int level, double damage, double attackCooldown, double 
 
     /** game_data.gd weapon_damage: +10% per upgrade level, halved when broken. */
     static double weaponDamage(JsonObject w) {
-        double d = num(w, "damage", 6.0) * (1.0 + 0.1 * num(w, "plus", 0));
+        double d = Loot.book().upgradedDamage(num(w, "damage", 6.0), (int) num(w, "plus", 0));
         if (num(w, "durability", 1.0) <= 0) d *= 0.5;
         return d;
     }

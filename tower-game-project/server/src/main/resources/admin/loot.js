@@ -176,9 +176,9 @@ function buildLootForm() {
   // --- upgrades
   const up = lootSet("Upgrades (+1 … +" + lootInfo.maxPlus + ")", "Each step covers its + up to the next step: the jewel it takes, the chance "
     + "(+ step per level above its start), what a failure does (nothing, drop a level, or DESTROY the item), and what each level adds to an "
-    + "armor piece: a % of the armor it has so far (so it grows on earlier levels) plus a flat amount. Weapons: +10% damage per level.");
+    + "armor piece and to a weapon's damage: a % of what it has so far (so it grows on earlier levels) plus a flat amount.");
   const ug = el("table", {class: "grid"});
-  ug.append(el("tr", {}, ...["from", "jewel", "chance %", "step % per +", "on failure", "armor % per +", "flat armor per +", ""].map((h) => el("th", {}, h))));
+  ug.append(el("tr", {}, ...["from", "jewel", "chance %", "step % per +", "on failure", "armor % per +", "flat armor per +", "damage % per +", "flat damage per +", ""].map((h) => el("th", {}, h))));
   const upJewels = Object.keys(lootInfo.jewels).filter((id) => lootInfo.jewels[id].upgrade);
   d.upgrades.forEach((u, i) => {
     const js = el("select", {}, ...upJewels.map((id) => el("option", {value: id}, jewelName(id))));
@@ -195,12 +195,13 @@ function buildLootForm() {
     ug.append(el("tr", {}, el("td", {}, "+", from), el("td", {}, js), el("td", {}, lNum(u, "chance", 0.01, 1, 0.01, true, drawUpgradeOdds)),
       el("td", {}, step), el("td", {}, fs),
       el("td", {}, lNum(u, "armor_pct", 0, 1, 0.01, true, drawUpgradeOdds)), el("td", {}, lNum(u, "armor_flat", 0, 1000, 0.5, false, drawUpgradeOdds)),
+      el("td", {}, lNum(u, "damage_pct", 0, 1, 0.01, true, drawUpgradeOdds)), el("td", {}, lNum(u, "damage_flat", 0, 1000, 0.5, false, drawUpgradeOdds)),
       el("td", {}, i === 0 ? "" : el("button", {title: "Remove this step", onclick: () => { d.upgrades.splice(i, 1); lootChanged(true); }}, "×"))));
   });
   up.append(ug);
   up.append(el("button", {onclick: () => {
     const last = d.upgrades[d.upgrades.length - 1];
-    d.upgrades.push({from: Math.min(lootInfo.maxPlus - 1, last.from + 1), jewel: last.jewel, chance: 0.5, fail: last.fail, armor_pct: last.armor_pct || 0, armor_flat: last.armor_flat || 0});
+    d.upgrades.push({from: Math.min(lootInfo.maxPlus - 1, last.from + 1), jewel: last.jewel, chance: 0.5, fail: last.fail, armor_pct: last.armor_pct || 0, armor_flat: last.armor_flat || 0, damage_pct: last.damage_pct || 0, damage_flat: last.damage_flat || 0});
     lootChanged(true);
   }}, "+ Add a step"));
   up.append(el("div", {id: "lUpOdds"}));

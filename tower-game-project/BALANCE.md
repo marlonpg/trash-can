@@ -184,11 +184,11 @@ Items remember their item level (`ilvl`), which sets the affix ranges of craftin
 - **River trader:** sells items at the highest monster level of your best floor.
 
 **Upgrades (+1 … +15, `GameState.upgrade`, `GameData.upgrade_rule`):** drop the jewel on any weapon
-or armor piece, worn or in the bag (not amulets or rings), one jewel per drop. Each + gives +10% damage (weapons).
-On armor pieces each + adds a share of the armor the piece has so far, then a flat amount (`upgrades` `armor_pct`,
-`armor_flat` in `loot.json`, `GameData.upgraded_armor`): Lapis levels +3; Carnelian levels +5% then +3; Obsidian levels
+or armor piece, worn or in the bag (not amulets or rings), one jewel per drop.
+Each + adds (to a weapon's damage, `damage_pct` / `damage_flat`, or an armor piece's armor) a share of the armor the piece has so far, then a flat amount (`upgrades` `armor_pct`,
+`armor_flat` in `loot.json`, `GameData.upgraded_armor` / `upgraded_damage`): Lapis levels +3; Carnelian levels +5% then +3; Obsidian levels
 +10% then +5. The % counts what earlier levels gave, so later levels give more. Example, leather boots with 6.6 armor:
-+6 = 24.6, +9 = 38.0, +15 = 105.9 (today's +10% per level would give 10.6 / 12.6 / 16.6).
++6 = 24.6, +9 = 38.0, +15 = 105.9 (the old +10% per level gave 10.6 / 12.6 / 16.6). A 20-damage weapon: +6 = 38, +9 = 53.4, +15 = 133.3.
 The jewel and the chance depend only on the current +; the jewel is the whole price (no gold):
 Lapis to +6 (safe), Carnelian +6 → +9 (50%, failure drops one level), Obsidian +9 → +15
 (40% down to 15%, failure destroys the item; a destroyed weapon leaves the rusty facão).

@@ -1069,6 +1069,8 @@ func test_gear_upgrades_and_sets() -> void:
 	check(absf(GameData.upgraded_armor(6.64, 6) - 24.64) < 0.05 and absf(GameData.upgraded_armor(6.64, 9) - 37.98) < 0.05
 		and absf(GameData.upgraded_armor(6.64, 15) - 105.86) < 0.05 and GameData.upgraded_armor(0.0, 15) == 0.0,
 		"armor upgrades: Lapis +3, Carnelian +5% +3, Obsidian +10% +5 (boots 6.6: +6 24.6, +9 38.0, +15 105.9; weapons none)")
+	check(absf(GameData.upgraded_damage(20.0, 6) - 38.0) < 0.05 and absf(GameData.upgraded_damage(20.0, 9) - 53.4) < 0.05
+		and absf(GameData.upgraded_damage(20.0, 15) - 133.3) < 0.05, "weapon upgrades: the same steps on damage (20: +6 38, +9 53.4, +15 133.3)")
 	var ring := GameData.random_armor("ring", 3, s.rng)
 	s.bag.append(ring)
 	check(s.upgrade("bag", 0)["result"] == "error" and ring["plus"] == 0, "rings and amulets can't be upgraded")

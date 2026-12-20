@@ -632,9 +632,10 @@ static func armor_value(item: Dictionary) -> float:
 	return a
 
 
-## Effective damage: +10% per upgrade level, halved when the weapon is broken.
+## Effective damage, halved when the weapon is broken. Upgrades work like armor's, with the steps'
+## "damage_pct" / "damage_flat" (Lapis +3, Carnelian +5% +3, Obsidian +10% +5).
 static func weapon_damage(w: Dictionary) -> float:
-	var d: float = w["damage"] * (1.0 + 0.1 * w["plus"])
+	var d: float = upgraded_damage(float(w["damage"]), int(w.get("plus", 0)))
 	if w.get("durability", 1.0) <= 0.0:
 		d *= 0.5
 	return d
@@ -670,6 +671,15 @@ static func item_value(w: Dictionary) -> int:
 ##   +9..+14 -> +1 with Obsidian of the Abyss 40%..15%, failure DESTROYS the weapon
 ## Each rule covers its "from" up to the next one; chance + step x (plus - from).
 static func upgraded_armor(base: float, plus: int) -> float:
+	return _upgraded(base, plus, "armor")
+
+
+static func upgraded_damage(base: float, plus: int) -> float:
+	return _upgraded(base, plus, "damage")
+
+
+## Each level: + its step's "<kind>_pct" of what the item has so far, then + "<kind>_flat".
+static func _upgraded(base: float, plus: int, kind: String) -> float:
 	if base <= 0.0:
 		return 0.0
 	var a := base
@@ -678,7 +688,7 @@ static func upgraded_armor(base: float, plus: int) -> float:
 		for u in LOOT["upgrades"]:
 			if level >= int(u["from"]):
 				rule = u
-		a = a * (1.0 + float(rule.get("armor_pct", 0.0))) + float(rule.get("armor_flat", 0.0))
+		a = a * (1.0 + float(rule.get(kind + "_pct", 0.0))) + float(rule.get(kind + "_flat", 0.0))
 	return a
 
 

@@ -35,6 +35,12 @@ class LootTest {
         JsonObject sword = new JsonObject();
         sword.addProperty("plus", 15);
         assertEquals(0, Items.armorValue(sword), "a weapon gets no armor from upgrades");
+        sword.addProperty("damage", 20.0);
+        double[] dmg = {20, 38, 53.4, 133.3};
+        for (int i = 0; i < plus.length; i++) {
+            sword.addProperty("plus", plus[i]);
+            assertEquals(dmg[i], Items.weaponDamage(sword), 0.05, "a 20-damage weapon at +" + plus[i]);
+        }
         assertEquals(0.85, Rules.defenseReduction(1e9, 1), 1e-9, "the block cap is 85%");
     }
 

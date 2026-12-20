@@ -513,7 +513,7 @@ public final class Items {
     }
 
     public static double weaponDamage(JsonObject w) {
-        double d = num(w, "damage", 6.0) * (1.0 + 0.1 * num(w, "plus", 0));
+        double d = Loot.book().upgradedDamage(num(w, "damage", 6.0), (int) num(w, "plus", 0));
         if (num(w, "durability", 1.0) <= 0) d *= 0.5;
         return d;
     }
