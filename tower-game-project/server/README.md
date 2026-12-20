@@ -23,7 +23,7 @@ In the game, the title screen asks for **Server**, **Name** and **Password**:
 ## The Tower Studio (floors, monsters, items and loot are data)
 
 **http://localhost:7780/admin/** is the Tower Studio, one page with tabs: **Maps** (the map editor below),
-**Monsters**, **Items** and **Loot**; Players and Live come next. Everything saved there goes to MySQL `game_data` and
+**Monsters**, **Items**, **Loot** and **Players** (support); Live comes next. Everything saved there goes to MySQL `game_data` and
 the server uses it at once: no restart, no new build. The **local helper** (`backoffice/start.cmd`, on the dev PC)
 shows the 3D models, runs the AI art jobs and the smoke test, and writes the data files of the next build.
 
@@ -95,6 +95,23 @@ The loot rules are data: `data/loot.json` (what the game loads, `GameData.LOOT`)
   (`loot` in welcome / char, `GameData.learn_loot`), so the upgrade chances it shows match. **Export for the build**
   writes `data/loot.json` and the server's copy through the local helper.
 
+### Players tab (support)
+
+Find a player (by name; online ones show where they are: camp or floor, HP), see their character (level, stats,
+gold, potions, jewels, what they wear, bag, vault, the corpse they left in the tower) and fix what went wrong:
+
+- give or take gold and jewels (carried or vault), set potions; give an item (a new roll of a base, rarity,
+  item level, +N); take an item away (duplicated, bugged); give them their corpse (as if they recovered it);
+- kick; ban for a while or for good (the player sees the reason; logins are refused); lift a ban; set a new
+  password (for a player who lost theirs; the password is never logged).
+
+Server authority stays: each change is an action the server makes on the character (`World.supportEdit`): on
+the live hero at the next tick if they're online (their game shows it at once), else in the database on the saver
+thread (after any save still pending), while a login of that account waits (`World.beginJoin`), so a login can
+never load the old character over it. Every change needs your name and a reason, and goes to the **support log**
+(MySQL `support_log`: who, when, what, why; items taken away are kept whole, and **Give back** returns that exact
+item). Bans are in `bans`. Code: `admin/PlayerTools.java`, `resources/admin/players.js`.
+
 ## The map editor (floors are data)
 
 The tower's floors are **data**, not code: each one is a JSON document (`FloorDef`) in the MySQL table
@@ -140,7 +157,7 @@ STORAGE=memory java -jar target/tower-server.jar
 
 | Test | Command | What it covers |
 |---|---|---|
-| Java | `./mvnw test` | `ServerTest` starts a real server with in-memory storage and connects raw clients: register and login, hashed passwords, two players seeing each other, a teleport corrected, the gate, duplicate logins, old clients, and the cheats: a client `save` with level 99 and a fortune is ignored, actions are checked and kept, impossible stored characters are cleaned. `FloorSimTest` runs floor 1 without a network: the maze is connected and its stairs far away, 54 ants and Tityus, telegraphed bites and venom, kills and XP, attack range and cooldown, the key and the stairs, death and the corpse, loot rolled by the server and picked up only next to it, the secret chest, potions from the belt, weapon wear, and the cost of a tick with the whole floor hunting. `CharacterTest`: the item and character rules (random items, shop, bag, upgrades, crafting, XP, vault) and that `items.json` matches the game's. `TowerFloorsTest`: every default floor builds and is walkable on many seeds; the open forest floors have their animals, water and landmarks; the coral hides and numbs, the poraquê stuns, the sucuri grabs and lets go, bees stack venom, the onça roars, the Curupira whistles vines, calls animals and falls (the tower is won); altars, Ardente fire, water slows; a hand-made map is built as drawn and a broken one is refused; database floors replace the defaults. `AdminServerTest`: the map editor's API (password, other sites refused, preview, bake, save, live reload, reset) and the Monsters tab (a new monster with a named drop, offered to the maps, placed on floor 1 and protected while used, preview numbers, broken ones refused, a built-in one edited and reset). `LootTest`: `loot.json` matches the game's, the upgrade table as before, studio rules apply live and broken ones are refused, rules being tried in the simulator never reach the game; `AdminServerTest` also covers the Loot tab (simulating a boss, a floor's climbs and unsaved rules, saving, reset). `MonsterTypeTest`: `monsters.json` matches the game's, studio edits apply and roll back, bad definitions are refused, named drops roll their item |
+| Java | `./mvnw test` | `ServerTest` starts a real server with in-memory storage and connects raw clients: register and login, hashed passwords, two players seeing each other, a teleport corrected, the gate, duplicate logins, old clients, and the cheats: a client `save` with level 99 and a fortune is ignored, actions are checked and kept, impossible stored characters are cleaned. `FloorSimTest` runs floor 1 without a network: the maze is connected and its stairs far away, 54 ants and Tityus, telegraphed bites and venom, kills and XP, attack range and cooldown, the key and the stairs, death and the corpse, loot rolled by the server and picked up only next to it, the secret chest, potions from the belt, weapon wear, and the cost of a tick with the whole floor hunting. `CharacterTest`: the item and character rules (random items, shop, bag, upgrades, crafting, XP, vault) and that `items.json` matches the game's. `TowerFloorsTest`: every default floor builds and is walkable on many seeds; the open forest floors have their animals, water and landmarks; the coral hides and numbs, the poraquê stuns, the sucuri grabs and lets go, bees stack venom, the onça roars, the Curupira whistles vines, calls animals and falls (the tower is won); altars, Ardente fire, water slows; a hand-made map is built as drawn and a broken one is refused; database floors replace the defaults. `AdminServerTest`: the map editor's API (password, other sites refused, preview, bake, save, live reload, reset) and the Monsters tab (a new monster with a named drop, offered to the maps, placed on floor 1 and protected while used, preview numbers, broken ones refused, a built-in one edited and reset). `PlayerSupportTest`: support changes a character online (the game is told at once) and offline (saved, seen at login), takes an item away and gives the same item back from the log, bans (kicked, login refused) and lifts it, sets a new password (never logged). `LootTest`: `loot.json` matches the game's, the upgrade table as before, studio rules apply live and broken ones are refused, rules being tried in the simulator never reach the game; `AdminServerTest` also covers the Loot tab (simulating a boss, a floor's climbs and unsaved rules, saving, reset). `MonsterTypeTest`: `monsters.json` matches the game's, studio edits apply and roll back, bad definitions are refused, named drops roll their item |
 | End to end | `godot --headless --path .. -s res://tests/online_test.gd -- 127.0.0.1:7777` | The real game against the running server. Needs `docker compose up`. Includes floor 1: the server's layout and monsters, walking through its forest with no corrections, killing ants, being bitten, a potion taken from the belt by the server, loot rolled by the server and picked up through it, the locked stairs, the trader's goods from the server, and gold edited on the phone (plus a forged `save`) not surviving. Then, through the map editor's API, floor 1 becomes a hand-made clearing: the hero climbs it, kills its guardian, takes the key up the painted stairs to floor 2 (the open forest, its hidden corals), and floor 1 is reset |
 
 `tests/online_shot.gd` saves screenshots of the title screen, two players in the camp, and floor 1 online.

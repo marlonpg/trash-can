@@ -28,3 +28,23 @@ CREATE TABLE IF NOT EXISTS game_data (
   body MEDIUMTEXT NOT NULL,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 ) CHARACTER SET utf8mb4;
+
+-- Support (the Tower Studio's Players tab): bans, and the log of every change support makes to a player.
+CREATE TABLE IF NOT EXISTS bans (
+  account_id BIGINT PRIMARY KEY,
+  until_ms BIGINT NOT NULL,                      -- epoch ms; 9223372036854775807 = for good
+  reason VARCHAR(255) NOT NULL,
+  by_name VARCHAR(32) NOT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (account_id) REFERENCES accounts(id) ON DELETE CASCADE
+) CHARACTER SET utf8mb4;
+
+CREATE TABLE IF NOT EXISTS support_log (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  at TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP(3),
+  by_name VARCHAR(32) NOT NULL,
+  account_id BIGINT NOT NULL,
+  action VARCHAR(32) NOT NULL,
+  detail MEDIUMTEXT NOT NULL,                    -- JSON: the reason, what changed, removed items (to give back)
+  INDEX (account_id, id)
+) CHARACTER SET utf8mb4;

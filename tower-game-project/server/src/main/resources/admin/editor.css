@@ -164,3 +164,26 @@ dialog.smoke pre.log { max-height: 65vh; }
 #lResult td { padding: 2px 4px; border-bottom: 1px solid #2a231c; }
 #lResult td.n { text-align: right; color: #ffe2a8; }
 #lResult h4 { margin: 10px 0 2px; color: #e8b86a; font-weight: normal; }
+
+/* ---- Players tab (support) */
+#pList { width: 330px; overflow-y: auto; border-right: 1px solid #3a2f25; padding: 0; }
+#pList table { width: 100%; border-collapse: collapse; }
+#pList td { padding: 4px 6px; border-bottom: 1px solid #2a231c; cursor: pointer; font-size: 12px; }
+#pList tr:hover td { background: #2a2119; }
+#pList tr.on td { background: #3a2c1c; }
+#pList .name { font-size: 13px; color: #f0dcb8; }
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #4a4038; margin-right: 5px; }
+.dot.on { background: #6fd36a; }
+.banned { color: #ff8a70; font-size: 11px; border: 1px solid #ff8a70; border-radius: 3px; padding: 0 3px; }
+#pView { flex: 1; overflow-y: auto; padding: 6px 14px; }
+#pView h2 { margin: 6px 0 2px; color: #f0dcb8; font-weight: normal; }
+#pView fieldset { margin: 8px 0; }
+#pView table.grid { border-collapse: collapse; width: 100%; }
+#pView table.grid th { font-weight: normal; color: #a8916f; font-size: 12px; text-align: left; padding: 2px 5px; }
+#pView table.grid td { padding: 3px 5px; border-top: 1px solid #2a231c; font-size: 12px; vertical-align: top; }
+#pView .cols { display: flex; gap: 12px; flex-wrap: wrap; }
+#pView .cols > fieldset { flex: 1; min-width: 300px; }
+.r-common { color: #ddd; } .r-magic { color: #6fa8ff; } .r-rare { color: #ffd35a; } .r-unique { color: #d0884a; }
+.small { font-size: 11px; color: #9d8a70; }
+button.danger { border-color: #8a3a2a; color: #ffb09a; }
+#pView .row select, #pView .row input { flex: none; width: auto; }

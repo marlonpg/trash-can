@@ -178,10 +178,33 @@ public final class NetworkServer {
                     return;
                 }
             }
-            String save = store.loadCharacter(account.id());
+            CharacterStore.Ban ban = store.ban(account.id());
+            if (ban != null) {
+                fail(c, ban.untilMs() == Long.MAX_VALUE ? "This account is banned: " + ban.reason()
+                        : "This account is banned until " + java.time.Instant.ofEpochMilli(ban.untilMs()).toString().replace('T', ' ')
+                        .replaceAll(":\\d\\d(\\.\\d+)?Z$", " UTC") + ": " + ban.reason());
+                return;
+            }
+            if (!world.beginJoin(account.id())) {
+                fail(c, "Your character is being updated by support: try again in a moment.");
+                return;
+            }
+            String save;
+            try {
+                save = store.loadCharacter(account.id());
+            } catch (CharacterStore.StoreException | RuntimeException e) {
+                world.endJoin(account.id());
+                throw e;
+            }
             c.accountId = account.id();
             CharacterStore.Account a = account;
-            world.post(() -> world.join(c, a, save));
+            world.post(() -> {
+                try {
+                    world.join(c, a, save);
+                } finally {
+                    world.endJoin(a.id());
+                }
+            });
         } catch (CharacterStore.StoreException e) {
             Log.error("db", "login failed for " + user, e);
             fail(c, "The server can't reach its database. Try again soon.");

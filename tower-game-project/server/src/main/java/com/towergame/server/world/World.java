@@ -518,6 +518,128 @@ public final class World {
         }
     }
 
+    // ------------------------------------------------------------------ support (the Tower Studio's Players tab)
+
+    /** Accounts logging in now (network threads) and accounts support is editing offline: never both at once. */
+    private final java.util.Set<Long> joining = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private final java.util.Set<Long> supportBusy = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /** Login: false while support is changing this character in the database (the login would load the old one). */
+    public boolean beginJoin(long accountId) {
+        joining.add(accountId);
+        if (supportBusy.contains(accountId)) {
+            joining.remove(accountId);
+            return false;
+        }
+        return true;
+    }
+
+    public void endJoin(long accountId) {
+        joining.remove(accountId);
+    }
+
+    /** Runs `work` on the game loop thread and hands back what it returns (or what it threw). */
+    public <T> java.util.concurrent.CompletableFuture<T> ask(java.util.function.Supplier<T> work) {
+        var f = new java.util.concurrent.CompletableFuture<T>();
+        post(() -> {
+            try {
+                f.complete(work.get());
+            } catch (RuntimeException e) {
+                f.completeExceptionally(e);
+            }
+        });
+        return f;
+    }
+
+    /** Who is online and where: accountId -> {zone, x, z, hp, maxHp, ...}. Game loop thread only (use ask()). */
+    public Map<Long, JsonObject> onlineNow() {
+        Map<Long, JsonObject> out = new HashMap<>();
+        long now = System.currentTimeMillis();
+        for (Hero h : byAccount.values()) {
+            JsonObject o = new JsonObject();
+            o.addProperty("zone", h.zone == null ? "" : h.zone.id);
+            o.addProperty("floor", h.zone == null || h.zone.sim == null ? 0 : h.zone.sim.floor);
+            o.addProperty("x", Math.round(h.x * 10) / 10.0);
+            o.addProperty("z", Math.round(h.z * 10) / 10.0);
+            o.addProperty("hp", Math.round(h.hp));
+            o.addProperty("maxHp", Math.round(h.stats.maxHp()));
+            o.addProperty("level", h.ch.level);
+            o.addProperty("idleMs", now - h.conn.lastHeardMs());
+            out.put(h.accountId, o);
+        }
+        return out;
+    }
+
+    /** The live character of an online player (null if offline). Game loop thread only (use ask()). */
+    public JsonObject saveOf(long accountId) {
+        Hero h = byAccount.get(accountId);
+        return h == null ? null : h.ch.toJson();
+    }
+
+    /** What a support change did: the character after it, and whether the player was online (they see it at once). */
+    public record SupportResult(String msg, JsonObject save, boolean online) {}
+
+    /**
+     * A change support makes to a character (give back an item, gold, ...). Online: on the live hero, at the
+     * next tick, and the player's game shows it at once. Offline: in the database, on the saver thread
+     * (after any save still pending), while a login of that account waits. `edit` returns a message, or throws
+     * IllegalArgumentException to refuse (nothing changes).
+     */
+    public java.util.concurrent.CompletableFuture<SupportResult> supportEdit(long accountId, String username,
+                                                                           java.util.function.Function<Character, String> edit) {
+        var f = new java.util.concurrent.CompletableFuture<SupportResult>();
+        post(() -> {
+            Hero h = byAccount.get(accountId);
+            if (h != null) {
+                try {
+                    String msg = edit.apply(h.ch);
+                    h.stats = h.ch.heroStats();
+                    h.hp = Math.min(h.hp, h.stats.maxHp());
+                    h.charDirty = true;
+                    persist(h);
+                    f.complete(new SupportResult(msg, h.ch.toJson(), true));
+                } catch (RuntimeException e) {
+                    f.completeExceptionally(e);
+                }
+                return;
+            }
+            supportBusy.add(accountId);
+            if (joining.contains(accountId)) {
+                supportBusy.remove(accountId);
+                f.completeExceptionally(new IllegalStateException("The player is logging in right now: try again in a few seconds."));
+                return;
+            }
+            saver.submit(() -> {
+                try {
+                    String json = store.loadCharacter(accountId);
+                    if (json == null) throw new IllegalArgumentException("This account has no character yet.");
+                    Character ch = Character.fromJson(JsonParser.parseString(json).getAsJsonObject());
+                    String msg = edit.apply(ch);
+                    store.saveCharacter(accountId, username, ch.level, ch.gold, ch.toJson().toString());
+                    f.complete(new SupportResult(msg, ch.toJson(), false));
+                } catch (Exception e) {
+                    f.completeExceptionally(e);
+                } finally {
+                    supportBusy.remove(accountId);
+                }
+            });
+        });
+        return f;
+    }
+
+    /** Throws the player out of the game (a ban): they see `reason`. */
+    public java.util.concurrent.CompletableFuture<Boolean> kick(long accountId, String reason) {
+        return ask(() -> {
+            Hero h = byAccount.get(accountId);
+            if (h == null) return false;
+            h.conn.send(Msg.obj("type", "kicked", "reason", reason));
+            leave(h.conn);
+            h.conn.closeAfterSending();
+            Log.info("world", h.name + " kicked: " + reason);
+            return true;
+        });
+    }
+
     /** Waits for pending saves (server shutting down). */
     public void shutdown() {
         saver.shutdown();

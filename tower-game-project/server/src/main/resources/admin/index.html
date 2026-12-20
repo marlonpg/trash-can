@@ -15,7 +15,7 @@
     <button data-tab="monsters" class="tab" title="Create and tune monsters: stats, attacks, venom, drops">Monsters</button>
     <button data-tab="items" class="tab" title="The item workshop: weapons, armor, jewelry; their art (AI, on this PC) and stats">Items</button>
     <button data-tab="loot" class="tab" title="Loot tables, jewel drop rates, upgrade chances, and a drop simulator">Loot</button>
-    <button class="tab" disabled title="Next: look up players, their bag and vault (support)">Players</button>
+    <button data-tab="players" class="tab" title="Support: find a player, see their character, give back what they lost, kick, ban (all logged)">Players</button>
     <button class="tab" disabled title="Next: who is online, server health">Live</button>
   </nav>
   <span id="status"></span>
@@ -166,10 +166,29 @@
 </main>
 </div>
 
+<!-- ============================================================ Players (support) -->
+<div id="tab-players" class="page" hidden>
+<div class="bar">
+  <input id="pSearch" type="search" placeholder="Find a player (name)" style="width:200px">
+  <label><input id="pOnlineOnly" type="checkbox"> online only</label>
+  <button id="pRefresh">Refresh</button>
+  <span id="pCount" class="hint"></span>
+  <span class="sep"></span>
+  <button id="pAllLog" title="Every change support made, newest first">Support log</button>
+  <span style="flex:1"></span>
+  <label title="Your name: it goes to the support log with every change">You are <input id="pBy" maxlength="32" placeholder="your name" style="width:120px"></label>
+</div>
+<main>
+  <aside id="pList"></aside>
+  <section id="pView"><p class="hint" style="padding:12px">Pick a player on the left. Every change needs a reason and goes to the support log; the server makes it (on the live hero if they're online, so their game shows it at once).</p></section>
+</main>
+</div>
+
 <script src="editor.js"></script>
 <script src="studio.js"></script>
 <script src="monsters.js"></script>
 <script src="items.js"></script>
 <script src="loot.js"></script>
+<script src="players.js"></script>
 </body>
 </html>

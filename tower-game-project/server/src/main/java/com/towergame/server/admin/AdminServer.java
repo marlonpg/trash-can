@@ -49,6 +49,7 @@ public final class AdminServer {
     private final MonsterTools monsters;
     private final ItemTools items;
     private final LootTools loot;
+    private final PlayerTools players;
     private HttpServer http;
 
     public AdminServer(World world, CharacterStore store, String password) {
@@ -58,6 +59,7 @@ public final class AdminServer {
         this.monsters = new MonsterTools(world, store);
         this.items = new ItemTools(world, store);
         this.loot = new LootTools(world, store);
+        this.players = new PlayerTools(world, store);
     }
 
     public int start(int port) throws IOException {
@@ -160,6 +162,19 @@ public final class AdminServer {
                     case "PUT" -> items.save(id, body(ex));
                     case "DELETE" -> items.remove(id);
                     default -> throw new IllegalArgumentException("method");
+                };
+            } else if (route.equals("players") && method.equals("GET")) {
+                out = players.list(queryParam(ex, "q"));
+            } else if (route.equals("players/meta") && method.equals("GET")) {
+                out = PlayerTools.meta();
+            } else if (route.equals("support-log") && method.equals("GET")) {
+                out = players.log(0);
+            } else if (parts[0].equals("players") && parts.length == 2) {
+                long id = Long.parseLong(parts[1]);
+                out = switch (method) {
+                    case "GET" -> players.get(id);
+                    case "POST" -> players.act(id, body(ex));
+                    default -> throw new IllegalArgumentException(method + "?");
                 };
             } else if (route.equals("bake") && method.equals("POST")) {
                 JsonObject b = body(ex);
@@ -276,6 +291,16 @@ public final class AdminServer {
         }
         byte[] want = ("admin:" + password).getBytes(StandardCharsets.UTF_8);
         return MessageDigest.isEqual(want, given.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static String queryParam(HttpExchange ex, String name) {
+        String q = ex.getRequestURI().getRawQuery();
+        if (q == null) return "";
+        for (String kv : q.split("&")) {
+            int i = kv.indexOf('=');
+            if (i > 0 && kv.substring(0, i).equals(name)) return java.net.URLDecoder.decode(kv.substring(i + 1), StandardCharsets.UTF_8);
+        }
+        return "";
     }
 
     /** Writes only from this page: a browser sends Origin on cross-site requests. */

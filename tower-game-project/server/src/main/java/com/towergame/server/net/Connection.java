@@ -27,8 +27,15 @@ public final class Connection {
     private final ArrayDeque<String> events = new ArrayDeque<>();
     private String state;
     private boolean closed;
+    /** Close once what's queued is sent (a last message: kicked, banned). */
+    private boolean closing;
 
     volatile long lastHeard = System.currentTimeMillis();
+
+    /** When the client last sent anything (epoch ms). */
+    public long lastHeardMs() {
+        return lastHeard;
+    }
 
     /** Set once logged in (read by the network thread, written by the login thread). */
     volatile long accountId = -1;
@@ -57,7 +64,7 @@ public final class Connection {
     /** Queue a message (delivered in order). */
     public void send(String json) {
         synchronized (lock) {
-            if (closed) return;
+            if (closed || closing) return;
             if (events.size() >= MAX_PENDING_EVENTS) {
                 Log.warn("net", "client " + id + " is not reading; closing");
                 closeLocked();
@@ -71,7 +78,7 @@ public final class Connection {
     /** Queue a world state, replacing one that was not written yet. */
     public void sendState(String json) {
         synchronized (lock) {
-            if (closed) return;
+            if (closed || closing) return;
             state = json;
             lock.notify();
         }
@@ -90,6 +97,15 @@ public final class Connection {
     public void close() {
         synchronized (lock) {
             closeLocked();
+        }
+    }
+
+    /** Sends what's queued (e.g. a "kicked" message), then closes. Nothing more is queued meanwhile. */
+    public void closeAfterSending() {
+        synchronized (lock) {
+            if (closed) return;
+            closing = true;
+            lock.notifyAll();
         }
     }
 
@@ -116,14 +132,16 @@ public final class Connection {
         try {
             while (true) {
                 synchronized (lock) {
-                    while (!closed && events.isEmpty() && state == null) lock.wait();
+                    while (!closed && !closing && events.isEmpty() && state == null) lock.wait();
                     if (closed) return;
+                    if (closing && events.isEmpty()) {
+                        closeLocked();
+                        return;
+                    }
                     for (String e : events) batch.append(e).append('\n');
                     events.clear();
-                    if (state != null) {
-                        batch.append(state).append('\n');
-                        state = null;
-                    }
+                    if (state != null && !closing) batch.append(state).append('\n');
+                    state = null;
                 }
                 out.write(batch.toString().getBytes(StandardCharsets.UTF_8));
                 out.flush();

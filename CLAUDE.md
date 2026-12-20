@@ -35,7 +35,8 @@
   `data/loot.json` (= `server/src/main/resources/loot.json`): rarity chances, gold, loot tables (incl. `chest`),
   champion extras, jewel weights, precious jewels, upgrades; `game/Loot.java` + `game_data.gd` (LOOT), edited in the
   Loot tab (`admin/LootTools.java`, `resources/admin/loot.js`, doc `loot`) with a drop simulator. The studio's tabs:
-  Maps, Monsters, Items, Loot; next Players (support), Live (dashboard).
+  Maps, Monsters, Items, Loot, Players (support: `admin/PlayerTools.java`, `players.js`; every change is a server
+  action via `World.supportEdit`, needs a reason and goes to `support_log`); next Live (dashboard).
   **Server authority is the priority (anti-cheat)**: the server owns the character (`game/Character.java` =
   `game_state.gd`, `game/Items.java` = the item parts of `game_data.gd`), rolls the loot and checks pickups;
   the client only sends actions (`act`, `pick`) and never its save. Any new feature that changes the character

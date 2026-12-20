@@ -372,5 +372,3 @@ $("lExport").onclick = async () => {
 };
 
 window.addEventListener("beforeunload", (e) => { if (lootDirty) { e.preventDefault(); e.returnValue = ""; } });
-
-routeFromHash();
