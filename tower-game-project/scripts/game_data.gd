@@ -710,9 +710,10 @@ static func upgrade_rule(plus: int) -> Dictionary:
 
 
 ## Jewels by monster level, weighted by LOOT["jewels"] "weight" among those whose "min_level" is met.
-## Bosses and elites (precious) drop the precious ones: LOOT["precious_jewels"] (Obsidian 35%...).
+## Bosses and elites (precious) of level LOOT["precious_min_level"]+ drop the precious ones:
+## LOOT["precious_jewels"] (Lapis 45%...). Below that level they use the normal list too.
 static func roll_jewel(level: int, rng: RandomNumberGenerator, is_boss := false) -> String:
-	if is_boss:
+	if is_boss and level >= int(LOOT.get("precious_min_level", 1)):
 		var r := rng.randf()
 		var edge := 0.0
 		var last := ""

@@ -79,6 +79,28 @@ class LootTest {
     }
 
     @Test
+    void goodJewelsOnlyFromStrongBosses() {
+        Loot.Book b = Loot.book();
+        assertEquals(13, b.preciousMinLevel());
+        Random rng = new Random(5);
+        java.util.Map<String, Integer> weak = new java.util.HashMap<>(), strong = new java.util.HashMap<>();
+        int n = 20000;
+        for (int i = 0; i < n; i++) {
+            weak.merge(b.rollJewel(6, rng, true), 1, Integer::sum);
+            strong.merge(b.rollJewel(13, rng, true), 1, Integer::sum);
+        }
+        assertEquals((int) (0.0256 * n), weak.getOrDefault("obsidian", 0), 0.006 * n, "a level 6 boss uses the normal list");
+        assertTrue(weak.containsKey("jade"), "and drops craft jewels too");
+        assertEquals(0.08 * n, strong.getOrDefault("obsidian", 0), 0.01 * n);
+        assertEquals(0.45 * n, strong.getOrDefault("lapis", 0), 0.02 * n);
+        assertFalse(strong.containsKey("jade"), "a strong boss uses the good list");
+        JsonObject bad = Loot.shipped();
+        bad.addProperty("precious_min_level", 0);
+        assertNotNull(Loot.load(Map.of(Loot.DOC, bad.toString())), "level 0 is refused");
+        assertNull(Loot.load(Map.of())); // back to the build's rules
+    }
+
+    @Test
     void studioRulesApplyAtOnceAndBrokenOnesAreRefused() {
         JsonObject d = Loot.shipped();
         d.getAsJsonObject("jewels").getAsJsonObject("carnelian").addProperty("weight", 0.0);

@@ -122,7 +122,7 @@ of one base with its own chance per kill, at the monster's level, of a set rarit
 | swarm (ants) | 1 | 25% | 4% | 3% | 5% | |
 | normal | 1 | 50% | 10% | 10% | 12% | |
 | elite | 4 | 45% | 15% | 15% | 20% | always 1 item and 1 good jewel; item level +1; +100% magic find |
-| boss | 6 | 45% | 10% | 15% | 30% | always 1 item and 1 good jewel; item level +2; +100% magic find |
+| boss | 6 | 45% | 10% | 5% | 30% | always 1 item and 1 good jewel; item level +2; +100% magic find |
 
 Champions add two "normal" rolls one level higher with +50% magic find, plus a 40% chance of a jewel.
 Chests (the `chest` table): 3 rolls like "normal", one level above the floor, and always a jewel.
@@ -154,8 +154,12 @@ Chests (the `chest` table): 3 rolls like "normal", one level above the floor, an
 | Emerald of Ascension | craft | 5 | 3 | magic → rare, adds an affix |
 | Garnet of Life | craft | 4 | 3 | one random affix + (half its range, rounded up, + its per_floor); max 3 per item |
 
-At level 1 that is Lapis 53%, Jade 29%, Amber 18%; at level 5+ Carnelian ~16%, Obsidian ~2.5%.
-Bosses (`is_boss`) drop Obsidian 35%, Carnelian 30%, Emerald 20%, Garnet 15%.
+At level 1–2 that is Lapis 53%, Jade 29%, Amber 18%; at level 5+ Lapis 34%, Carnelian 17%, Obsidian 2.6%.
+
+**Good jewels (bosses and elites, `precious`):** from monster level `precious_min_level` (13, the Jararaca) up, their
+jewels use `precious_jewels`: Lapis 45%, Carnelian 25%, Emerald 12%, Garnet 10%, Obsidian 8%. Weaker bosses (the
+Tityus, level 6) drop from the normal list above. A boss drops about 1.3 jewels (1 sure + 6 rolls × 5%): about 0.1
+Obsidian a kill, one every ~10 bosses; an elite (Jacaré) ~1.6 jewels, ~0.13 Obsidian.
 Items remember their item level (`ilvl`), which sets the affix ranges of crafting.
 
 **Items:** the item level equals the monster's level.

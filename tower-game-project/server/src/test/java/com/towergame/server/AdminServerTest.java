@@ -296,12 +296,12 @@ class AdminServerTest {
             JsonObject sim = new JsonObject();
             sim.addProperty("what", "monster");
             sim.addProperty("id", "jararaca");
-            sim.addProperty("level", 9);
+            sim.addProperty("level", 13);
             sim.addProperty("runs", 300);
             JsonObject res = ok("POST", "api/loot/simulate", sim.toString());
             assertEquals(300, res.get("runs").getAsInt());
             assertTrue(res.get("items").getAsInt() >= 300, "a boss always drops an item: " + res);
-            assertTrue(res.getAsJsonObject("jewels").get("obsidian").getAsInt() > 30, "bosses drop precious jewels: " + res);
+            assertTrue(res.getAsJsonObject("jewels").get("obsidian").getAsInt() > 12, "bosses drop precious jewels: " + res);
 
             // try rules without saving: no jewels at all from normal monsters
             JsonObject dry = def.deepCopy();

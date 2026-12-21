@@ -154,7 +154,10 @@ function buildLootForm() {
   f.append(jw);
 
   // --- precious jewels
-  const pr = lootSet("Precious jewels", "What bosses and elites drop (tables marked precious): these odds, in this order. Must add up to 100%.");
+  const pr = lootSet("Precious jewels", "What bosses and elites drop (tables marked precious) from the level below up: these odds, in this order. "
+    + "Must add up to 100%. Weaker bosses and elites drop from the normal jewel list, like everyone else.");
+  if (d.precious_min_level === undefined) d.precious_min_level = 1;
+  pr.append(row("from monster level", lNum(d, "precious_min_level", 1, 100, 1)));
   const pOut = el("span", {class: "hint"});
   const pUpd = () => {
     const s = Object.values(d.precious_jewels).reduce((a, b) => a + b, 0);

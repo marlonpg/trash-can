@@ -262,7 +262,7 @@ func _process(_delta: float) -> bool:
 			step = 7
 			wait = 5
 		7:
-			var jewels_before: int = main.state.jewels["lapis"] + main.state.jewels["carnelian"] + main.state.jewels["obsidian"]
+			var jewels_before: int = main.state.jewels.values().reduce(func(x, y): return x + int(y), 0)
 			var key_at: Vector3 = pickups("key")[0].global_position if not pickups("key").is_empty() else Vector3(-999, 0, -999)
 			var left_alone := true
 			for kind in ["gold", "potion", "jewel", "item"]:
@@ -276,7 +276,7 @@ func _process(_delta: float) -> bool:
 						left_alone = left_alone and not p.is_queued_for_deletion()
 						main._pick_up_loot(p)
 			check(left_alone, "walking over items and jewels doesn't pick them up")
-			var jewels_after: int = main.state.jewels["lapis"] + main.state.jewels["carnelian"] + main.state.jewels["obsidian"]
+			var jewels_after: int = main.state.jewels.values().reduce(func(x, y): return x + int(y), 0)
 			check(jewels_after > jewels_before, "chest jewel picked up into the bag")
 			test_click_to_pick()
 			tp(main._door.global_position)
@@ -852,6 +852,13 @@ func test_state_rules() -> void:
 	for i in 200:
 		slots_seen[GameData.item_slot(GameData.random_item(6, e.rng))] = true
 	check(slots_seen.has("weapon") and slots_seen.has("helmet"), "drops include weapons and helmets")
+	var weak_boss := {}
+	var strong_boss := {}
+	for i in 600:
+		weak_boss[GameData.roll_jewel(6, e.rng, true)] = true
+		strong_boss[GameData.roll_jewel(13, e.rng, true)] = true
+	check(weak_boss.has("jade") and not strong_boss.has("jade") and strong_boss.has("lapis") and strong_boss.has("obsidian"),
+		"bosses below level 13 drop from the normal jewel list; stronger ones from the good list")
 	var missing: Array = []
 	for id in GameData.ITEM_BASES:
 		if not ResourceLoader.exists("res://assets/models/items/%s.glb" % GameData.ITEM_BASES[id]["model"]):

@@ -37,7 +37,8 @@ public final class Loot {
     /** One version of the rules. */
     public record Book(JsonObject json, double unique, double rare, double magic, double goldBase, double goldPerLevel,
                        double goldMin, double goldMax, Map<String, Table> tables, Champion champion,
-                       Map<String, double[]> jewels, Map<String, Double> precious, List<Upgrade> upgrades) {
+                       Map<String, double[]> jewels, Map<String, Double> precious, int preciousMinLevel,
+                       List<Upgrade> upgrades) {
 
         public Table table(String id) {
             Table t = tables.get(id);
@@ -48,8 +49,9 @@ public final class Loot {
             return Math.max(1, (int) Math.round((goldMin + rng.nextDouble() * (goldMax - goldMin)) * (goldBase + goldPerLevel * level)));
         }
 
+        /** Bosses and elites (precious) below preciousMinLevel drop from the normal list like everyone else. */
         public String rollJewel(int level, Random rng, boolean precious) {
-            if (precious) {
+            if (precious && level >= preciousMinLevel) {
                 double r = rng.nextDouble(), edge = 0;
                 String last = "obsidian";
                 for (var e : this.precious.entrySet()) {
@@ -184,7 +186,8 @@ public final class Loot {
         }
         return new Book(d, num(rar, "unique", 0), num(rar, "rare", 0), num(rar, "magic", 0), num(g, "base", 3),
                 num(g, "per_level", 2), num(g, "min", 0.6), num(g, "max", 1.4), Collections.unmodifiableMap(tables), champ,
-                Collections.unmodifiableMap(jewels), Collections.unmodifiableMap(precious), List.copyOf(ups));
+                Collections.unmodifiableMap(jewels), Collections.unmodifiableMap(precious),
+                (int) num(d, "precious_min_level", 1), List.copyOf(ups));
     }
 
     /** Refuses rules the game could not use. Throws IllegalArgumentException with the reason. */
@@ -240,6 +243,7 @@ public final class Loot {
             if (v < 0 || v > 1) throw new IllegalArgumentException("precious jewels: " + e.getKey() + " must be 0 to 100%");
             ps += v;
         }
+        if (d.has("precious_min_level")) range(d, "precious_min_level", 1, 100, "precious jewels from level");
         if (d.getAsJsonObject("precious_jewels").isEmpty() || Math.abs(ps - 1) > 0.001)
             throw new IllegalArgumentException("precious jewels must add up to 100% (now " + Math.round(ps * 1000) / 10.0 + "%)");
         JsonArray ups = d.getAsJsonArray("upgrades");

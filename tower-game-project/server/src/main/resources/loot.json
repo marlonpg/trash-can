@@ -41,7 +41,7 @@
 			"rolls": 6,
 			"gold": 0.45,
 			"potion": 0.1,
-			"jewel": 0.15,
+			"jewel": 0.05,
 			"item": 0.3,
 			"sure_item": true,
 			"sure_jewel": true,
@@ -96,11 +96,13 @@
 			"min_level": 3
 		}
 	},
+	"precious_min_level": 13,
 	"precious_jewels": {
-		"obsidian": 0.35,
-		"carnelian": 0.3,
-		"emerald": 0.2,
-		"garnet": 0.15
+		"lapis": 0.45,
+		"carnelian": 0.25,
+		"emerald": 0.12,
+		"garnet": 0.1,
+		"obsidian": 0.08
 	},
 	"upgrades": [
 		{
